@@ -726,7 +726,9 @@ PSI number each RED), the resolver can record `--coverage verdict` on the answer
 including a same-word RED whose measurement got worse; a new word, a recovery edge and an
 expired answer still owe. The opt-in is in the record (`dispositions/NAME.json`), never
 inferred from the reading, because only the resolver who read the signal can weigh that
-tradeoff.
+tradeoff. Recording `--coverage verdict` on a signal registered `wake_on: change` or
+`note` is refused: the dampers and the reoffer swap read verdict coverage only on
+`wake_on: state` signals, so the answer would damp nothing.
 
 `signal-coverage` accepts a signal-wide disposition only when it was recorded at or after
 the current reading's *turn*: the newest edge of the incident still standing, not the

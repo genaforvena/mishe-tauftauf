@@ -847,7 +847,11 @@ A known answer covers one incident by default. On a `wake_on=state` signal whose
 word repeats while its measurement flaps, `--coverage verdict` answers the whole verdict
 instead: repeats of that word are damped until expiry, including a same-word RED whose
 measurement got worse. It is `known`-only and is recorded in the disposition, never
-inferred from the reading. Verdict coverage only accepts the signal's bare name: a
+inferred from the reading. Recording verdict coverage on a signal registered
+`wake_on: change` or `note` is refused: the dampers that read verdict coverage are
+gated on `wake_on: state`, so the record would damp nothing and the role would keep
+waking on the hourly re-offer (checked against the signal registry at write time).
+Verdict coverage only accepts the signal's bare name: a
 suffixed key such as `model-change:<id>` is a valid exact-key finding disposition on
 its own but is refused with coverage, because the schedule looks a signal's answer up
 by its bare name and a suffixed key would damp nothing.
