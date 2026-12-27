@@ -1286,7 +1286,17 @@ above comes from the sampler only"), so the line names the reason once; when
 the line carries an actionable bracketed hint (such as `[enable USB debugging
 on the phone]`), since cf635aa03 the cap keeps that hint and trims the middle
 adb/device noise instead of cutting the hint off the right edge, and otherwise
-the cap cuts at a word boundary instead of mid-word; a note whose embedded
+the cap cuts at a word boundary instead of mid-word; since 44b691d9 a non-ok
+`redmi10` line also appends the same peer-delivery clause the tile map's
+`phone Redmi10` line adds (from the verified `peer-delivery` reading in
+`discovery/latest.json`): `; peer offline: off tailnet or unreachable`,
+`; peer online, no delivery for N: present but not sending (broken path and
+silent app both fit)` or `; peer online and delivering (N ago)`; a missing,
+unknown or unreadable reading adds no clause. A trailing clause — bracketed
+hint or peer-delivery — survives the 170-column cap intact: secondary
+parenthetical asides are dropped first (for example the reader's stale
+thresholds), then the reason is cut at a word boundary without leaving an
+unclosed parenthesis; a note whose embedded
 reason does not match is kept whole. The pane-fit cut keeps both phones' heads
 instead of dropping the second phone behind the first's second line. A phone
 that is not current gives the reason from the household-phones signal detail
