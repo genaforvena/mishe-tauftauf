@@ -980,3 +980,65 @@ def test_signal_run_help_names_the_command_after_dashes(capsys):
     out = capsys.readouterr().out
     assert "-- CMD..." in out
     assert "after --" in out
+
+
+def _release_fixture(site, monkeypatch):
+    pin = "a" * 40
+    release = site / "releases" / pin
+    release.mkdir(parents=True)
+    (site / "runtime").mkdir()
+    (site / "runtime" / "current").symlink_to(release)
+    from mishe_tauftauf import release_promotion
+    monkeypatch.setattr(release_promotion, "advance_target",
+                        lambda repo, pin, head=None: ("b" * 40, "newest ordinary commit"))
+    return pin
+
+
+def test_release_advance_from_a_wake_is_refused_before_promoting(site, monkeypatch, capsys):
+    """A wake holds the shared dispatch lock the promotion drains; an in-wake advance waits
+    on itself to the hard cap (2026-12-27 witness) and blocks the delivery cadence."""
+    from mishe_tauftauf import release_promotion
+    _release_fixture(site, monkeypatch)
+    monkeypatch.setenv("MISHE_ROLE", "witness")
+    monkeypatch.setenv("MISHE_WAKE_KEY", "wake-witness-1")
+    monkeypatch.setattr(release_promotion, "promote",
+                        lambda *a, **k: pytest.fail("in-wake advance reached promote"))
+    assert cli("release", "advance", "--repo", str(site),
+               "--check-file", str(site / "check.json"),
+               "--observe-file", str(site / "observe.json")) == 2
+    err = capsys.readouterr().err
+    assert "release advance cannot run inside a wake" in err
+    assert "mishe release request" in err
+
+
+def test_release_promote_from_a_wake_is_refused(site, monkeypatch, capsys):
+    from mishe_tauftauf import release_promotion
+    monkeypatch.setenv("MISHE_ROLE", "witness")
+    monkeypatch.setenv("MISHE_WAKE_KEY", "wake-witness-1")
+    monkeypatch.setattr(release_promotion, "promote",
+                        lambda *a, **k: pytest.fail("in-wake promote reached promote"))
+    assert cli("release", "promote", "--sha", "b" * 40, "--previous", "a" * 40,
+               "--repo", str(site), "--check-file", str(site / "check.json"),
+               "--observe-file", str(site / "observe.json")) == 2
+    assert "release promote cannot run inside a wake" in capsys.readouterr().err
+
+
+def test_release_advance_plan_and_cadence_are_not_refused(site, monkeypatch, capsys):
+    """--plan is read-only, and the ordinary delivery path has no wake identity."""
+    from mishe_tauftauf import release_promotion
+    _release_fixture(site, monkeypatch)
+    monkeypatch.delenv("MISHE_ROLE", raising=False)
+    monkeypatch.delenv("MISHE_WAKE_KEY", raising=False)
+    monkeypatch.setattr(release_promotion, "promote",
+                        lambda *a, **k: {"phase": "delivered"})
+    check = site / "check.json"
+    observe = site / "observe.json"
+    check.write_text('["true"]')
+    observe.write_text('["true"]')
+    assert cli("release", "advance", "--repo", str(site),
+               "--check-file", str(check), "--observe-file", str(observe)) == 0
+    assert json.loads(capsys.readouterr().out)["phase"] == "delivered"
+    monkeypatch.setenv("MISHE_ROLE", "witness")
+    monkeypatch.setenv("MISHE_WAKE_KEY", "wake-witness-1")
+    assert cli("release", "advance", "--plan", "--repo", str(site)) == 0
+    assert json.loads(capsys.readouterr().out)["target"] == "b" * 40

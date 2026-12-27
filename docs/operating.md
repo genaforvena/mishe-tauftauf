@@ -320,6 +320,9 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   - UNKNOWN when there is no promotion record, unreadable or unorderable promotion evidence, or when the pointer is unusable
     (missing, not a directory, or a loop) in any phase, or names a release other than the delivered one once delivered.
   - From a wake, queue `mishe release request` instead (see [Wall coordination](wall-coordination.md)).
+    `release advance` and `release promote` refuse to run inside a wake: the wake holds the shared
+    dispatch lock the promotion drains, so the call would wait on itself until the hard cap and block
+    the delivery cadence.
 - **Pin lag:** `checks/pin-lag.py` reads the pin and `main` in the clone that
   holds the pin SHA — the site clone, or, for a plant pinned from another
   repository, the pin's own worktree's clone. The oldest commit not yet in

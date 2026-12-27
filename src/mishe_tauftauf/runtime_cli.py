@@ -43,6 +43,37 @@ def _hold_writer_identity(environ=None) -> str:
     return " ".join(tokens)
 
 
+def _wake_identity(environ=None) -> str:
+    """The wake this command runs inside, or '' for a plain shell or a service."""
+    environ = os.environ if environ is None else environ
+    role = environ.get("MISHE_ROLE") or ""
+    key = environ.get("MISHE_WAKE_KEY") or ""
+    if not role and not key:
+        return ""
+    return " ".join(part for part in (f"role={role}" if role else "", f"wake={key}" if key else ""))
+
+
+def _refuse_promotion_from_wake(command: str) -> None:
+    """Refuse a direct promotion from inside a wake, which can never acquire the lock it drains.
+
+    A running wake holds the shared dispatch lock (wake.py ``_Worker.run``) and
+    ``held_delivery_lock`` waits for every holder to drain before taking it
+    exclusively. A wake that calls advance/promote therefore waits on itself until
+    the engine hard cap kills the wake (2026-12-27 witness wake: 35 min, cut with
+    bg job still running), fails the wake unit, and single-flight-blocks the
+    automatic delivery cadence for the whole wait (08:35-09:02, every tick skipped).
+    """
+    who = _wake_identity()
+    if not who:
+        return
+    raise ValueError(
+        f"release {command} cannot run inside a wake ({who}): the wake holds the shared "
+        "dispatch lock the promotion drains, so the call waits on itself until the hard "
+        f"cap kills the wake and blocks the delivery cadence. Queue it with `mishe release "
+        "request --sha ... --previous ... --check-file ... --observe-file ...` and yield; "
+        f"the automatic cadence promotes it. Manual drivers outside a wake use `mishe release {command}`.")
+
+
 # Tape entries whose record payloads doctor verifies per run. A cold slice of 2000
 # entries measured 0.3-0.5 s (2026-11-09), so 20000 keeps a run to a few seconds
 # and a cold full tape (~230 s measured) completes in about 15 doctor runs.
@@ -458,12 +489,14 @@ def run(args) -> int:
                 return 0
             if args.check_file is None or args.observe_file is None:
                 raise ValueError("release advance needs --check-file and --observe-file to advance")
+            _refuse_promotion_from_wake("advance")
             result = promotion.promote(home, args.repo, target, sync_repo=(args.sync_repo or home.parent),
                 check=work_boundary.argv_file(args.check_file), observe=work_boundary.argv_file(args.observe_file),
                 previous=pin, wait_s=promotion.activation_hold_s(home))
             print(json.dumps(result, indent=2))
             return 0 if result.get("phase") == "delivered" else 3
         if args.release_command == "promote":
+            _refuse_promotion_from_wake("promote")
             result = promotion.promote(home, args.repo, args.sha, sync_repo=(args.sync_repo or home.parent),
                 check=work_boundary.argv_file(args.check_file), observe=work_boundary.argv_file(args.observe_file),
                 previous=args.previous, strong_patch=args.strong_patch)
