@@ -1282,19 +1282,20 @@ def patterns_line(now=None):
     Reads SITE/spatial/work/household/patterns.json (written by
     tools/household_patterns.py) and reports how many hypotheses are scored,
     supported or rejected, without claiming presence: missing, stale,
-    undated, future-dated or unscored hypotheses keep the line honest. A
-    scored hypothesis is supported when its Wilson interval is entirely at or
-    above 0.5 and rejected when it is entirely below 0.5.
+    undated, future-dated or unscored hypotheses keep the line honest. Freshness
+    comes from generated_utc (48 h), not the file mtime: the writer is a manual
+    retrospective scorer, not a continuously refreshing producer, so an mtime
+    gate of 30 min hid every score almost all the time. A scored hypothesis is
+    supported when its Wilson interval is entirely at or above 0.5 and rejected
+    when it is entirely below 0.5.
     """
     now = time.time() if now is None else now
     try:
-        patterns, mtime = read_json_file(PATTERNS_FILE)
+        patterns, _mtime = read_json_file(PATTERNS_FILE)
     except (OSError, ValueError):
         return None
     if not isinstance(patterns, dict):
         return None
-    if mtime is None or not (now - MAP_EVIDENCE_MAX_AGE_S <= mtime <= now + 5):
-        return "PATTERNS: stale (no fresh pattern scores file)"
     generated = patterns.get("generated_utc")
     if not isinstance(generated, str) or not generated:
         return "PATTERNS: hand-set (pattern scores undated)"

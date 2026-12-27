@@ -1289,6 +1289,42 @@ def test_map_priors_line_is_none_when_file_missing(tmp_path, monkeypatch):
     assert hv.map_priors_line(now) is None
 
 
+def test_patterns_line_reads_old_manual_scores_without_a_thirty_minute_mtime_gate(tmp_path, monkeypatch):
+    """Live 2026-12-27: patterns.json from Dec 25 15:34 (41 h old, manual scorer) read
+    "stale (no fresh pattern scores file)" even though its generated_utc was inside 48 h."""
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    pat = tmp_path / "patterns.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 41 * 3600, timezone.utc).isoformat(),
+        "hypotheses": [
+            {"id": "H2-living-evening-peak", "n": 47, "hit_rate": 0.064,
+             "interval95": [0.022, 0.172]},
+        ],
+    }
+    pat.write_text(json.dumps(doc))
+    os.utime(pat, (now - 41 * 3600, now - 41 * 3600))
+    monkeypatch.setattr(hv, "PATTERNS_FILE", pat)
+    line = hv.patterns_line(now)
+    assert line == "PATTERNS: fresh, 1 scored; 1 rejected; (H2-living-evening-peak)", line
+
+
+def test_patterns_line_is_stale_after_48_h_even_with_a_fresh_mtime(tmp_path, monkeypatch):
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    pat = tmp_path / "patterns.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 49 * 3600, timezone.utc).isoformat(),
+        "hypotheses": [],
+    }
+    pat.write_text(json.dumps(doc))
+    os.utime(pat, (now, now))
+    monkeypatch.setattr(hv, "PATTERNS_FILE", pat)
+    assert hv.patterns_line(now) == "PATTERNS: stale (pattern scores older than 48 h)"
+
+
 def test_map_priors_line_keeps_hand_set_when_no_hour_is_adopted(tmp_path, monkeypatch):
     import json, os, time
     from datetime import datetime, timezone
