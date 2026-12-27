@@ -466,6 +466,13 @@ Measured 2026-12-26 09:55Z over the last 24 h: 249 long waits (p50 451 s over
 slots held at some instant, and 9 outside a hold never full. The hold overlap
 explains the fenced group; the larger outside group is the slot-cap queue, and
 the 9 remain a lower bound because missing outcome rows are not counted.
+Because "held at some instant" can be brief, the same line also reports the
+outside-hold full-set duration fraction across each wait — the share of the
+wait during which closed select spans hold every shared slot (same lower
+bound): its p50 and the count full for at least 90% of the wait. At
+2026-12-27 02:00Z, 92 of 151 outside-hold long waits were full for at least
+90% of the wait (p50 0.98), only 7 under 25%, so the instant test alone hid a
+continuously binding cap.
 Reporting only; no verdict threshold changes.
 
 Raising the slot count or a per-model cap is a scheduler decision;
