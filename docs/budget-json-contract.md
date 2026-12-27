@@ -401,7 +401,11 @@ rule above. The codex reader writes the same field from a provider refusal's win
 - **`routerai`** has two lines, `llm` (minds' RouterAI turns on the shared key) and `decision`
   (System One choice questions). Both carry the shared key `balance` from
   `routerai GET /api/v1/credits`, its `balance_unit` (`credits`; not confirmed as rubles),
-  `observed_at` (null when the read failed) and `provider: "routerai"`. `llm` adds
+  and `provider: "routerai"`. `observed_at` belongs to each line's own read: `llm` carries
+  the balance read time (null when the balance read failed), while `decision` carries the
+  decision-ledger read time on a readable config and ledger and is null on the config or
+  ledger UNKNOWN paths — never inherited from the shared balance fetch, so a failing
+  /credits does not make a fresh decision reading look unobserved (2026-12-27). `llm` adds
   `turns_24h`: `outcome` events for `omp:routerai/*` candidates in the last 24 h, counted
   from only the ledger tail that can hold rows in that window
   (`router_text.ledger_events(since_ms=...)`), so the 10-minute producer does not decode
@@ -413,8 +417,9 @@ rule above. The codex reader writes the same field from a provider refusal's win
   provider's own daily ledger for `model`, `daily_cap`, `calls_today`, `calls_remaining`,
   `spend_limit`, `spent`, `spend_remaining` and `price_per_1m_input`; a missing or
   unreadable config or ledger is `UNKNOWN` with `reason`, never a default cap or zero.
-  A readable decision line is `FRESH` even when the shared balance read failed, carrying
-  `balance: null` and `balance_note` that /credits exposes no split per budget.
+  A readable decision line is `FRESH` with its own `observed_at` even when the shared
+  balance read failed, carrying `balance: null` and `balance_note` that /credits exposes
+  no split per budget.
 - **`fleet`** appears only in a *sibling's* copy, written by the
   `fleet-budget` duty (`src/mishe_tauftauf/fleet_budget.py`, config `fleet.json`). One host
   runs several plants that spend the same subscriptions, so the plant that owns the producer

@@ -88,6 +88,11 @@ The built-in signals are easy to misread from their names alone:
   whole-tree total: on 2026-12-15 the store was 3.61 GiB with 3.34 GiB held-or-live,
   0.23 GiB reclaimable and 0.04 GiB legacy. Either reading is UNKNOWN when a tree it
   must count cannot be read, never GREEN.
+  A drift notice is keyed on the condition counts (`worktrees`, `live`, `reclaimable`,
+  `held`, `legacy`, `kept`, `over`) and the `reasons`, not the humanized `oldest` age, the
+  rolling `created7d` count or the raw byte total, which stay in the stored sample; so an
+  aging reading does not re-list the same drift on every scan, while a move in the over
+  set or reasons still notifies (2026-12-27).
 - `sense.disk.trend` estimates the change in free space from retained disk samples. `drain` is
   the net rate: positive means free space was consumed, negative means it grew. The `consume`
   and `reclaim` rates expose the two sides that can cancel in that net; they use the same
