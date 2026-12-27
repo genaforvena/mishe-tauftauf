@@ -10557,3 +10557,41 @@ scan 176.8M `VdbeExec` + `sqlite3_column_value` 48.9M + helpers; `Store::row`
 `find_newline_avx2` 102M, `find_record_avx2` 116M, `parse_framed_stamp`
 72.5M. Next candidate: main `body` copy / framing, or the SQLite index scan.
 Golden contract unchanged (view digest `836412e4e9b21970`).
+### 10.348 Fast header field scans and 20-digit seq parse in `frame_one`: -180.4M Ir (-6.56%) (2026-12-27)
+
+Line attribution first: a debuginfo-only release build (`CARGO_PROFILE_RELEASE_DEBUG=2`,
+deps built once under the 1G/80% cgroup + nice 19, target
+`/var/tmp/rp-base-target-20261226`) profiled on the immutable tape copy
+(`/var/tmp/rp-ab-20261225/home`, `--view --home`, settled all-hit
+`decisions=198851/0/119106`) split the 597.0M `main` self cost. The generic
+`.windows(2).position(|w| w == b" ::")` and `.iter().position(|&b| b == b' ')`
+header scans plus `.parse::<u64>()` over the fixed 20-digit seq field were
+~180M of it (slice::iter/iterator/array-equality/num inlined into `main`).
+Body `push_str` copies are the separate 276.1M libc `memcpy` (10.0%), not
+`main` self.
+
+Change (`rust/mishe-role-view/src/main.rs`): `find_space` (AVX2/SSE2/scalar,
+same shape as `find_newline`), `source_mark` scanning space candidates for
+`" ::"` with the exact first-match semantics of the old `windows(3)` scan,
+and `parse_seq20` for 20 ASCII digits with a checked final digit; any non-digit
+or overflow falls back to `text()?.parse()` so malformed-header errors stay
+byte-identical. Unit tests compare `source_mark`/`find_space` to the generic
+scan oracle and pin `parse_seq20` acceptance limits (15/15 crate tests
+`--release --offline --locked`).
+
+Paired callgrind on the same immutable tape copy, both arms built with the
+same debuginfo profile, all-hit `decisions=198851/0/119106`:
+**2,749,269,631 -> 2,568,886,072 Ir = -180,383,559 (-6.56%)**. Full `--view`
+stdout byte-identical sha256 `35dd8aca17e19b836863704b414b88cf9f9a12dc4c770a93e64bfb5b4dffc568`,
+`view_digest=836412e4e9b21970`, 317,957 entries / 36,412 view. Installed from
+clean HEAD with the normal release profile (`debug=false`) under the 1G/80%
+cgroup + nice 19.
+
+Standing question: remaining top costs are memcpy 276.1M (10.75%, body lines
+copied into the reusable body String), sqlite `VdbeExec` 174.9M + `Pass::entry`
+inlined core-num/iter 152.9M/90.1M, `find_record_avx2` 98.2M, `Store::row`
+81.6M + `Store::lookup` 65.6M, `next_line` 75.3M + `find_newline_avx2` 77.8M,
+`parse_framed_stamp` 54.4M. Next candidate: body-line prefix dispatch in
+`frame_one` (three slice compares per body line) or narrowing the body copy
+segment; paired callgrind first. Golden contract unchanged
+(view digest `836412e4e9b21970`).

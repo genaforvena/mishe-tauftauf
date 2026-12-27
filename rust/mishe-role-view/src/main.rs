@@ -1268,6 +1268,136 @@ fn text(bytes: &[u8]) -> io::Result<&str> {
     simdutf8::compat::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
+// The header carries three space-separated fields: seq (20 ASCII digits),
+// timestamp, source, then ` ::`. The generic `windows(2).position` and
+// `iter().position` scans cost ~130M Ir over 318k headers (plan profile
+// 2026-12-27); scan for the space bytes with the same AVX2/SSE2 shape as
+// `find_newline`, then check the following byte.
+#[inline]
+fn find_space(haystack: &[u8]) -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if haystack.len() < 32 {
+            return haystack.iter().position(|&b| b == b' ');
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            return unsafe { find_space_avx2(haystack) };
+        }
+        return find_space_sse2(haystack);
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    haystack.iter().position(|&b| b == b' ')
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn find_space_sse2(haystack: &[u8]) -> Option<usize> {
+    let len = haystack.len();
+    if len < 16 {
+        return haystack.iter().position(|&b| b == b' ');
+    }
+    unsafe {
+        use std::arch::x86_64::*;
+        let ptr = haystack.as_ptr();
+        let needle = _mm_set1_epi8(b' ' as i8);
+        let mut i = 0usize;
+        while i + 16 <= len {
+            let v = _mm_loadu_si128(ptr.add(i) as *const __m128i);
+            let m = _mm_movemask_epi8(_mm_cmpeq_epi8(v, needle)) as u32;
+            if m != 0 {
+                return Some(i + m.trailing_zeros() as usize);
+            }
+            i += 16;
+        }
+        if i < len {
+            let start = len - 16;
+            let v = _mm_loadu_si128(ptr.add(start) as *const __m128i);
+            let m = _mm_movemask_epi8(_mm_cmpeq_epi8(v, needle)) as u32;
+            if m != 0 {
+                let pos = start + m.trailing_zeros() as usize;
+                if pos >= i {
+                    return Some(pos);
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn find_space_avx2(haystack: &[u8]) -> Option<usize> {
+    use std::arch::x86_64::*;
+    let len = haystack.len();
+    if len < 32 {
+        return haystack.iter().position(|&b| b == b' ');
+    }
+    let ptr = haystack.as_ptr();
+    let needle = _mm256_set1_epi8(b' ' as i8);
+    let mut i = 0usize;
+    while i + 32 <= len {
+        let v = _mm256_loadu_si256(ptr.add(i) as *const __m256i);
+        let m = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, needle)) as u32;
+        if m != 0 {
+            return Some(i + m.trailing_zeros() as usize);
+        }
+        i += 32;
+    }
+    if i < len {
+        let start = len - 32;
+        let v = _mm256_loadu_si256(ptr.add(start) as *const __m256i);
+        let m = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, needle)) as u32;
+        if m != 0 {
+            let pos = start + m.trailing_zeros() as usize;
+            if pos >= i {
+                return Some(pos);
+            }
+        }
+    }
+    None
+}
+
+// First ` ::` in the header remainder, matching `windows(2).position(|w| w == b" ::"`:
+// scan space candidates and test the byte after each.
+#[inline]
+fn source_mark(rest: &[u8]) -> Option<usize> {
+    let mut from = 0usize;
+    loop {
+        let rel = find_space(rest.get(from..)?)?;
+        let pos = from + rel;
+        if pos + 2 < rest.len() && rest[pos + 1] == b':' && rest[pos + 2] == b':' {
+            return Some(pos);
+        }
+        from = pos + 1;
+    }
+}
+
+// Fast path for the fixed 20-digit zero-padded sequence field. Any non-digit
+// or overflow falls back to the original `text()?.parse()` path so malformed
+// header errors stay byte-identical. The first 19 digits cannot overflow
+// u64 (max 9999999999999999999 < u64::MAX).
+#[inline]
+fn parse_seq20(bytes: &[u8]) -> Option<u64> {
+    if bytes.len() != 20 {
+        return None;
+    }
+    let mut v: u64 = 0;
+    let mut i = 0;
+    while i < 19 {
+        let d = bytes[i].wrapping_sub(b'0');
+        if d > 9 {
+            return None;
+        }
+        v = v * 10 + d as u64;
+        i += 1;
+    }
+    let d = bytes[19].wrapping_sub(b'0');
+    if d > 9 {
+        return None;
+    }
+    v.checked_mul(10).and_then(|n| n.checked_add(d as u64))
+}
+
 // Frame one entry from `r` into the reusable `line` header buffer and `body`
 // buffer. Returns None at end of input. One entry is held at a time, so peak
 // memory is one entry plus the fold's projection, not the tape; only a kept
@@ -1290,20 +1420,18 @@ fn frame_one<'a, R: std::io::Read>(
     if rest.len() < 20 {
         return Err(bad("truncated header"));
     }
-    let seq: u64 = text(&rest[..20])?
-        .parse()
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let seq_bytes = &rest[..20];
+    let seq: u64 = match parse_seq20(seq_bytes) {
+        Some(seq) => seq,
+        None => text(seq_bytes)?
+            .parse()
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+    };
     let rest = &rest[20..];
     let rest = rest.strip_prefix(b" ").ok_or_else(|| bad("missing seq space"))?;
-    let mark = rest
-        .windows(b" ::".len())
-        .position(|w| w == b" ::")
-        .ok_or_else(|| bad("missing source terminator"))?;
+    let mark = source_mark(rest).ok_or_else(|| bad("missing source terminator"))?;
     let stamp_and_source = &rest[..mark];
-    let sp = stamp_and_source
-        .iter()
-        .position(|&b| b == b' ')
-        .ok_or_else(|| bad("missing source space"))?;
+    let sp = find_space(stamp_and_source).ok_or_else(|| bad("missing source space"))?;
     let ts = text(&stamp_and_source[..sp])?;
     let src = text(&stamp_and_source[sp + 1..])?;
     let stamp = match parse_framed_stamp(ts) {
@@ -2043,6 +2171,45 @@ mod tests {
                 assert_eq!(SeqKey::new(a).cmp(&SeqKey::new(b)), sa.cmp(&sb),
                            "{a} vs {b}");
             }
+        }
+    }
+
+    #[test]
+    fn source_mark_and_find_space_agree_with_the_generic_scans() {
+        let cases: [&[u8]; 10] = [
+            b"",
+            b" ",
+            b" ::",
+            b"2026-10-10T15:51:56.625536Z seed ::",
+            b"2026-10-10T15:51:56.625536Z seed with spaces ::",
+            b"a b :: c ::",
+            b"short :",
+            b"0123456789012345678901234567890 ::",
+            b"012345678901234567890123456789012 ::",
+            b"no-terminator",
+        ];
+        for case in cases {
+            let oracle = case.windows(b" ::".len()).position(|w| w == b" ::");
+            assert_eq!(source_mark(case), oracle, "{case:?}");
+            let space_oracle = case.iter().position(|&b| b == b' ');
+            assert_eq!(find_space(case), space_oracle, "{case:?}");
+        }
+    }
+
+    #[test]
+    fn parse_seq20_accepts_exact_twenty_digits_within_u64() {
+        assert_eq!(parse_seq20(b"00000000000000000001"), Some(1));
+        assert_eq!(parse_seq20(b"18446744073709551615"), Some(u64::MAX));
+        assert_eq!(parse_seq20(b"18446744073709551616"), None);
+        assert_eq!(parse_seq20(b"99999999999999999999"), None);
+        assert_eq!(parse_seq20(b"0000000000000000000"), None);
+        assert_eq!(parse_seq20(b"0000000000000000000+"), None);
+        assert_eq!(parse_seq20(b"0000000000000000000 "), None);
+        assert_eq!(parse_seq20(b"00000000000000000001\n"), None);
+        // Every 20-digit value below the u64 limit round-trips through the
+        // original parse path this fast path replaces.
+        for s in ["00000000000000000000", "00000000000000000123", "00001234567890123456"] {
+            assert_eq!(parse_seq20(s.as_bytes()), s.parse::<u64>().ok(), "{s}");
         }
     }
 }
