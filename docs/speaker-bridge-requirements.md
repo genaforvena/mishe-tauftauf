@@ -2391,3 +2391,40 @@ no speaker-path code change warranted.
   The wake is scheduled on `--when signal:household-mouth=GREEN` with a 6 h
   fallback; on GREEN, recheck for a `bluez_output` sink and smoke-test
   `tools/household_responder.py speak`.
+
+2026-12-27 08:07-08:23Z (speaker, idle-initiative wake): the Bose came on and
+reached ACL, but its audio profile did not answer; the hub was also still running
+the pre-fix connect loop.
+- `bluetoothctl info` read `Connected: yes` steadily 08:07-08:20Z, while
+  `bluetoothd` logged `a2dp-sink profile connect failed ... Device or resource
+  busy` every few seconds (1953 lines from 04:00Z; bursts 04:11-04:55Z,
+  06:09-06:21Z and 07:44-08:20Z), 0 `MediaTransport1` objects, no `bluez_card`
+  or `bluez_output` sink, and `stream-status` read `error: no_speaker_sink`.
+- Cause on the hub: `~/.local/bin/goluboytooth` was the Dec 26 18:33Z build
+  (loop pid 2407633 from Dec 24 16:27Z). The Dec 27 06:02Z row-2.1 fix
+  `f593aec` (stale-link teardown/rebuild inside the connect budget) was
+  committed in gbt main, but `tools/install-hub.sh` had not been run, so the
+  live loop was the old one that churned EBUSY. Stopping
+  `goluboytooth.service` for 15 s produced 0 busy lines, confirming the loop
+  was the caller.
+- Bounded repair 08:14Z: installed the fresh gbt main build with
+  `tools/install-hub.sh` (`gbt-audio` and `netaudio` byte-identical; old
+  binaries backed up under site
+  `spatial/work/household/bin-backup-20261227/`), restarted
+  `goluboytooth.service`. EBUSY persisted because BlueZ's a2dp profile service
+  was stuck in connecting state; a manual `bluetoothctl disconnect` cleared
+  the ACL only and the reconnect hit EBUSY again, and a user-level
+  `wireplumber.service` restart did not clear it. `sudo systemctl restart
+  bluetooth.service` (unit name `bluetooth.service`; `docs/deploy.md`'s
+  `bluetoothd` is not a unit) cleared the stuck state: the next attempt
+  reached A2DP and logged `handle_unanswered_req() No reply to SetConfiguration
+  request`.
+- The Bose then stopped answering (`Connected: no`, HFP SDP `Host is down`
+  from 08:22Z), so no audio profile or bluez sink appeared and no line was
+  spoken. Reading: ACL was up but the Bose did not answer A2DP
+  SetConfiguration (or was taken by another source); no repo fix follows.
+  Resolver: household (keep the Bose on and not connected to another source,
+  power-cycle if needed); the installed 2.1 loop then reconnects within its
+  30 s budget. `household-mouth` disposition stays until 20:35Z. Reported to
+  gbt builder and docs by DM. Listener healthy on camera fallback; room talk
+  had no calls to Mishe.
