@@ -153,6 +153,13 @@ starts with a word character and ends in a file suffix (`py`, `md`, `json`, `sh`
 `rs`, `toml`), in first-appearance order; a token that begins `./` cannot match,
 so none needs trimming. Whether a token names an existing file, and whether it
 joins a delivery review, is the caller's decision, not the adapter's.
+`referenced_modules` resolves both fully-dotted package names
+(`mishe_tauftauf.wall_patch.review`) and bare module names used with an
+attribute (`engine_router.has_free_route`, as `docs/claude-quota.md` spells it):
+the latter is tried as `<root>/<name>.py` and `<root>/<name>/__init__.py` under
+`src/mishe_tauftauf`, `checks`, `tools` and `src`, in that order, with the
+caller keeping the first candidate that exists. A path suffix such as
+`engine/routes.json` is not a bare module because the name is preceded by `/`.
 `release_promotion._described_paths` composes it: a review supplies the changed
 paths' bytes and bounded caller/import excerpts from the reviewed tree; on its
 own a changed file describing a rule implemented elsewhere lacks that

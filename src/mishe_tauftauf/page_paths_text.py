@@ -46,15 +46,57 @@ MODULE = re.compile(r"\bmishe_tauftauf(?:\.[A-Za-z_]\w*)+")
 """A dotted name of this package: ``mishe_tauftauf`` then one or more parts."""
 
 
+BARE_MODULE = re.compile(r"(?<![\w./-])([a-z_][a-z0-9_]*)\.[A-Za-z_]\w*")
+"""A bare module name used through an attribute: ``engine_router.has_free_route``.
+
+Not the tail of a path (``engine/routes.json``) and not a qualified package
+name (``mishe_tauftauf.wall_patch``; that is ``MODULE``'s case and its
+matches are skipped here so the package root is not also a bare candidate).
+"""
+
+BARE_MODULE_ROOTS = ("src/mishe_tauftauf", "checks", "tools", "src")
+"""Roots a bare module name is tried under, module first, then repo scripts."""
+
+
+def referenced_bare_modules(text: str) -> list[tuple[str, ...]]:
+    """One candidate group per bare module name ``text`` uses with an attribute.
+
+    Measured on release a722fd1e51bc: ``docs/claude-quota.md`` names
+    ``engine_router.has_free_route`` and the reviewer answered ``unknown`` for
+    want of ``src/mishe_tauftauf/engine_router.py``. The dotted-name rule saw
+    nothing because the page does not spell ``mishe_tauftauf.engine_router``.
+    Each group lists the module file and package ``__init__`` under every
+    module root in a fixed order; the caller keeps the first candidate that
+    exists in the release tree, so this adapter stays pure text and existence
+    remains its decision.
+    """
+    groups, seen = [], set()
+    qualified = [match.span() for match in MODULE.finditer(text)]
+    for match in BARE_MODULE.finditer(text):
+        if any(start <= match.start() < end for start, end in qualified):
+            continue
+        name = match.group(1)
+        if name in seen:
+            continue
+        seen.add(name)
+        candidates = []
+        for base in BARE_MODULE_ROOTS:
+            candidates += [f"{base}/{name}.py", f"{base}/{name}/__init__.py"]
+        groups.append(tuple(candidates))
+    return groups
+
+
 def referenced_modules(text: str) -> list[tuple[str, ...]]:
-    """One candidate group per dotted module name ``text`` spells, in first-appearance order.
+    """One candidate group per module name ``text`` spells, in first-appearance order.
 
     Each group lists ``src/`` paths longest name first (the module file, then
     its package ``__init__``, then the parent module, and so on), because a page
     writes a function as ``mishe_tauftauf.wall_patch.review``: the reviewer
     wants ``wall_patch.py``, not a nonexistent ``wall_patch/review.py``. The
     caller keeps the first candidate that exists, so existence stays its
-    decision and this adapter stays pure text.
+    decision and this adapter stays pure text. Groups for bare module names
+    used with an attribute (``engine_router.has_free_route``) follow the dotted
+    ones; see ``referenced_bare_modules``.
     """
     groups, seen = [], set()
     for name in MODULE.findall(text):
@@ -67,4 +109,4 @@ def referenced_modules(text: str) -> list[tuple[str, ...]]:
             stem = "src/" + "/".join(parts[:end])
             candidates += [stem + ".py", stem + "/__init__.py"]
         groups.append(tuple(candidates))
-    return groups
+    return groups + referenced_bare_modules(text)
