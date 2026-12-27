@@ -180,6 +180,14 @@ in evidence without permanently asserting current pressure. Missing, stale or
 malformed producer/guard evidence remains UNKNOWN. An action failure cannot
 reopen rendering during critical pressure.
 
+Each sampled capacity row is appended to `SITE_HOME/recovery/host-samples.jsonl`.
+`memory_full` and `io_full` are the 60-second `full` PSI averages of the
+controlled slice and the host; `memory_some` is the slice's 60-second `some`
+average, recorded as `null` when unreadable rather than `0`. Every row carries a
+`pressure_window` label naming those windows, so a reader can tell them apart
+without the source. A failed tick still appends a row, with `observation` null
+and `tick_error` set.
+
 Both sites configure the same absolute `host_root` in their private recovery
 configuration. The shared policy admits at most four optional renderer children
 normally, one under reduced or unknown capacity, and none during critical
