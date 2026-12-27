@@ -1431,7 +1431,10 @@ A bedroom lights-out night reads like a covered lens frame by frame; the recurri
 dark-then-lit hours separate them. Such a row stays `ok` with `dark_flat` and
 `dark_routine`: the camera observed a dark room, so the signal stays an observation,
 activity excludes the frame, and the attempt line reads `dark frame (not a usable image)`
-rather than `camera marked blind`. A persistent near-black run in an hour band without
+rather than `camera marked blind`. The room box names such a run `dark on camera for <age>`, with
+`(routine at this hour, not blind)` added on a `dark_routine` row, and never `blind on camera`
+(live 2026-12-27 16:35Z: a bedroom `ok` dark run read `blind on camera for 84 min` above the
+collector's own routine verdict). A persistent near-black run in an hour band without
 that recovered history, or that never lit again, still goes `blind` (RED): a daytime run
 that has not lit again within the 2 h recovery bound stops qualifying even when the band
 has earlier recovered dates, so earlier dates never mask a covered lens for the whole
