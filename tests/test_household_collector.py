@@ -414,7 +414,17 @@ def test_dark_routine_daytime_lookback_spans_monthly_recurrence():
     assert hc.dark_routine(old, t) is False
 
 
-def _bedroom_dark_exit(monkeypatch, tmp_path, t, hist_extra=()):
+def test_dark_routine_current_daytime_run_past_recovery_bound_is_not_routine():
+    # Earlier recovered dates do not license a current daytime run that has not lit
+    # again within the 2 h daytime recovery bound: that is a covered lens.
+    t = _utc_hour(2026, 12, 27, 15)
+    hist = _day_hist(15, 25, days=(12, 24))
+    assert hc.dark_routine(hist, t, t - 60) is True
+    assert hc.dark_routine(hist, t, t - hc.DAY_DARK_RECOVERY_S) is True
+    assert hc.dark_routine(hist, t, t - hc.DAY_DARK_RECOVERY_S - 1) is False
+
+
+def _bedroom_dark_exit(monkeypatch, tmp_path, t, hist_extra=(), run_rows=6):
     hist = []
     for day in (15, 16):
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.4,
@@ -422,9 +432,9 @@ def _bedroom_dark_exit(monkeypatch, tmp_path, t, hist_extra=()):
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
                      "captured_at_epoch_s": _utc_hour(2026, 12, day, 6)})
     hist.extend(hist_extra)
-    for i in range(6):
+    for i in range(run_rows):
         hist.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.0,
-                     "captured_at_epoch_s": t - 260.0 * (6 - i)})
+                     "captured_at_epoch_s": t - 260.0 * (run_rows - i)})
     sig = tmp_path / "spatial/work/household/signatures.jsonl"
     sig.parent.mkdir(parents=True, exist_ok=True)
     sig.write_text("".join(json.dumps(r) + "\n" for r in hist))
@@ -462,6 +472,22 @@ def test_daytime_persistent_dark_with_recovered_daytime_runs_is_dark_not_blind(t
     code, row = _bedroom_dark_exit(monkeypatch, tmp_path, t, extra)
     assert code == 0
     assert row["status"] == "ok" and row["dark_routine"] is True
+
+
+def test_daytime_covered_lens_past_recovery_bound_stays_blind_red(tmp_path, monkeypatch):
+    # Earlier recovered afternoon dates in the band do not mask a current dark run
+    # that has gone past the 2 h daytime recovery bound without lighting again.
+    t = _utc_hour(2026, 12, 27, 15)
+    extra = [{"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.5,
+              "captured_at_epoch_s": _utc_hour(2026, 12, d, 15)}
+             for d in (12, 24)]
+    extra += [{"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
+               "captured_at_epoch_s": _utc_hour(2026, 12, d, 15) + 25 * 60}
+              for d in (12, 24)]
+    # 30 rows at 260 s span 7540 s, past DAY_DARK_RECOVERY_S (7200 s)
+    code, row = _bedroom_dark_exit(monkeypatch, tmp_path, t, extra, run_rows=30)
+    assert code == 2
+    assert row["status"] == "blind" and "near-black and flat" in row["reason"]
 
 
 def test_first_dark_frame_exits_green_not_red(tmp_path, monkeypatch):

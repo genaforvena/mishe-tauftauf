@@ -1422,7 +1422,10 @@ dark-then-lit hours separate them. Such a row stays `ok` with `dark_flat` and
 `dark_routine`: the camera observed a dark room, so the signal stays an observation,
 activity excludes the frame, and the attempt line reads `dark frame (not a usable image)`
 rather than `camera marked blind`. A persistent near-black run in an hour band without
-that recovered history, or that never lit again, still goes `blind` (RED). The thresholds
+that recovered history, or that never lit again, still goes `blind` (RED): a daytime run
+that has not lit again within the 2 h recovery bound stops qualifying even when the band
+has earlier recovered dates, so earlier dates never mask a covered lens for the whole
+30-day lookback. The thresholds
 are the assumed UTC hour bands, the household's own morning light and the observed daytime
 recovery; the dark rows themselves stay on record.
 

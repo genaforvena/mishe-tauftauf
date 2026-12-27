@@ -94,6 +94,20 @@ def continuity_gap(history: list[dict]) -> float:
     return max(BLIND_MAX_GAP_S, statistics.median(steps) * BLIND_GAP_PERIODS)
 
 
+def current_dark_run(history: list[dict], t: float,
+                     max_gap_s: float = BLIND_MAX_GAP_S) -> tuple[float, int]:
+    """Start and sample count of the consecutive dark-flat run ending at t."""
+    start, count, prev_t = t, 1, t
+    for row in reversed(history):
+        rt = row.get("captured_at_epoch_s")
+        if row.get("dark_flat") is not True or not isinstance(rt, (int, float)):
+            break
+        if prev_t - rt > max_gap_s:
+            break
+        start, count, prev_t = rt, count + 1, rt
+    return start, count
+
+
 def decide_blind(history: list[dict], t: float, grid: list[int], mean_luma: float,
                  max_gap_s: float = BLIND_MAX_GAP_S) -> tuple[bool, str]:
     """Return (blind, reason). history is this room's earlier rows, oldest first; a row
@@ -102,15 +116,7 @@ def decide_blind(history: list[dict], t: float, grid: list[int], mean_luma: floa
     continuity bound) and reaches BLIND_RUN_SAMPLES samples spanning BLIND_RUN_MIN_S. Pure."""
     if not dark_flat(grid, mean_luma):
         return False, ""
-    start, count = t, 1
-    prev_t = t
-    for row in reversed(history):
-        rt = row.get("captured_at_epoch_s")
-        if row.get("dark_flat") is not True or not isinstance(rt, (int, float)):
-            break
-        if prev_t - rt > max_gap_s:
-            break
-        start, count, prev_t = rt, count + 1, rt
+    start, count = current_dark_run(history, t, max_gap_s)
     span = t - start
     if count >= BLIND_RUN_SAMPLES and span >= BLIND_RUN_MIN_S:
         return True, (f"camera blind: near-black and flat for {count} samples over {span:.0f}s "
@@ -132,7 +138,7 @@ def _hour_gap(a: int, b: int) -> int:
     return min(d, 24 - d)
 
 
-def dark_routine(history: list[dict], t: float) -> bool:
+def dark_routine(history: list[dict], t: float, run_start: float | None = None) -> bool:
     """True when this room's retained dark hours recovered to light, and t is in that band.
 
     A covered lens and an unlit room read alike frame to frame: both are near-black and
@@ -142,13 +148,18 @@ def dark_routine(history: list[dict], t: float) -> bool:
     near-black before 07 and was lit (luma >= 10) before noon the same date. In daytime
     the band is the current hour +/- DAY_DARK_BAND_HOURS and a date counts when it went
     near-black in the band and was lit again within DAY_DARK_RECOVERY_S: measured
-    2026-12-20, eight daytime dark runs since 11-06 all lit again in 10-45 min. A run with
-    no later lit frame (a genuinely covered lens) never counts, so it stays blind.
+    2026-12-20, eight daytime dark runs since 11-06 all lit again in 10-45 min. A date
+    with no later lit frame never counts, and a current daytime run that has gone longer
+    than DAY_DARK_RECOVERY_S without lighting (run_start given) is a covered lens too:
+    past that bound the earlier recovered dates do not license routine darkness.
     """
     if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
         return False
     hour = time.gmtime(t).tm_hour
     night = hour >= NIGHT_DARK_START_HOUR or hour < NIGHT_DARK_END_HOUR
+    if not night and isinstance(run_start, (int, float)) and not isinstance(run_start, bool) \
+            and math.isfinite(run_start) and t - run_start > DAY_DARK_RECOVERY_S:
+        return False
     cutoff = t - NIGHT_DARK_LOOKBACK_S
     dark_at: dict[str, float] = {}
     recovered: set[str] = set()
@@ -261,8 +272,10 @@ def cmd_camera(args) -> int:
             blind, reason = decide_blind(history, row["captured_at_epoch_s"], row["grid"],
                                          row["mean_luma"], continuity_gap(history))
             if blind:
+                run_start, _ = current_dark_run(history, row["captured_at_epoch_s"],
+                                                continuity_gap(history))
                 if dark_routine(load_room_history_long(args.site, args.room),
-                                row["captured_at_epoch_s"]):
+                                row["captured_at_epoch_s"], run_start):
                     # A dark room at an hour the room's own history shows dark-then-lit
                     # is not a blind camera: keep the frame as a dark candidate
                     # (ok + dark_flat) so the signal stays an observation.
