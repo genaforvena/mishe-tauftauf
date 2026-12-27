@@ -26,6 +26,14 @@ def test_guard_timeout_shape_stays_red_for_24_hours():
     assert "worst total 6.33s: fsync 6.04s" in lines[0]
 
 
+def test_most_recent_episode_names_utc_time_and_window_clear():
+    # A relative age alone let a disposition cite stale episodes and schedule a
+    # recheck before a later episode's 24 h window cleared.
+    code, lines = mod.evaluate([row(), row(at=NOW - 60, event="slow", total=6.33, fsync=6.04)], NOW)
+    assert code == 2
+    assert "most recent 1970-01-01T02:45:40Z (60s ago; window clears 1970-01-02T02:45:40Z)" in lines[0]
+
+
 def test_no_stall_is_ok_only_with_fresh_probe():
     assert mod.evaluate([row()], NOW)[0] == 0
     assert mod.evaluate([row(at=NOW - 301)], NOW)[0] == 3

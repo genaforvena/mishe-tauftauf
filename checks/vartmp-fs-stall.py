@@ -302,9 +302,12 @@ def evaluate(records: list[dict], now: float, *,
     if trips:
         trip_note = "; containment trip in a stall span: " + ", ".join(
             f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))} ({reason})" for at, reason in trips)
+    latest_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(latest["at"]))
+    clears_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(latest["at"] + WINDOW_S))
     return 2, [f"{len(eps)} /var/tmp stall episode(s) >= {STALL_S:g}s in 24 h ({len(stalls)} probe reports); "
                f"worst total {worst['total']:g}s: {op} {seconds:g}s{io_detail} "
-               f"({same_op}/{len(material)} reports {op}-dominant){attribution}; most recent {now - latest['at']:.0f}s ago"
+               f"({same_op}/{len(material)} reports {op}-dominant){attribution}; most recent {latest_at} "
+               f"({now - latest['at']:.0f}s ago; window clears {clears_at})"
                f"{swap}{trip_note}{stale_note}{excluded_note}"]
 
 

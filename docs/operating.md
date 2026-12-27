@@ -577,7 +577,9 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   A `vartmp-fs-stall` RED therefore covers the guard's fsync path without
   mixing it into root-drive measurements, and can arise from the guard's own
   receipt with no dual-probe row at all; it remains RED for 24 h after a >=5 s
-  sample. Missing or stale probe samples read UNKNOWN only when no stall is
+  sample. The FAIL line names the most recent episode's UTC timestamp and the
+  time its 24 h window clears, so a resolver can schedule the recheck exactly.
+  Missing or stale probe samples read UNKNOWN only when no stall is
   readable in the log; a stale log that still holds a >=5 s stall stays RED
   (the same fsync block can delay the probe's next write) and appends
   `; probe log stale at this read: newest record Ns old (limit …), so newer
