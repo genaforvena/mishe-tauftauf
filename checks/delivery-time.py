@@ -16,10 +16,18 @@ the split instead of re-deriving it by hand:
   activation  delivered_at - activation_started_at
 
 A record written before a boundary was recorded contributes to the stages it
-has; ``n`` per stage is printed so a short denominator is visible. The verdict
+has; ``n`` per stage is printed so a short denominator is visible. A stage
+whose n is below 80% of the window's rows prints an explicit ``insufficient
+(n=... of ...)`` instead of percentiles, so a healthy p90 over two rows cannot
+read as coverage of the window. When a record carries commit_at, check and
+activation boundaries, the summary also prints ``residual``:
+end_to_end - (pre + check + activation) = total - (check + activation), the
+per-row wait+gap. It is derived from one row per delivery rather than from
+subtracting marginal quantiles (a p90 of the total is not the sum of stage
+p90s), and it is a regression guard, not a delivery-time promise. The verdict
 uses the newest ``--window`` delivered promotions (default 24 h) and goes RED
-only when the total p50 or p90 exceeds its bound; the stage split is the
-evidence that says which stage to work on, not a gate. Measured 2026-12-20
+only when the total p50 or p90 exceeds its bound; the stage split and the
+residual series are the evidence that says which stage to work on, not a gate. Measured 2026-12-20
 over 40 deliveries in 24 h: total p50 1029 s / p90 1939 s / max 2287 s, check
 p50 220 s, wait p50 770 s (p90 1706 s, max 2036 s), activation p50 31 s. The
 wait is about three quarters of the total and is the standing cause. The newest
@@ -101,6 +109,10 @@ DEFAULT_MAX_P90_S = 3600.0
 
 DEFAULT_MIN_COUNT = 3
 """Fewer deliveries than this cannot describe a distribution; the cadence produces several per hour."""
+
+DEFAULT_STAGE_COVERAGE = 0.8
+"""A stage line whose denominator is below this share of the window's rows prints insufficient
+instead of percentiles, so a healthy p90 over two rows cannot read as coverage of the window."""
 
 DEFAULT_SOFT_DEADLINE_S = 1800.0
 """The installed wake unit's ``--timeout`` (units.WAKE_TIMEOUT): the engine's soft deadline. Compared
@@ -314,14 +326,24 @@ def stages(record):
     acquired = _number(wait.get("acquired_at"))
     started = _number(record.get("activation_started_at"))
     commit_at = _number(record.get("commit_at"))
+    pre = None if commit_at is None else created - commit_at
+    end_to_end = None if commit_at is None else delivered - commit_at
+    check_s = None if check is None else check - created
+    activation_s = None if started is None else delivered - started
+    residual = None
+    if pre is not None and check_s is not None and activation_s is not None:
+        # end_to_end - (pre + check + activation) = total - (check + activation), i.e. the
+        # wait plus any unrecorded gap; it must come from one row, never from marginal quantiles.
+        residual = end_to_end - (pre + check_s + activation_s)
     return {
         "sha": str(record.get("sha") or "")[:10],
         "total": delivered - created,
-        "pre": None if commit_at is None else created - commit_at,
-        "end_to_end": None if commit_at is None else delivered - commit_at,
-        "check": None if check is None else check - created,
+        "pre": pre,
+        "end_to_end": end_to_end,
+        "check": check_s,
         "wait": None if busy is None or acquired is None else acquired - busy,
-        "activation": None if started is None else delivered - started,
+        "activation": activation_s,
+        "residual": residual,
         "longest_holder": longest_holder(wait),
         "longest_held": longest_held(wait),
         "holders_at_refusal": holders_at_refusal(wait),
@@ -577,7 +599,8 @@ def _span(seconds: float) -> str:
 
 
 def summarise(rows, newest, window: float, now: float,
-              soft_deadline: float = DEFAULT_SOFT_DEADLINE_S) -> str:
+              soft_deadline: float = DEFAULT_SOFT_DEADLINE_S,
+              coverage: float = DEFAULT_STAGE_COVERAGE) -> str:
     """The detail: per-stage percentiles over the window, then the newest delivery's own split.
 
     The oldest-holder line aggregates the per-record ``longest_holder`` probes, so a reader can
@@ -589,14 +612,21 @@ def summarise(rows, newest, window: float, now: float,
         return (f"no promotion delivered in the last {_span(window)}; the newest delivered is "
                 f"{newest['sha']} {_span(now - newest['delivered_at'])} ago")
     lines = [f"{len(rows)} delivered promotion(s) in the last {_span(window)}"]
-    for name in ("total", "check", "wait", "activation", "pre", "end_to_end"):
+    coverage_floor = max(1, math.ceil(coverage * len(rows)))
+    for name in ("total", "check", "wait", "activation", "pre", "end_to_end", "residual"):
         values = [row[name] for row in rows if row[name] is not None]
         if not values:
-            if name in ("pre", "end_to_end"):
+            if name in ("pre", "end_to_end", "residual"):
                 continue
             lines.append(f"{name}: not recorded")
             continue
-        lines.append(f"{name} n={len(values)} p50 {_span(_percentile(values, 0.5))} "
+        if len(values) < coverage_floor:
+            lines.append(f"{name} insufficient (n={len(values)} of {len(rows)}; "
+                         f"needs {coverage_floor})")
+            continue
+        label = ("residual (wait+gap; regression guard, not a promise)"
+                 if name == "residual" else name)
+        lines.append(f"{label} n={len(values)} p50 {_span(_percentile(values, 0.5))} "
                      f"p90 {_span(_percentile(values, 0.9))} max {_span(max(values))}")
     holder_ages = [row["longest_holder"][1] for row in rows
                    if row.get("longest_holder") is not None]

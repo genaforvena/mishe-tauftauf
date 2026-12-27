@@ -424,3 +424,27 @@ def test_old_records_without_commit_at_omit_the_end_to_end_lines(tmp_path):
     assert rows[0]['pre'] is None and rows[0]['end_to_end'] is None
     text = dt.summarise(rows, newest, 86400.0, NOW)
     assert 'pre n=' not in text and 'commit-to-delivered' not in text
+
+
+def test_residual_is_per_row_wait_plus_gap_and_never_marginal_quantiles(tmp_path):
+    record = delivered(NOW - 600, check=200.0, wait=800.0, activation=30.0)
+    record['commit_at'] = record['created_at'] - 100.0
+    (tmp_path / 'one.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(tmp_path, NOW, 86400.0)
+    # total = 1030 s, check = 200 s, activation = 30 s -> residual = 800 s
+    assert newest['residual'] == 800.0
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'residual (wait+gap; regression guard, not a promise) n=1 p50 13 min p90 13 min max 13 min' in text
+
+
+def test_a_stage_with_thin_coverage_prints_insufficient_not_a_green_p90(tmp_path):
+    root = site(tmp_path, [delivered(NOW - 600) for _ in range(4)])
+    records = [json.loads((root / f'rec-{i}.json').read_text()) for i in range(4)]
+    records[0]['lock_wait'] = {}
+    for i, record in enumerate(records):
+        (root / f'rec-{i}.json').write_text(json.dumps(record))
+    rows, newest, _ = dt.read_delivered(root, NOW, 86400.0)
+    text = dt.summarise(rows, newest, 86400.0, NOW)
+    assert 'wait insufficient (n=3 of 4; needs 4)' in text
+    assert 'wait n=3' not in text
+    assert 'check n=4 p50' in text
