@@ -27,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -167,19 +168,42 @@ def env_name(binary: str) -> str:
     return release_boundary.binary_env_name(binary)
 
 
+def isolated_source(crate_dir: Path, destination: Path) -> Path:
+    """Copy ``crate_dir`` to ``destination`` and make it its own workspace root.
+
+    Cargo resolves a package's workspace by walking up every ancestor directory.
+    A release tree lives under ``SITE_HOME/releases/<sha>/rust/<crate>``, so when
+    the plant home above it is itself a cargo workspace (grainneukeln's
+    ``/home/mesh-home/grainneukeln/Cargo.toml``, 2026-12-17) a standalone crate
+    with `--locked` fails with "current package believes it's in a workspace
+    when it's not" on bytes that are fine — every check of that plant failed
+    from 2026-12-27. The copy keeps the committed bytes and adds only an empty
+    ``[workspace]`` table so cargo stops searching above the crate.
+    """
+    shutil.copytree(crate_dir, destination)
+    manifest = destination / "Cargo.toml"
+    text = manifest.read_text(encoding="utf-8")
+    if not any(line.strip() == "[workspace]" for line in text.splitlines()):
+        manifest.write_text(text.rstrip("\n") + "\n\n[workspace]\n", encoding="utf-8")
+    return manifest
+
+
 def build(crate_dir: Path, target: Path, cargo: str) -> None:
-    command = [cargo, "build", "--release", "--locked", "--offline", "--jobs", "2",
-               "--manifest-path", str(crate_dir / "Cargo.toml"), "--target-dir", str(target)]
-    if shutil.which("systemd-run"):
-        command = ["systemd-run", "--user", "--quiet", "--scope", "-p", "MemoryMax=2G", "nice", "-n", "19", *command]
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=1500)
-    except subprocess.TimeoutExpired:
-        sys.stderr.write(f"build of {crate_dir.name} timed out after 1500 s\n")
-        raise SystemExit(2)
-    if done.returncode != 0:
-        sys.stderr.write(f"build of {crate_dir.name} failed ({done.returncode}):\n{done.stderr[-2000:]}\n")
-        raise SystemExit(2)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{crate_dir.name}-src-", dir=target.parent) as scratch:
+        manifest = isolated_source(crate_dir, Path(scratch) / crate_dir.name)
+        command = [cargo, "build", "--release", "--locked", "--offline", "--jobs", "2",
+                   "--manifest-path", str(manifest), "--target-dir", str(target)]
+        if shutil.which("systemd-run"):
+            command = ["systemd-run", "--user", "--quiet", "--scope", "-p", "MemoryMax=2G", "nice", "-n", "19", *command]
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, timeout=1500)
+        except subprocess.TimeoutExpired:
+            sys.stderr.write(f"build of {crate_dir.name} timed out after 1500 s\n")
+            raise SystemExit(2)
+        if done.returncode != 0:
+            sys.stderr.write(f"build of {crate_dir.name} failed ({done.returncode}):\n{done.stderr[-2000:]}\n")
+            raise SystemExit(2)
 
 
 def is_elf(path: Path) -> bool:

@@ -59,8 +59,13 @@ def test_a_hung_build_exits_2_not_with_a_traceback(tmp_path, monkeypatch, capsys
 
     monkeypatch.setattr(dc.subprocess, "run", hang)
     monkeypatch.setattr(dc.shutil, "which", lambda name: None)
+    # build now copies crate_dir into a scratch under target's tree, so the crate
+    # must not be an ancestor of target (copytree would recurse into itself).
+    crate = tmp_path / "crate"
+    crate.mkdir()
+    (crate / "Cargo.toml").write_text('[package]\nname = "x"\nversion = "0.1.0"\n')
     with pytest.raises(SystemExit) as exc:
-        dc.build(tmp_path, tmp_path / "target", "cargo")
+        dc.build(crate, tmp_path / "target", "cargo")
     assert exc.value.code == 2
     assert "timed out" in capsys.readouterr().err
 
@@ -610,3 +615,31 @@ def test_main_sweeps_a_stale_ram_tmpfs_tree_when_its_suite_temp_is_on_disk(tmp_p
     monkeypatch.setenv("MISHE_BUILD_CACHE", str(tmp_path / "cache"))
     assert dc.main() == 0
     assert not stale.exists(), "a stale tree on the RAM tmpfs must be reclaimed even when the suite temp moved to disk"
+
+
+def test_isolated_source_adds_workspace_table_without_touching_original(tmp_path):
+    # A crate under an ancestor workspace (grainneukeln's /home/mesh-home/grainneukeln/Cargo.toml
+    # declares [workspace], line 1) must build in isolation: the copy gains an empty [workspace]
+    # table so cargo stops walking up, and the original crate's bytes are never modified.
+    crate = tmp_path / "rust" / "tape"
+    (crate / "src").mkdir(parents=True)
+    (crate / "Cargo.toml").write_text('[package]\nname = "mishe-tape"\nversion = "0.1.0"\n')
+    original = (crate / "Cargo.toml").read_text()
+    destination = tmp_path / "copy"
+    manifest = dc.isolated_source(crate, destination)
+    assert manifest == destination / "Cargo.toml"
+    copy_text = manifest.read_text()
+    assert "[workspace]" in copy_text
+    assert copy_text.count("[workspace]") == 1
+    assert (crate / "Cargo.toml").read_text() == original, "original crate bytes must be untouched"
+
+
+def test_isolated_source_does_not_duplicate_workspace_table(tmp_path):
+    # If the crate already declares [workspace], isolated_source must not add a second one.
+    crate = tmp_path / "rust" / "tape"
+    (crate / "src").mkdir(parents=True)
+    (crate / "Cargo.toml").write_text('[workspace]\n[package]\nname = "mishe-tape"\nversion = "0.1.0"\n')
+    destination = tmp_path / "copy"
+    manifest = dc.isolated_source(crate, destination)
+    copy_text = manifest.read_text()
+    assert copy_text.count("[workspace]") == 1
