@@ -571,6 +571,14 @@ def _run_with_progress(process: subprocess.Popen, *, timeout: float, hard_timeou
                     looped = " (tool loop)" if gap < stall_gap else ""
                     raise _cut("stall", f"silent {gap:g}s before the {timeout:g}s deadline (no live child){looped}",
                                idle_s=round(now - last_growth, 1), **_memory_state(process))
+                # The wait was first seen before the deadline: start its grace clock now, not
+                # when the soft deadline first reaches idle_cut(). Otherwise a wait that began
+                # early gets the whole grace after the deadline and runs to the hard cap when
+                # that sits less than the grace above the deadline (witness 2026-12-27 08:33Z:
+                # a running release advance, wait_start never set until 08:56Z, cut at the
+                # 09:02Z hard cap instead of the 08:56Z soft deadline).
+                if wait_start is None or last_growth > wait_growth:
+                    wait_start, wait_growth = now, last_growth
                 boundary = now + POLL_S
             elif produced:
                 boundary = last_growth + gap

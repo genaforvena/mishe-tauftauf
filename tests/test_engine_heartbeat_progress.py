@@ -345,7 +345,28 @@ def test_a_running_job_with_an_empty_child_table_defers_the_stall_cut(tmp_path: 
                          idle_gap=0.5, stall_gap=0.5)
     elapsed = time.monotonic() - started
     assert "silent" not in str(caught.value), "a running wait job was cut as an early stall"
-    assert elapsed >= 1.3, f"the running job did not defer the cut ({elapsed:.1f}s)"
+    assert caught.value.cut == "tool_wait_grace"
+    assert elapsed >= 1.0, f"the running job did not defer the cut past the soft deadline ({elapsed:.1f}s)"
+
+
+def test_a_wait_seen_before_the_soft_deadline_is_cut_at_the_soft_deadline_not_the_hard_cap(
+        tmp_path: Path, monkeypatch):
+    """Witness 2026-12-27 08:33Z: wait_start was only set inside idle_cut() at the soft deadline,
+    so its 600 s grace ran from there and the 300 s softer hard cap fired first (cut hard_cap
+    at 35 min instead of tool_wait_grace at 30 min)."""
+    monkeypatch.setattr(proc, "POLL_S", 0.1)
+    monkeypatch.setattr(proc.proc_table, "children_by_parent", lambda: {})
+    monkeypatch.setattr(proc, "TOOL_WAIT_GRACE_S", 0.5)
+    out = tmp_path / "stream"
+    started = time.monotonic()
+    with pytest.raises(EngineTimeout) as caught:
+        proc.run_bounded([sys.executable, "-c", RUNNING_JOB_WAIT], env=dict(os.environ),
+                         cwd=tmp_path, timeout=0.8, stdout_to=out, hard_timeout=1.1,
+                         idle_gap=0.3, stall_gap=0.3)
+    elapsed = time.monotonic() - started
+    assert caught.value.cut == "tool_wait_grace", (
+        f"a wait first seen before the deadline ran to {caught.value.cut} at {elapsed:.2f}s")
+    assert elapsed < 1.05, f"the wait outlived the soft deadline plus its grace ({elapsed:.2f}s)"
 
 
 def test_a_job_that_stops_heartbeating_expires_and_the_stall_cut_fires(tmp_path: Path, monkeypatch):
