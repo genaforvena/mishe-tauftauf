@@ -200,20 +200,22 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
 
     current_high = current is not None and current / cap >= ratio
     anon_high = anon is not None and anon / cap >= ratio
-    # memory.current counts reclaimable page cache, so a scope whose cache fills the cap
-    # stays at current/max 100% without risk of a kill; anon is what a kill would free.
+    # memory.current includes file memory (which includes swap-backed tmpfs/shmem, not all
+    # reclaimable) and kernel memory, so a scope whose cache fills the cap can stay at
+    # current/max 100% without risk of a kill; anon is what a kill would free.
     live = anon_high if anon is not None else current_high
     if share < ratio and not current_high and not live:
         return 0, f"GREEN {where} {detail}: below {ratio:.0%} of its cap"
 
     # Say what the memory is before implying a kill. oom_kill counts real kills; the anon
-    # share is the memory a kill would have to free. The rest of the peak is file cache the
-    # kernel reclaims, so a cap hit with oom_kill 0 is reclaim pressure, not an imminent kill.
+    # share is the memory a kill would have to free. The rest of current is file and kernel
+    # memory, not all reclaimable (file includes tmpfs/shmem), so a cap hit with oom_kill 0
+    # is reclaim pressure, not an imminent kill.
     oom_kills = _counter(props.get("events", ""), "oom_kill")
     cap_hits = _counter(props.get("events", ""), "max")
     parts = []
     if anon is not None and current is not None:
-        parts.append(f"anon {mib(anon)} of current {mib(current)}, the rest reclaimable file cache")
+        parts.append(f"anon {mib(anon)} of current {mib(current)}; the rest is file and kernel memory, not all reclaimable")
     if cap_hits is not None:
         parts.append(f"{cap_hits} cap-reclaim event(s)")
     if oom_kills is None:
@@ -238,7 +240,7 @@ def evaluate(pid: int, cgroup: str, props: dict, ratio: float, cap_from: tuple[s
         return 2, (f"RED {where} {detail}: {what} at or above {ratio:.0%} of its cap now ({extra})")
     if current_high:
         return 0, (f"GREEN {where} {detail}: current at {current / cap:.0%} of its cap now but anon "
-                   f"{anon / cap:.0%} is below {ratio:.0%}; the rest is reclaimable file cache ({extra})")
+                   f"{anon / cap:.0%} is below {ratio:.0%} ({extra})")
     return 0, (f"GREEN {where} {detail}: peak at {share:.0%} of its cap was reached in this life and "
                f"has since fallen back ({extra})")
 

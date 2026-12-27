@@ -2569,8 +2569,8 @@ peak at 90% or more, or a cache-filled current, with anon below the ratio is GRE
 peak, anonymous memory and cap-reclaim counts kept in the line: `memory.peak` is a lifetime
 high-water mark that never falls, so a verdict on the peak alone stayed RED for hours after one past
 event (2026-12-10: peak 1024M of 1024M, current 66M, anon 52M, no OOM kill); a cache-filled current
-is named as `current at X% of its cap now but anon Y% is below 90%`, with the rest reclaimable file
-cache. It is UNKNOWN when a
+is named as `current at X% of its cap now but anon Y% is below 90%`, with the rest named as
+file and kernel memory, not all reclaimable. It is UNKNOWN when a
 server is missing, its cgroup is unreadable, or its cgroup has no cap. In that last case it names the
 nearest ancestor with a numeric `memory.max` and that ancestor's allowance, which bounds the server
 but is not the server's own cap, and that reading helps show how much of the cap anonymous memory
