@@ -16,7 +16,10 @@ outside ``mishe-plants.slice`` but not under any ``*-plants.slice`` (2026-12-17:
 a plain ``systemd-run --user`` transient from finest-tunes' private scratch
 evaluation ran in ``app.slice``) is tagged ``[outside mishe-plants.slice]``.
 The verdict stays RED either way, because the gate is about free memory
-available for a large load, not about who is using it.
+available for a large load, not about who is using it. The RED also names the
+holder's elapsed age (from /proc/<pid>/stat starttime), so a fresh on-demand
+holder on its idle-exit path is distinguishable from one stuck past it
+(2026-12-27: two ~5 min REDs from a 300 s-idle voice daemon).
 
   free MiB   from nvidia-smi    RED below the gate (default 10240 MiB)
 
@@ -31,6 +34,7 @@ tests pass a fake script)
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -103,6 +107,37 @@ def holder_unit(pid: str, proc_root: str | Path = "/proc") -> str:
     return ""
 
 
+def holder_age(pid: str, proc_root: str | Path = "/proc",
+               now: float | None = None) -> str:
+    """`, age Ns` for the holder process, or "" when unreadable.
+
+    The RED already names the unit, but not whether the holder is a fresh
+    on-demand synth (``mesh-voice-clone.service`` exits after 300 s idle) or a
+    process stuck past its idle exit. 2026-12-27: the gate flipped RED twice
+    from a 2 GiB holder and cleared in ~5 min both times; the resolver had to
+    run ``ps`` to see the process was ~252 s old and on its idle-exit path.
+    Elapsed time is starttime (field 22 of ``/proc/<pid>/stat``) plus btime
+    from ``/proc/stat``. Any read failure keeps the unit-only wording; never raise.
+    """
+    try:
+        stat_text = (Path(proc_root) / pid / "stat").read_text(errors="ignore")
+        start_ticks = int(stat_text.rsplit(")", 1)[1].split()[19])
+        btime = None
+        for line in (Path(proc_root) / "stat").read_text(errors="ignore").splitlines():
+            if line.startswith("btime "):
+                btime = int(line.split()[1])
+                break
+        if btime is None:
+            return ""
+        ticks = os.sysconf("SC_CLK_TCK")
+        elapsed = (time.time() if now is None else now) - (btime + start_ticks / ticks)
+    except (OSError, ValueError, IndexError):
+        return ""
+    if elapsed < 0:
+        return ""
+    return f", age {int(elapsed)}s"
+
+
 def holder_origin(pid: str, proc_root: str | Path = "/proc") -> str:
     """Tag a holder that is outside this plant's workload slice, or "" if unknown/own.
 
@@ -161,7 +196,8 @@ def top_holder(path: str, proc_root: str | Path = "/proc") -> str:
     if best is None:
         return ""
     return (f"; top holder pid {best[1]} using {best[0]} MiB"
-            f"{holder_unit(best[1], proc_root)}{holder_origin(best[1], proc_root)}")
+            f"{holder_unit(best[1], proc_root)}{holder_age(best[1], proc_root)}"
+            f"{holder_origin(best[1], proc_root)}")
 
 
 def main(argv: list[str] | None = None) -> int:

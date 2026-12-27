@@ -550,7 +550,11 @@ free right now. `checks/gpu-free.py` reads `nvidia-smi` and is RED below the
 card by pid and by its systemd unit (from `/proc/<pid>/cgroup`): the unit is
 the stable cause, since an on-demand holder churns pids (2026-12-14: the
 socket-activated `mesh-voice-clone.service` exits after 300 s idle and flipped
-the gate RED on every synth, 18 voice-sized RED edges in 72 h). A missing or
+the gate RED on every synth, 18 voice-sized RED edges in 72 h). The RED also
+names the holder's elapsed age (`, age Ns`, from `/proc/<pid>/stat` starttime
+and `/proc/stat` btime), so a resolver can tell a fresh on-demand holder still
+on its idle-exit path from one stuck past it (2026-12-27: two ~5 min REDs from
+a ~252 s-old voice-clone process). A missing or
 failing `nvidia-smi` is UNKNOWN, never GREEN. A holder under another
 plant's slice (a `*-plants.slice` other than `mishe-plants.slice`, e.g.
 `tgft-plants.slice`) is tagged `[neighbour plant]` in the RED line

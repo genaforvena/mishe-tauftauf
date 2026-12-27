@@ -191,6 +191,44 @@ def test_plain_transient_outside_our_slice_is_tagged_without_calling_it_neighbou
         "(row37-w50-short-seed1.service) [outside mishe-plants.slice]")
 
 
+def test_holder_age_is_elapsed_from_proc_stat(tmp_path, monkeypatch):
+    # 2026-12-27: two ~5 min gpu-free REDs from mesh-voice-clone.service, a
+    # 300 s-idle holder; the RED should carry the process age so a resolver
+    # can tell a fresh synth from one stuck past its idle exit.
+    proc = tmp_path / "proc"
+    (proc / "22").mkdir(parents=True)
+    (proc / "stat").write_text("cpu  0 0 0\nbtime 100\n")
+    # starttime field 22 = (1000 - 252 - 100) * 100 = 64800 ticks at 100 Hz
+    (proc / "22" / "stat").write_text("22 (voice daemon) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 64800 20\n")
+    monkeypatch.setattr(gpu.os, "sysconf", lambda _: 100)
+    assert gpu.holder_age("22", proc_root=str(proc), now=1000.0) == ", age 252s"
+
+
+def test_holder_age_is_empty_when_unreadable(tmp_path):
+    assert gpu.holder_age("424242", proc_root=str(tmp_path / "proc")) == ""
+
+
+def test_red_names_the_holders_age(tmp_path, monkeypatch):
+    proc = tmp_path / "proc" / "22"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text(
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/mesh-voice-clone.service\n")
+    (tmp_path / "proc" / "stat").write_text("btime 100\n")
+    (proc / "stat").write_text("22 (voice) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 64800 20\n")
+    monkeypatch.setattr(gpu.os, "sysconf", lambda _: 100)
+    monkeypatch.setattr(gpu.time, "time", lambda: 1000.0)
+    smi = fake_smi(
+        tmp_path,
+        'case "$1" in\n'
+        '  --query-gpu*) echo 9769 ;;\n'
+        '  *) printf "22, 2134 MiB\\n" ;;\n'
+        'esac',
+    )
+    assert gpu.top_holder(smi, proc_root=str(tmp_path / "proc")) == (
+        "; top holder pid 22 using 2134 MiB (mesh-voice-clone.service), age 252s"
+        " [outside mishe-plants.slice]")
+
+
 def test_real_nvidia_smi_answers_on_this_host():
     """The real command is the one the duty runs; skip only where there is no card."""
     if subprocess.run(["which", "nvidia-smi"], capture_output=True).returncode != 0:
