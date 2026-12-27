@@ -1992,13 +1992,25 @@ def devices_line(now=None):
                 radio = result.get("radio")
                 plain += f" ({radio} from router)" if isinstance(radio, str) and radio != "UNKNOWN" \
                     else " (band UNKNOWN: no fresh router read)"
-            if result["loss_pct"] or result.get("steady_loss_pct"):
-                history = device_loss_history_text(rows, name, now)
-                if history:
-                    plain += f", {history}"
+            # Day-scale loss history rides every answered device, not only a lossy
+            # row: a clean pass between 70% ones would otherwise drop the day median
+            # and read as recovery (live 2026-12-27 the iPad read 58% median over 24 h
+            # between clean passes). Healthy devices return None, keeping their clause short.
+            history = device_loss_history_text(rows, name, now)
+            if history:
+                plain += f", {history}"
             peer = same_band_peer_text(rows, name, result, now)
             if peer:
                 plain += f", {peer}"
+            # Oscillating echo loss: clean passes reset the trailing session and pull
+            # the medians down, so a single row can read "0% loss" while half the recent
+            # spaced passes were lossy (live 2026-12-27 the iPad at 70%+ for hours). Name
+            # the same condition checks/network-care.py signals, on clean and lossy rows
+            # alike; the narrow pane keeps only a compact "lossy 6/12" form.
+            intermittent = nb.device_intermittent_steady_loss(rows, name, now)
+            if intermittent[0] is not None:
+                _, lossy_n, window_n, _ = intermittent
+                plain += f", lossy in {lossy_n} of the last {window_n} spaced reads"
             # Trends ride after every device's head clause, not inside it: with four
             # named devices the pane cut keeps leading clauses, so one device's
             # hour/day trends must not push the next device's reading off the pane.
@@ -5639,6 +5651,13 @@ def _device_ping_one_row(row, max_cols, suffix=""):
                 if m:
                     since = f" since {m.group(1)}"
             return f"{name} {word}{since}"
+        if "loss burst" in rest or "loss" in rest:
+            # A single clean pass must not hide an oscillating device: show the
+            # intermittent condition in the compact rows instead of the newest pass
+            # alone, which can read 0% loss between 70% passes (live 2026-12-27).
+            inter = re.search(r"lossy in (\d+) of the last (\d+) spaced reads", rest)
+            if inter:
+                return f"{name} lossy {inter.group(1)}/{inter.group(2)}"
         if "loss burst" in rest:
             m = re.search(r"(\d+)% loss burst, (\d+)% loss spaced out", rest)
             if not m:
@@ -5664,6 +5683,12 @@ def _device_ping_one_row(row, max_cols, suffix=""):
                     + ("" if bare or no_place else place) + hist + peer)
         if "loss" in rest:
             m = re.search(r"(\d+)% loss", rest)
+            median = re.search(r"(\d+)% median spaced loss", rest)
+            if median and (not m or not int(m.group(1))):
+                # A clean 0% pass must not erase a sustained day-long loss: the full
+                # median clause is past the 80-col cut, so the compact row names it
+                # in place of the empty current figure (live 2026-12-27 iPad).
+                return f"{name} {median.group(1)}% loss/24h"
             head = re.match(r"(\d+ ms)", rest)
             band = re.search(r"\((\d(?:\.\d)?) GHz (-?\d+) dBm from router\)", rest)
             bits = [name] + ([] if bare else ([head.group(1)] if head else []))

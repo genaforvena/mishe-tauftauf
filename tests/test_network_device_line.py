@@ -814,6 +814,62 @@ def test_80_column_row_keeps_the_lossy_device_before_healthy_ones(monkeypatch, t
     assert "read 1 min ago" in fitted, fitted
 
 
+def _ipad_history_rows(now, losses):
+    """Spaced iPad readings ending at `now` with the given steady losses (newest last).
+
+    Three-minute spacing keeps one unbroken producer series, as live rows are."""
+    step = 180
+    rows = []
+    for i, loss in enumerate(losses):
+        ts = now - (len(losses) - 1 - i) * step
+        rows.append({"ts": ts, "devices": {
+            "iPad-Rozalia": {"ok": True, "avg_ms": 30.0, "loss_pct": loss,
+                             "steady_loss_pct": loss, "steady_avg_ms": 40.0,
+                             "neigh": "REACHABLE", "wifi": "ASSOCIATED",
+                             "radio": "2.4 GHz -30 dBm"},
+        }})
+    rows[-1]["devices"]["Redmi-10"] = {
+        "ok": True, "avg_ms": 100.0, "loss_pct": 0.0,
+        "steady_loss_pct": 0.0, "steady_avg_ms": 80.0,
+        "neigh": "REACHABLE", "wifi": "ASSOCIATED", "radio": "5 GHz -30 dBm"}
+    return rows
+
+
+def test_clean_pass_keeps_the_day_loss_median_in_the_narrow_row(monkeypatch, tmp_path):
+    """Live 2026-12-27: the iPad alternated 70% and 0% spaced passes; on a clean pass
+    the 80-col DEVICE PING row dropped the 24 h median and read as recovery. Sixteen
+    of the last day's passes were 70% loss, the newest clean: the sustained condition
+    must still name the device."""
+    now = 100_000.0
+    losses = [70.0] * 17 + [0.0] * 7  # newest is clean; last 12 hold only 5 lossy (< 6)
+    point_at(monkeypatch, tmp_path, _ipad_history_rows(now, losses))
+    monkeypatch.setattr(view, "router_rows", lambda: [])
+    monkeypatch.setattr(view, "containment_pause", lambda a, b: None)
+    line = view.devices_line(now=now)
+    assert "70% median spaced loss over" in line, line
+    row = "  DEVICE PING   " + line + "   (named household devices, read-only pings)"
+    fitted = view._device_ping_one_row(row, 80)
+    assert len(fitted) <= 80, fitted
+    assert "iPad" in fitted and "70% loss/24h" in fitted, fitted
+
+
+def test_intermittent_loss_names_the_device_on_a_clean_pass(monkeypatch, tmp_path):
+    """Six of the last twelve spaced reads at 70% loss while the newest pass is clean:
+    the day median stays 0, so only the intermittent clause keeps the pane from
+    reading the clean pass as recovery."""
+    now = 100_000.0
+    losses = [0.0] * 12 + [70.0, 0.0, 70.0, 0.0, 70.0, 0.0, 70.0, 0.0, 70.0, 0.0, 70.0, 0.0]
+    point_at(monkeypatch, tmp_path, _ipad_history_rows(now, losses))
+    monkeypatch.setattr(view, "router_rows", lambda: [])
+    monkeypatch.setattr(view, "containment_pause", lambda a, b: None)
+    line = view.devices_line(now=now)
+    assert "lossy in 6 of the last 12 spaced reads" in line, line
+    row = "  DEVICE PING   " + line + "   (named household devices, read-only pings)"
+    fitted = view._device_ping_one_row(row, 80)
+    assert len(fitted) <= 80, fitted
+    assert "iPad" in fitted and "lossy 6/12" in fitted, fitted
+
+
 def test_short_tier_keeps_left_wifi_apart_from_silent():
     """Live 2026-12-22 07:17Z at 100-120 columns: the short tier said
     "android-… silent" although the phone had left the Wi-Fi entirely. A

@@ -610,12 +610,16 @@ The band is not assumed to be the cause, though: on 2026-12-19 the iPad lost 45-
 at -30 dBm while the two other 2.4 GHz clients answered clean in every lossy run, so the peer
 clause below names the device when its same-band neighbours are clean.
 A healthy device gets no band clause, so its head stays short enough for all four names.
-A device that lost echoes also carries its 24 h median spaced loss when the day holds at least
-20 answered spaced passes and the median is 5% or more (`60% median spaced loss over 24 h`):
-one pass says the device is lossy now, the median says whether that is a moment or a day-long
-condition (iPad-Rozalia, 2026-12-15: 75-85% in the latest passes, 60% over the day). A
-healthy-median device gets no such token; the compact 192-column tier keeps it as `med N%/24h`
-only beside the labelled loss pair. When the labelled pair with full names and the median
+Any answered device carries its 24 h median spaced loss when the day holds at least
+20 answered spaced passes and the median is 5% or more (`60% median spaced loss over 24 h`),
+including on a clean 0% pass: live 2026-12-27 the iPad alternated 70% and 0% passes and read
+`0% loss` between them; the median is what says the condition is day-long, not a moment.
+The narrow tier keeps it as `N%/24h` in place of an empty current figure (`iPad-Rozalia 70%
+loss/24h`). When the device is in the intermittent echo-loss state (6 of the newest 12 spaced
+reads at or above 50%, the same measure as the reach signal `attention:` clause), the compact
+row shows `lossy K/W` (e.g. `iPad lossy 6/12`) even on a clean pass. A healthy-median device
+gets no such token; the compact 192-column tier keeps it as `med N%/24h` beside the labelled
+loss pair. When the labelled pair with full names and the median
 overflows the 192-column row, the compact tier drops the median and shortens long device names
 (`android-…`) before it would leave the pair unlabeled: live 2026-12-18 02:36Z four devices with
 bands and a median fell back to `0/2% loss`; the pane now keeps `0% burst/2% spaced loss` and
