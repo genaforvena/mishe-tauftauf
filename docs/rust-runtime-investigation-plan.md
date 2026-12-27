@@ -10470,3 +10470,48 @@ GREEN, then run the paired callgrind on the immutable tape copy
 (`/var/tmp/rp-ab-20261225/home`, `--view --home`) against the installed
 `12454986…` binary before building or installing any candidate. Golden
 contract unchanged (view digest `836412e4e9b21970`, byte-identical `--view`).
+
+### 10.346 Inline short-copy path in `frame_one` is flat (-0.95M Ir, -0.03%) (2026-12-27)
+
+With `host-load-headroom` GREEN (02:15Z, memory PSI some avg10 0.00,
+MemAvailable 19 GB), the 10.344/10.345 candidate was built and paired:
+an inline `copy_short` (overlapping u128/u64/u32/u16 fixed copies for
+`len <= 256`, libc `memcpy` above) used for the header copy, `body.push_str`,
+kept-entry `to_owned` copies and new `sources` keys in
+`rust/mishe-role-view/src/main.rs`. Candidate was built under the 1G/80%
+cgroup + nice 19 from committed HEAD `1d1f46a8e` (working tree otherwise
+clean).
+
+Measurement on the immutable tape copy (`--home --view`, store first settled
+to all-hit `decisions=198851/0/119106`; all-hit is required for a paired
+count because a store with due rows pays ~300M Ir of re-verification per
+due cohort — see below):
+- baseline (installed `12454986…`): **2,808,704,235 Ir** (`cg.base2`)
+- candidate: **2,807,754,883 Ir** (`cg.ic2`) = **-949,352 (-0.03%)**
+- stdout byte-identical, sha256 `35dd8aca17e19b836863704b414b88cf9f9a12dc4c770a93e64bfb5b4dffc568`,
+  `view_digest=836412e4e9b21970`, 317,957 entries / 36,412 view.
+
+Why flat: `__memcpy_avx_unaligned_erms` calls from `main` dropped only from
+261.95M Ir (2,431,616 calls) to 221.13M Ir (269,495 calls). The 2.16M short
+calls (headers, body lines <=256 B, kept-entry timestamp/source/short bodies)
+averaged ~19 Ir each in libc, and the inline path cost the same (+40.5M in
+`main` self vs -40.8M in memcpy). The remaining 221M Ir is the ~270k long
+copies (>=256 B, mean ~0.8 KB: large body lines and kept-entry bodies);
+under callgrind that path is ~1.1 Ir/byte (emulated `rep movsb`), which is
+the dominant part of the 276M figure, not per-call dispatch.
+
+Side finding for measurement hygiene: the store's digest-spread `verified_at`
+ages out (`hit_max_age` 3-6 h). The 02:25Z pass was not all-hit and one
+unsettled callgrind run showed +301.9M Ir of `sha256::compress` and +423M
+total purely from 563 due rows re-verifying; paired callgrind must confirm
+`decisions=198851/0/119106` in both arms and settle the store first (a
+local `UPDATE verified SET verified_at=now` on the scratch copy does this
+without changing identities, which must still match).
+
+Candidate reverted (no source change, no install). Next seam candidates in
+`cg.base2`: 162,128 other-role seed-observation entries copy 343,029 body
+lines (31.5 MB) that `fold_entry` never reads past `first_line` — skipping
+that copy is ~1% of body-line calls; the larger target is the SQLite
+`Pass::entry` path (511M self + `Store::lookup`/`row` + sqlite3, ~44%
+inclusive) and `next_line` + `find_newline_avx2` 234M. Golden contract
+unchanged (view digest `836412e4e9b21970`).
