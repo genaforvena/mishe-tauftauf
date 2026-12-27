@@ -4967,3 +4967,55 @@ def test_fit_pane_does_not_name_fully_rewritten_audio_row_as_cut():
     assert "hints 58/7d" in audio_row, fitted
     cut_note = next(line for line in fitted if "derived rows cut" in line)
     assert "audio" not in cut_note, fitted
+
+
+def _write_rssi_motion_reports(site, generated, rssi_age, companion_reason=None,
+                               cstart="2026-12-27T00:00:00Z"):
+    d = site / "senses/map"
+    d.mkdir(parents=True, exist_ok=True)
+    report = {
+        "generated_utc": generated,
+        "vantage": "router-station",
+        "newest_rssi_age_s": rssi_age,
+        "state": "NO_SIGNAL",
+        "house": {
+            "joined": 1630, "active": 240,
+            "auc": {"rssi_std": 0.583, "level_dev": 0.504},
+            "p_shift_null": {"rssi_std": 0.04},
+            "stratified_by_hour": {"p_shift_null": {"rssi_std": 0.04}},
+        },
+    }
+    (d / "rssi-motion-router-station.json").write_text(json.dumps(report))
+    if companion_reason is not None:
+        comp = {"state": "UNKNOWN", "protocol_start_utc": cstart,
+                "reason": companion_reason}
+        (d / "rssi-motion-router-station-60m.json").write_text(json.dumps(comp))
+
+
+def test_rssi_motion_status_line_ages_input_from_now_not_report_time(tmp_path):
+    # Live 2026-12-27 00:35Z: the hourly report was written 00:01Z with a 175 s input, and the
+    # 60m companion's protocol had started at 00:00Z, yet the pane said "RSSI 2 min old; 60m
+    # UNKNOWN pre-start". The row was 36 min old and the companion was post-start with no
+    # usable camera coarse buckets.
+    _write_rssi_motion_reports(tmp_path, "2026-12-27T00:01:37Z", 175,
+                               companion_reason="no usable camera coarse buckets since protocol start")
+    line = mt.rssi_motion_status_line(
+        str(tmp_path), datetime.datetime(2026, 12, 27, 0, 35, tzinfo=UTC))
+    assert "RSSI 36 min old" in line, line
+    assert "60m UNKNOWN (no usable camera coarse buckets yet)" in line, line
+    assert "pre-start" not in line, line
+
+
+def test_rssi_motion_status_line_labels_pre_start_and_gates_combined_age(tmp_path):
+    _write_rssi_motion_reports(tmp_path, "2026-12-26T23:50:00Z", 30,
+                               companion_reason="no usable camera coarse buckets since protocol start")
+    before = mt.rssi_motion_status_line(
+        str(tmp_path), datetime.datetime(2026, 12, 26, 23, 55, tzinfo=UTC))
+    assert "RSSI 5 min old" in before and "60m UNKNOWN pre-start" in before, before
+    # A report under the 2 h bound with a 4.5 h input passed the old check on the input's age
+    # at generation; 2 h later the newest row is 6.5 h old and the pane must say UNKNOWN.
+    _write_rssi_motion_reports(tmp_path, "2026-12-27T00:00:00Z", 4.5 * 3600,
+                               companion_reason="stale router log")
+    late = mt.rssi_motion_status_line(
+        str(tmp_path), datetime.datetime(2026, 12, 27, 2, 0, tzinfo=UTC))
+    assert "UNKNOWN (report/newest RSSI stale" in late, late

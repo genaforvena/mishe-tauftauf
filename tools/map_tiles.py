@@ -4242,9 +4242,15 @@ def rssi_motion_status_line(site, now):
         return "rssi-motion router-station: UNKNOWN (report malformed; correlation only, not occupancy)"
     generated = _parse(doc.get("generated_utc"))
     input_age = doc.get("newest_rssi_age_s")
-    age_ok = (isinstance(input_age, (int, float)) and not isinstance(input_age, bool)
-              and math.isfinite(input_age) and 0 <= input_age <= 6 * 3600)
-    gen_ok = generated is not None and -60 <= (now - generated).total_seconds() <= 2 * 3600
+    numeric_age = (isinstance(input_age, (int, float)) and not isinstance(input_age, bool)
+                   and math.isfinite(input_age))
+    gen_age = None if generated is None else (now - generated).total_seconds()
+    gen_ok = gen_age is not None and -60 <= gen_age <= 2 * 3600
+    # newest_rssi_age_s is relative to generated_utc, not to now: add the report age so the
+    # pane does not keep calling an hour-old report's row "2 min old", and judge the 6 h bound
+    # on the row's age now rather than on its age when the report was written.
+    current_age = (input_age + max(0.0, gen_age)) if (numeric_age and gen_ok and input_age >= 0) else None
+    age_ok = current_age is not None and current_age <= 6 * 3600
     if not (age_ok and gen_ok):
         return "rssi-motion router-station: UNKNOWN (report/newest RSSI stale; correlation only, not occupancy)"
     house = doc.get("house")
@@ -4276,8 +4282,14 @@ def rssi_motion_status_line(site, now):
         if isinstance(cdoc, dict):
             cstate = cdoc.get("state")
             if cstate == "UNKNOWN":
+                cstart = _parse(cdoc.get("protocol_start_utc"))
                 reason = cdoc.get("reason") or ""
-                companion = "; 60m UNKNOWN pre-start" if "no usable camera coarse buckets since protocol start" in reason else "; 60m UNKNOWN"
+                if cstart is not None and now < cstart:
+                    companion = "; 60m UNKNOWN pre-start"
+                elif "no usable camera coarse buckets since protocol start" in reason:
+                    companion = "; 60m UNKNOWN (no usable camera coarse buckets yet)"
+                else:
+                    companion = "; 60m UNKNOWN"
             elif cstate in ("SIGNAL", "NO_SIGNAL"):
                 companion = "; 60m %s" % cstate
     except (OSError, ValueError):
@@ -4285,7 +4297,7 @@ def rssi_motion_status_line(site, now):
     return ("rssi-motion router-station: %s%s (correlation only, not occupancy); "
             "AUC std %.3f level %.3f; day-shift p=%.3f; hour p=%.3f; %d buckets (%d active); RSSI %s old%s"
             % (state, gate_txt, auc["rssi_std"], auc["level_dev"], pvals["rssi_std"], strat_p["rssi_std"],
-               joined, active, _age_text(input_age), companion))
+               joined, active, _age_text(current_age), companion))
 
 def derived_status_lines(site, state, now, phone_history=None):
     """The derived status lines both the saved map twin and the terminal view draw."""
