@@ -1,8 +1,8 @@
 """Host capacity as a signal graph: anon pressure instead of total cgroup current.
 
-Kernel-documented fact (cgroup-v2 admin guide): memory.current includes reclaimable
-file cache, and memory.high is a throttle that triggers reclaim pressure. The kernel
-does not document reclaim "holding the slice near high" or current/high parking near
+Kernel-documented fact (cgroup-v2 admin guide): memory.current includes file memory.
+The kernel's file category is cached filesystem data including tmpfs and shared memory; the shmem share is swap-backed, so file is not all droppable cache, and memory.high is a throttle that triggers reclaim pressure.
+The kernel does not document reclaim "holding the slice near high" or current/high parking near
 0.9; that is not claimed here. Replay-measured fact (artifact signals-replay-20261101):
 the anon reading cuts LIMITED/CRITICAL starts from 33 to 14 on joined rows only
 (15,384 of 47,117 host rows). The remaining starts are PSI memory stalls; the
