@@ -442,7 +442,36 @@ def test_missing_some_line_is_none_not_zero(tmp_path, monkeypatch):
     root = _slice_dir(tmp_path)
     (root / "memory.pressure").write_text(
         "full avg10=0.00 avg60=0.00 avg300=0.00 total=1\n")
-    assert host.observe(root)["memory_some"] is None
+    obs = host.observe(root)
+    assert obs["memory_some"] is None
+    assert obs["memory_some_total_us"] is None
+
+
+def test_observe_records_cumulative_psi_totals(tmp_path, monkeypatch):
+    monkeypatch.setattr(host.recovery, "pressure", lambda: {
+        "memory_full": 0.0, "io_full": 1.0, "available_ratio": .7})
+    root = _slice_dir(tmp_path)
+    (root / "memory.pressure").write_text(
+        "some avg10=1.00 avg60=4.50 avg300=0.00 total=1234567\n"
+        "full avg10=6.00 avg60=6.00 avg300=0.00 total=7654321\n")
+    obs = host.observe(root)
+    assert obs["memory_some_total_us"] == 1234567
+    assert obs["memory_full_total_us"] == 7654321
+    row = host.decide(None, obs, now=100.0)
+    assert row["observation"]["memory_some_total_us"] == 1234567
+    assert row["observation"]["memory_full_total_us"] == 7654321
+
+
+def test_unparsable_psi_totals_are_none_not_zero(tmp_path, monkeypatch):
+    monkeypatch.setattr(host.recovery, "pressure", lambda: {
+        "memory_full": 0.0, "io_full": 1.0, "available_ratio": .7})
+    root = _slice_dir(tmp_path)
+    (root / "memory.pressure").write_text(
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=oops\n"
+        "full avg10=0.00 avg60=0.00 avg300=0.00\n")
+    obs = host.observe(root)
+    assert obs["memory_some_total_us"] is None
+    assert obs["memory_full_total_us"] is None
 
 
 def test_raised_tick_still_writes_unknown_row_guard_and_sample(tmp_path, monkeypatch):

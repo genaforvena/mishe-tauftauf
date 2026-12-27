@@ -110,13 +110,35 @@ def status(root, *, now=None):
                 "render_timeout": 30, "reason": str(exc)}
 
 
-def cgroup_pressure(path, name, line="full"):
-    """avg60 PSI of one cgroup v2 controller and one line ("full" or "some"), or None."""
+def _cgroup_pressure_field(path, name, line, field):
     try:
         rows = (Path(path) / f"{name}.pressure").read_text().splitlines()
         row = next(x for x in rows if x.startswith(f"{line} "))
-        return float(dict(x.split("=", 1) for x in row.split()[1:])["avg60"])
+        return dict(x.split("=", 1) for x in row.split()[1:])[field]
     except (OSError, ValueError, KeyError, StopIteration):
+        return None
+
+
+def cgroup_pressure(path, name, line="full"):
+    """avg60 PSI of one cgroup v2 controller and one line ("full" or "some"), or None."""
+    value = _cgroup_pressure_field(path, name, line, "avg60")
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def cgroup_pressure_total(path, name, line="full"):
+    """Cumulative PSI stall time (microseconds) for one cgroup line, or None.
+
+    The kernel exports `total` so consumers can average over custom intervals
+    instead of the 10/60/300 s windows; consecutive rows give the exact stall
+    fraction of the ~120 s producer tick.
+    """
+    value = _cgroup_pressure_field(path, name, line, "total")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
         return None
 
 
@@ -139,6 +161,8 @@ def observe(slice_path):
         host = recovery.pressure()
         return {"memory_full": cgroup_pressure(path, "memory"),
                 "memory_some": cgroup_pressure(path, "memory", line="some"),
+                "memory_full_total_us": cgroup_pressure_total(path, "memory"),
+                "memory_some_total_us": cgroup_pressure_total(path, "memory", line="some"),
                 "io_full": host["io_full"],
                 "available_ratio": host["available_ratio"], "host_memory_full": host["memory_full"],
                 "current": current, "high": high, "max": maximum, "events": events}
