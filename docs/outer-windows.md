@@ -1891,9 +1891,12 @@ The text pane's core status also carries a compact
 so the 41-row cut cannot drop the verdict (the SVG footer keeps the fuller
 line); it reads UNKNOWN for a missing, unreadable, malformed, stale or
 incomplete report, adds the failed gate clause on `NO_SIGNAL`, and appends the
-60-minute companion's state (`60m SIGNAL`/`NO_SIGNAL`, or `60m UNKNOWN
-pre-start` before its probe start; a missing or malformed companion file adds
-nothing).
+60-minute companion's state (`60m SIGNAL`/`NO_SIGNAL`, `60m UNKNOWN pre-start`
+before its probe start, `60m UNKNOWN (no usable camera coarse buckets yet)`
+after start while no camera coarse bucket is usable, otherwise `60m UNKNOWN`;
+a missing or malformed companion file adds nothing). The RSSI age it prints
+adds the report's own age to `newest_rssi_age_s`, and the 6 h staleness gate
+judges that combined age.
 The day-shift null uses 24 whole-day shifts, so the smallest p it can report is
 0.04: a `p=0.04` means the observed score beat every shift, not that it was 24
 times stronger, and one lucky shift would move it to 0.08. Beside it the line
