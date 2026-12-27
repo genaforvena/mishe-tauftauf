@@ -307,6 +307,28 @@ commit-to-delivered p50 was 25.8 min against promotion total p50 17.7 min: the
 missing time is before promotion start (commit queue, push and gate), not inside
 the check or wait stages.
 
+## When `pre` dominates
+
+`pre` is the wait from the tip commit to the promotion record's `created_at`.
+Measured over the 6 deliveries with `commit_at` on 2026-12-26 19:18Z–23:53Z,
+`pre` was p50 4 min, p90 32 min, max 42 min; commit-to-delivered was p50 21 min,
+p90 47 min. The long tail is cross-plant gate serialization, not the settle
+tick or push hook: the sibling cadence units (`bssh`, `gbt`, `gk`, `tgft`) all
+point `--repo` at this checkout and share the one host gate, so each sibling
+promotion's whole-suite check blocks this plant's cadence. Two examples from
+`journalctl --user -u mishe-producer-delivery-cadence.service`: `43e5fe1f`
+(commit 19:35:00, created 20:17:17, pre 42 min) sat behind `tgft`'s promotion
+started 19:34:23 and fairness deferrals; `ca0ec734` (commit 21:35:40, created
+21:57:33, pre 22 min) sat behind the sibling gate until 21:55 plus one
+fairness deferral. Shorter pre times were one settle tick or one fairness tick.
+
+To attribute a `pre` gap, read the cadence ticks in `[commit_at, created_at]`:
+the JSON `pre` number alone does not name the holder. Since 2026-12-27 the
+gate reason for a `release advance` process names the target plant and sha
+(`a process matches ... (target /home/.../bssh, sha 626fecc4)`) when the argv
+carries `--sync-repo`/`--home` and `--sha`; transient delivery units already
+name their plant and launch id in `_units_running`.
+
 Each holder entry in `lock_wait.first_holders` and `holder_samples` carries
 `elapsed_s`: the holder supervisor CLI process's age at the sample (from
 `/proc/<pid>/stat` start time and `btime`). It includes the pre-lock wait —

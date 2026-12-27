@@ -542,6 +542,35 @@ def _admission_held(home: Path) -> bool:
     return (Path(home) / "work" / "delivery-admission.json").exists()
 
 
+def _process_detail(pattern: str) -> str:
+    """Name the matching process's target plant and sha from its argv, when present.
+
+    Diagnostic only: it never decides the gate. A promotion launched by another
+    plant's ``mishe-deliver`` carries ``--sync-repo /home/... --sha ...`` while the
+    anchored argv pattern alone cannot say which sibling held the gate (measured
+    2026-12-26: main's commit-to-delivered pre stage reached 42 min while the
+    journal named only the pattern). Missing or unreadable pgrep output returns
+    ``""`` and the reason keeps the pattern.
+    """
+    try:
+        done = subprocess.run(["pgrep", "-af", pattern], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in done.stdout.splitlines():
+        sync = re.search(r"--sync-repo ([^ ]+)", line)
+        home = re.search(r"--home ([^ ]+)", line)
+        sha = re.search(r"--sha ([0-9a-fA-F]{7,40})", line)
+        target = sync.group(1) if sync else (home.group(1) if home else "")
+        parts = []
+        if target:
+            parts.append(f"target {target}")
+        if sha:
+            parts.append(f"sha {sha.group(1)[:8]}")
+        if parts:
+            return ", ".join(parts)
+    return ""
+
+
 def gate_running(home) -> str:
     """Why the cadence must skip now: what holds admission, or "" when the gate is free.
 
@@ -554,7 +583,8 @@ def gate_running(home) -> str:
         return "a delivery request holds admission"
     for pattern in RUNNING_PROCESSES:
         if _running(["pgrep", "-f", pattern]):
-            return f"a process matches {pattern}"
+            detail = _process_detail(pattern)
+            return f"a process matches {pattern}" + (f" ({detail})" if detail else "")
     units = _units_running()
     if units:
         return units

@@ -415,6 +415,25 @@ def test_gate_sees_a_release_advance_started_outside_its_unit(monkeypatch, tmp_p
         proc.wait()
 
 
+def test_gate_names_the_sibling_target_and_sha_from_the_release_advance_argv(monkeypatch, tmp_path):
+    """A held gate names which plant and commit the matching process is promoting.
+
+    2026-12-26: main's pre-promotion wait reached 42 min behind a sibling's
+    ``release advance`` while the journal said only "a process matches ...",
+    so the wait could not be attributed to the sibling from the cadence line.
+    """
+    proc_argv = ("/usr/bin/python3 -m mishe_tauftauf release advance --repo /r "
+                 "--sync-repo /home/example/bssh --sha 626fecc41d1a9996")
+    monkeypatch.setattr(cadence, "_units_running", lambda: "")
+    monkeypatch.setattr(cadence, "_running", lambda cmd: "release advance" in " ".join(cmd))
+    monkeypatch.setattr(cadence.subprocess, "run",
+                        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, proc_argv + "\n", ""))
+    reason = cadence.gate_running(tmp_path)
+    assert "release advance" in reason
+    assert "target /home/example/bssh" in reason
+    assert "sha 626fecc4" in reason
+
+
 def test_gate_sees_a_sibling_plant_delivery_unit(monkeypatch, tmp_path):
     """tgft's prefixed transient unit must block main's cadence (and vice versa).
 
