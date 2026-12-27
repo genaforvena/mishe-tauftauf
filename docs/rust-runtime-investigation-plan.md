@@ -10395,3 +10395,44 @@ Next seam candidates: fast-path `lstrip` prefix test (26.4M) and the per-line
 `body.push_str` / kept-entry copies in `main` (part of the 276M memcpy family);
 the larger SQLite lookup cost is a separate analysis. Golden differential
 contract unchanged (view digest `836412e4e9b21970`, byte-identical `--view`).
+
+### 10.344 ASCII leading-byte fast path in `pytxt::lstrip`: -14.4M Ir (-0.51%) (2026-12-27)
+
+Profile `cg.sep.new` priced
+`<str>::trim_start_matches::<pytxt::is_python_space>` at 26.4M Ir (0.93%) over
+the 617,740 lines of bodies containing `[record]`: every line decoded its
+first UTF-8 `char` and drove the `trim_start_matches` iterator even though
+most lines start with printable ASCII, which is never Python whitespace.
+
+Change (`f087b77`, `rust/mishe-records/src/pytxt.rs`): `lstrip` returns `s`
+unchanged when its first byte is in `0x21..=0x7f`; all other bytes (ASCII
+whitespace/control, 0x00..=0x20, and non-ASCII) take the existing
+`trim_start_matches(is_python_space)` path. New `lstrip_fast_path_matches_the_char_trim`
+test checks all 128 ASCII first bytes plus Unicode whitespace/non-whitespace
+starts against the full trim.
+
+Paired callgrind on the immutable tape copy (`/var/tmp/rp-ab-20261225/home`,
+`--view --home`; `cg.ls.old` = installed `b29cbd99`, `cg.ls.new` = candidate):
+**2,822,376,248 -> 2,808,019,278 Ir = -14,356,970 (-0.51%)**. The
+`trim_start_matches` symbol disappears from the profile (inlined into
+`Pass::entry`, whose self moved 510.80M -> 511.00M). Full `--view` stdout
+byte-identical (sha256 `35dd8aca17e19b836863704b414b88cf9f9a12dc4c770a93e64bfb5b4dffc568`,
+`view_digest=836412e4e9b21970`, entries 317,957 / view 36,412, verified
+198,851, decisions 198,851/0/119106). Crate tests 16/16 `--release --offline
+--locked`.
+
+Installed `12454986…` from committed HEAD `f087b77` under 1G/80% cgroup +
+nice 19, old binary/record kept `.prev-20261227T0040Z`; golden contract
+`tests/test_feed.py::test_role_view_binary_digest_matches_the_contract_reference`
+passes against the installed binary. Live producer observation pending the
+next hourly `mishe-producer-rust-measurement.service` sample.
+
+Standing question: the remaining top costs in `cg.ls.new` are `main` 597.0M
+(21.3%), `Pass::entry` inclusive 1,243M (44%; `Store::lookup` 545M +
+`Store::row` 478M + sqlite3), `__memcpy_avx_unaligned_erms` 276.0M (9.8%,
+2.43M calls from main — per-line `body.push_str` plus kept-entry copies),
+`next_line` + `find_newline_avx2` 234.5M (8.3%), `parse_framed_stamp` 72.5M.
+Next candidate: an inline short-copy path for body line assembly (most lines
+are ~100 bytes, where the libc memcpy call overhead dominates), then the
+SQLite lookup/row path. Golden differential contract unchanged (view digest
+`836412e4e9b21970`, byte-identical `--view`).
