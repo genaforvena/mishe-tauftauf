@@ -772,6 +772,27 @@
       "covers": "the retained 30-minute below-threshold interval the Qwen4 load gate needs, judged from health/host-load-samples.jsonl: GREEN only when samples cover 30 continuous minutes ending within 5 minutes of now with no gap above 5 minutes, every sample MemAvailable >= 12 GB and IO PSI some avg10 <= 15, and the window MEDIAN of memory PSI some avg10 < 10 (judged on the median since 2026-12-12: memory PSI is a neighbour cgroup's reclaim bursts, uncorrelated with headroom, and one 10-second burst held every 30-minute window RED; 13 GREEN windows under the per-sample rule, 31 under the median, over the retained 6 h); a sample at the MemAvailable or IO threshold, or a median memory PSI >= 10, is RED, and a missing or stale file, a gap, a torn line or an unreadable reading is UNKNOWN. Added 2026-12-11 so the gate is a reading, not an eyeball over a file"
     },
     {
+      "name": "host-psi-interval",
+      "command": [
+        "{python}",
+        "{repo}/checks/host-psi-interval.py",
+        "--samples",
+        "{home}/recovery/host-samples.jsonl"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "health",
+      "replaces": [],
+      "covers": "the exact memory PSI stall fraction over each host-capacity tick from the cumulative total counters (recovery/host-samples.jsonl, rows since commit 1e86df6dd): RED when an interval memory_full reaches the 5% decide() cut while that row's avg60 memory_full stayed below 5 (the counterexample the 2026-11-01 host-capacity metric review asked for), reporting the interval some fraction for calibration without setting a some threshold; UNKNOWN when the newest row is stale, torn or lacks valid cumulative totals, or no usable interval exists (counter reset or gap > 10 min skipped as missing evidence). Added 2026-12-27 so the replay is a continuing observation, not a one-off"
+    },
+    {
       "name": "inotify-headroom",
       "command": [
         "{python}",

@@ -334,6 +334,22 @@ own-slice reading in the window): the exit only refuses because of it, so a
 line naming just the neighbour would read as "not us" (2026-12-14 20:08Z:
 median 21.65, `gk.slice` 89.51 named, our slice 12.48 two minutes later).
 
+`host-psi-interval` (`checks/host-psi-interval.py`, every five minutes, health
+resolver) reads the last 4096 rows of `recovery/host-samples.jsonl` and computes
+the exact memory PSI stall fraction over each tick from the cumulative `total`
+counters `host_capacity.observe()` records beside avg60 (`memory_full_total_us`,
+`memory_some_total_us`): `(total_now - total_prev) / ((checked_at_now -
+checked_at_prev) * 1e6) * 100`. The kernel exports `total` for exactly this —
+short stalls the 60-second average dilutes. It is RED when an interval
+`memory_full` reaches `decide()`'s own 5% cut while that row's avg60
+`memory_full` stayed below 5, naming the tick and the interval `some` fraction;
+the `some` fraction is reported for calibration, with no `some` threshold set.
+UNKNOWN when the newest row is stale (`> 600 s`), torn, lacks valid totals, or
+no usable interval exists; a counter reset or a gap over 600 s is skipped as
+missing evidence, never GREEN and never RED. Added 2026-12-27 after the
+cumulative totals landed, so the replay is a continuing observation rather
+than a one-off check.
+
 A memory RED (median or run) instead reads GREEN `neighbour-memory-only
 (<leaf>)` when every hot sample's holders `slices` hint names a non-own
 slice at or above the limit while our own slice is present below it; a hot sample
