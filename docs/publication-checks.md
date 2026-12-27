@@ -61,7 +61,11 @@ account, and each covers a gap the others cannot:
   above the previous one and the list keeps the blank run that separates it from
   the history below (a rebuild once added two lines every run). An update built
   from a note instead of the live page PUT 1.2 KB over the 82 KB page on
-  2026-12-11; the tool exists so the base is always the live body.
+  2026-12-11; the tool exists so the base is always the live body. A row is
+  matched to its article by URL; a greedy title parse keeps titles that contain
+  `]` (a `[workspace]` reference) from looking missing and being appended
+  again on every rebuild, and duplicate rows already in the page collapse to
+  the first occurrence of each URL.
   With `--page-id ID` it instead refreshes one count page: it prepends one
   dated notice (the account's published count, its distinct titles, its newest
   post) to that page's live body and changes nothing else. `devto-count-parity`

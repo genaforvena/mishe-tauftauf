@@ -47,8 +47,13 @@ def _claims():
     return module
 
 
-ENTRY = re.compile(r"^- \d{4}-\d\d-\d\d — \[([^\]]+)\]\(([^)]+)\)")
-"""One line of the post list: its title and its URL."""
+ENTRY = re.compile(r"^- \d{4}-\d\d-\d\d — \[(.*)\]\(([^)]+)\)")
+"""One line of the post list: its title and its URL.
+
+Greedy title body so a title containing ``]`` (e.g. a ``[workspace]``
+reference) still parses to the real URL; the old ``[^\\]]+`` stopped at the
+first bracket and treated the row as missing, duplicating it on every rebuild.
+"""
 
 
 def notice(posts: int, titles: int, threads: int, total: int, reader: int,
@@ -161,9 +166,19 @@ def rebuild(page: str, articles: list[dict], counts: dict, stamp: str,
     rows = [i for i, line in enumerate(lines) if line.startswith("- 2026-")]
     if not rows:
         raise ValueError("the page carries no post list to rebuild; refusing to guess")
-    listed = {ENTRY.match(lines[i]).group(2) for i in rows if ENTRY.match(lines[i])}
+    listed: set[str] = set()
+    entries: list[str] = []
+    for i in rows:
+        line = lines[i]
+        match = ENTRY.match(line)
+        url = match.group(2) if match else None
+        if url is not None:
+            if url in listed:
+                continue
+            listed.add(url)
+        entries.append(line)
     missing = [a for a in published if a.get("url") not in listed]
-    entries = [lines[i] for i in rows] + [entry_line(a) for a in missing]
+    entries += [entry_line(a) for a in missing]
     entries.sort(key=lambda line: line[2:12])
     body = lines[:rows[0]] + entries + lines[rows[-1] + 1:]
     if threads is not None:
@@ -282,6 +297,33 @@ def _self_test() -> int:
         refreshed.startswith('---\ntitle: "Every post"\n---\n\n> **Correction'),
         refresh_page("- 2026-01-01 — [One](https://dev.to/u/one) — tag\n",
                      articles, "2026-01-05").startswith("> **Correction, 2026-01-05"),
+    ]
+    # A title containing "]" must parse to its real URL, not be treated as a
+    # missing post and duplicated. And an existing duplicate row collapses.
+    bracket = {"id": 5, "title": "A [workspace] comment and a table",
+               "url": "https://dev.to/u/bracket", "published": True,
+               "published_at": "2026-01-02T00:00:00Z", "tag_list": ["tag"]}
+    bracket_page = (
+        '---\ntitle: "Every post"\n---\n\n'
+        + entry_line(bracket) + "\n\n"
+        + CONVERSATION_HEAD + "\n\n")
+    bracket_text, bracket_added = rebuild(
+        bracket_page, [bracket], counts, "2026-01-05", {})
+    checks += [
+        bracket_added == 0,
+        bracket_text.count(bracket["url"]) == 1,
+        ENTRY.match(entry_line(bracket)).group(2) == bracket["url"],
+    ]
+    dupe_row = entry_line(articles[0])
+    dupe_page = (
+        '---\ntitle: "Every post"\n---\n\n'
+        + dupe_row + "\n" + dupe_row + "\n\n"
+        + CONVERSATION_HEAD + "\n\n")
+    dupe_text, dupe_added = rebuild(
+        dupe_page, [articles[0]], counts, "2026-01-05", {})
+    checks += [
+        dupe_added == 0,
+        dupe_text.count("https://dev.to/u/one") == 1,
     ]
     for number, ok in enumerate(checks):
         if not ok:
