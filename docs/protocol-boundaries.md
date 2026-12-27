@@ -468,7 +468,13 @@ a timeout message, never authority over liveness. `dispatch_ticket_text` decodes
 the supervisor's `.dispatch.ticket-NNNNNNNN` queue filenames to their number (or
 `None` without one); the supervisor consumes the integer to order waiting starts. CLI arguments and external Git,
 unit and shell protocols have explicit adapters such as `work_boundary`,
-`release_boundary` and `runtime_cli`. Decoding that has not yet moved into an
+`release_boundary` and `runtime_cli`. `release_boundary` also decodes the Cargo
+manifests `tools/delivery_check.py` builds from: `crate_binaries` reads a crate's
+`[[bin]]` names or its package name, and `with_workspace_table` parses the
+manifest as TOML and appends an empty `[workspace]` table only when none is
+declared (a comment or string value mentioning `[workspace]` does not count), so
+a crate copied into a scratch directory stops cargo walking up to an ancestor
+workspace. Decoding that has not yet moved into an
 adapter is listed in the policy's frozen legacy budget: the checker counts it as
 existing debt, and the budget must not be widened to let a change through. A
 missing or malformed record remains UNKNOWN or RED. Preserve the original bytes;
