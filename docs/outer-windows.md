@@ -943,7 +943,8 @@ an assumed deep curve, and a room with no usable hour reads `days: none`.
 Each room line also names the current UTC hour's bin as `this hour HH:00Z median
 luma L` (a pooled median over all retained days, not today's reading at that hour),
 so a reader can locate "now" on the 00Z..23Z curve and compare it with live readings.
-When the current hour has no retained median it says `median luma UNKNOWN` rather
+When the current hour has no retained median it says `this hour HH:00Z median luma
+UNKNOWN` (a room with no retained hour at all says `no usable hour yet`), rather
 than printing another hour's value, and `last hour`/`latest` are not used, so a
 pooled bin can never be read as the most recent measurement time.
 
