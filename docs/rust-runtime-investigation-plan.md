@@ -10349,3 +10349,49 @@ copies), `next_line` + `find_newline_avx2` 245.9M (15.4%), `parse_framed_stamp`
 `--home` on the immutable tape copy to price the whole live child before
 choosing the next seam. Golden differential contract unchanged (view digest
 `836412e4e9b21970`, byte-identical `--view`).
+
+### 10.343 One-pass SIMD `splitlines` candidate scan in `Lines`: -252.2M Ir (-8.2%) (2026-12-26)
+
+Measured the live `--home` fold first (plan 10.342's last paragraph):
+`cg.home.new` on the installed binary `de093c1a…` was 3,074,535,292 Ir.
+`pytxt::Lines::next` inclusive was 287.5M (memchr3 layers 194.4M + self 93.1M)
+plus `lstrip`/trim 28.7M = 316.2M (10.3%) over 617,740 lines in 198,883 bodies
+containing `[record]`. The cost was three `memchr3` sweeps plus 2.4M call
+setups per line.
+
+Change (`fbf2b5d98`, `rust/mishe-records/src/pytxt.rs`, `src/lib.rs`,
+`Cargo.toml`, both `Cargo.lock`s): replaced the three memchr calls with one
+hand-written candidate scan (`find_candidate`) returning the first byte in
+`{0x0a..=0x0d, 0x1c..=0x1e, 0xc2, 0xe2}` — AVX2 via cached std detection,
+SSE2 baseline on x86_64, scalar elsewhere; `Lines::next` validates candidates
+exactly as before. Dropped the now-unused `memchr` dependency from
+`mishe-records`.
+
+Paired callgrind on the immutable tape copy (`cg.sep.old` vs `cg.sep.new`,
+same `--home --view` command): **3,074,544,008 -> 2,822,376,743 Ir =
+-252,167,265 (-8.20%)**. `find_candidate_avx2` 44.3M + `Lines::next` 43.4M =
+87.7M (was 287.5M); `lstrip`/trim 26.4M unchanged. Golden differential: full
+stdout (`--view --home`) byte-identical after store settle; view payload sha256
+`fb5df71c3fa82a38f5979bf0`, `view_digest=836412e4e9b21970`, `verified=198851`,
+decisions `198851/0/119106`. Crate tests 15/15 `--release --offline`, including
+`simd_candidate_scanners_match_scalar` and `lines_match_the_char_oracle_across_simd_widths`.
+
+Installed `b29cbd99e5…` from clean HEAD `fbf2b5d98` under 1G/80% cgroup + nice
+19, old binary/record kept `.prev-20261226T2329Z`. Live producer
+`mishe-producer-rust-measurement.service` **GREEN** at 23:26:46Z (installed
+binary sha256 matches `b29cbd99…`, source commit `fbf2b5d98`): senses reader
+0.292 + children 1.671 = 1.963 CPU-s / 77 MB / 36,415 entries, live 0.197
+CPU-s view equal, cache hit; genome reader 0.202 + children 0.888 = 1.09
+CPU-s / 67 MB / 30,367 entries, live 0.159 CPU-s view equal, cache hit
+(child `mishe-role-view` user 0.956/0.454 s; one unpaired live sample on a
+loaded host — the measured effect is the paired callgrind).
+
+Standing question: in `cg.sep.new` the top costs are `main` 597.0M (21.2%),
+`Pass::entry` inclusive 1,243.3M (44.1%; `Store::lookup` 545.2M + `Store::row`
+478.5M + sqlite3_step/exec 242.0M/176.8M), `__memcpy_avx_unaligned_erms`
+276.0M (9.8%), `next_line` + `find_newline_avx2` 234.5M (8.3%),
+`parse_framed_stamp` 72.5M, `trim_start_matches<is_python_space>` 26.4M.
+Next seam candidates: fast-path `lstrip` prefix test (26.4M) and the per-line
+`body.push_str` / kept-entry copies in `main` (part of the 276M memcpy family);
+the larger SQLite lookup cost is a separate analysis. Golden differential
+contract unchanged (view digest `836412e4e9b21970`, byte-identical `--view`).
