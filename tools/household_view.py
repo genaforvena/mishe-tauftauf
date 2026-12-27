@@ -11,6 +11,7 @@ import math
 import importlib.util
 import json
 import os
+import re
 import select
 import shutil
 import socket
@@ -28,6 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from map_tiles import (  # noqa: E402  (shared 24h blind-time reader)
     AUDIO_UNHEARD_NOTABLE_GAP_S,
     audio_unheard_detail,
+    peer_delivery_clause,
+    read_peer_delivery,
 )
 
 SITE = Path(os.environ.get("MISHE_TAUFTAUF_HOME")
@@ -609,26 +612,58 @@ def phones_signal_lines():
             reason = str(part.get("reason") or "no reason recorded")
             frags.append(f"{status or 'UNKNOWN'}: {reason}")
         if frags:
-            # Cap the whole physical line at MAX_COLS so it never wraps
-            # onto a second row the pane-fit cut can orphan. When the line
-            # carries an actionable bracketed hint ([enable USB debugging...]),
-            # keep that hint and trim the middle adb/device noise instead of
-            # cutting the hint off the right edge. Cut at a word boundary: a
-            # mid-word cut ("the raw ligh") reads as corruption.
-            line = prefix + "; ".join(frags)
+            base = prefix + "; ".join(frags)
+            tail = ""
+            # An actionable bracketed hint on the note3 error is the only step a
+            # person can take; keep it at the right edge instead of cutting it off.
+            if " [" in base:
+                hint = " " + base[base.rfind(" [") + 1 :]
+                if len(prefix) + len(hint) < MAX_COLS:
+                    tail = hint
+                    base = base[:base.rfind(" [")].rstrip()
+            # A silent phone's row age cannot say whether the phone is off or on
+            # but not sending. The peer-delivery reading names transport state
+            # (peer-absent, delivering, present-not-sending); carry that clause
+            # beside the reason instead of losing it to the 170-col row cap.
+            if body == "redmi10" and status != "ok":
+                clause = peer_delivery_clause(read_peer_delivery(LATEST))
+                if clause and clause not in base and clause not in tail:
+                    tail += clause
+            line = base + tail
             if len(line) > MAX_COLS:
-                hint = ""
-                if " [" in line:
-                    hint = " " + line[line.rfind(" [") + 1 :]
-                if hint and len(prefix) + len(hint) < MAX_COLS:
-                    budget = MAX_COLS - len(hint)
-                    line = line[:budget].rsplit(" ", 1)[0] + hint
-                else:
-                    line = line[:MAX_COLS].rsplit(" ", 1)[0]
+                line = (_fit_phone_line(base, tail) if tail
+                        else line[:MAX_COLS].rsplit(" ", 1)[0])
                 if len(line) > MAX_COLS:
                     line = line[:MAX_COLS].rsplit(" ", 1)[0]
             lines.append(line)
     return lines
+
+
+def _fit_phone_line(base, tail, limit=MAX_COLS):
+    """Fit ``base`` plus a trailing clause into ``limit`` columns.
+
+    Secondary parenthetical asides are dropped first (for example the
+    reader's stale thresholds); if the base still does not fit, cut it at a
+    word boundary without leaving an unclosed parenthesis, so the trailing
+    clause (actionable hint or peer-delivery state) survives intact.
+    """
+    if len(base) + len(tail) <= limit:
+        return base + tail
+    budget = limit - len(tail)
+    if budget <= 0:
+        return tail[:limit]
+    compact = re.sub(r"\s*\([^()]*\)", "", base)
+    for candidate in (base, compact):
+        if len(candidate) <= budget:
+            return candidate + tail
+    source = compact if len(compact) < len(base) else base
+    cut = source[:budget]
+    if len(source) > budget:
+        cut = cut.rsplit(" ", 1)[0]
+    if cut.count("(") > cut.count(")"):
+        cut = cut[:cut.rfind("(")].rstrip()
+    cut = cut.rstrip(" ;,:")
+    return cut + tail
 
 
 def note3_body_app_status():

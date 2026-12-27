@@ -2127,6 +2127,75 @@ def test_phones_signal_lines_keep_actionable_bracket_hint_when_capped(tmp_path, 
     assert lines[1].startswith("  signal   redmi10 stale:")
 
 
+def _peer_latest(tmp_path, row):
+    import json
+    path = tmp_path / "latest.json"
+    path.write_text(json.dumps({"observations": [row]}))
+    return path
+
+
+def test_phones_signal_lines_keep_peer_clause_in_the_row_cap(tmp_path, monkeypatch):
+    import json
+    # Live 2026-12-27: the stale reason alone is exactly 170 columns and the
+    # tailnet peer-offline clause the map shows was cut off the right edge.
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    detail.write_text(json.dumps({
+        "note3": {"status": "ok"},
+        "redmi10": {"status": "stale", "reason": (
+            "Redmi10 phone last sent a row at Dec 21 23:35Z (136.7 h ago; "
+            "row 5.7d old, reader requires <=2 min, stale beyond 15 min); "
+            "on Wi-Fi 5 GHz -30 dBm")}}))
+    monkeypatch.setattr(hv, "LATEST", _peer_latest(tmp_path, {
+        "id": "sense.body.redmi10.peer-delivery", "state": "verified",
+        "verdict": "peer-absent", "peer_online": False,
+        "delivery_age_seconds": 491840.0}))
+    lines = hv.phones_signal_lines()
+    assert len(lines) == 1
+    line = lines[0]
+    assert len(line) <= hv.MAX_COLS
+    assert line.endswith("; peer offline: off tailnet or unreachable")
+    assert "Dec 21 23:35Z" in line and "on Wi-Fi 5 GHz -30 dBm" in line
+    assert line.count("(") == line.count(")")
+
+
+def test_phones_signal_lines_peer_unknown_or_missing_adds_no_clause(tmp_path, monkeypatch):
+    import json
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    detail.write_text(json.dumps({
+        "note3": {"status": "ok"},
+        "redmi10": {"status": "stale",
+                    "reason": "Redmi10 phone last sent a row at 19:37:52Z (74.3 h ago)"}}))
+    for row in ({"id": "sense.body.redmi10.peer-delivery", "state": "unknown",
+                 "verdict": "peer-absent", "delivery_age_seconds": 10.0},
+                None):
+        if row is None:
+            monkeypatch.setattr(hv, "LATEST", tmp_path / "missing.json")
+        else:
+            monkeypatch.setattr(hv, "LATEST", _peer_latest(tmp_path, row))
+        line = hv.phones_signal_lines()[0]
+        assert "peer" not in line
+        assert line.startswith("  signal   redmi10 stale:") and len(line) <= hv.MAX_COLS
+
+
+def test_phones_signal_lines_peer_present_not_sending_names_both_causes(tmp_path, monkeypatch):
+    import json
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    detail.write_text(json.dumps({
+        "note3": {"status": "ok"},
+        "redmi10": {"status": "stale", "reason": "Redmi10 phone last sent a row 3 h ago"}}))
+    monkeypatch.setattr(hv, "LATEST", _peer_latest(tmp_path, {
+        "id": "sense.body.redmi10.peer-delivery", "state": "verified",
+        "verdict": "present-not-sending", "peer_online": True,
+        "delivery_age_seconds": 10800.0}))
+    line = hv.phones_signal_lines()[0]
+    assert len(line) <= hv.MAX_COLS
+    assert "peer online" in line and "present but not sending" in line
+    assert "broken path and silent app both fit" in line
+
+
 
 def test_note3_line_names_silent_body_app_beside_fresh_sampler(tmp_path, monkeypatch):
     import json
