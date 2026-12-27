@@ -609,6 +609,14 @@ counted progress lines; the idle seconds are always printed
 `hard cap after <n>s of silence` when the output had stopped for that long or more.
 The 300 s watchdog idle gap is not the boundary: a run that went quiet 84 s before
 the cap was no longer producing, even though the watchdog had not yet cut it.
+When the idle gap is 30 s or more and the stream's bounded tail still has a tool
+call open at the cut — an OMP `tool_execution_start` with no matching
+`tool_execution_end` — the cause reads `hard cap over an open <tool> call
+(idle <n>s)` instead: the output stopped because the tool had not returned, not
+because the model went silent (2026-12-27 01:45Z genome was 70.5 s into a bash
+call at its 2100 s cap while host memory pressure made the cap's own `ps` read
+time out). A call that has returned, or a missing or unreadable tail, keeps
+the silence shape.
 When the named running job's own command label is a `mishe yield` invocation
 (2026-12-21 00:26Z rust-plan, bg_12 running `bin/mishe wall write ... && bin/mishe
 yield --result changed`), the cause instead reads `hard cap over a backgrounded
@@ -616,7 +624,10 @@ yield (<job> still running; the yield never settled)`: the bash tool moved the
 wake's own hand-back into the background and the engine was cut while the model
 polled `wait` for it, so the cap is a lost yield, not live work.
 A row from before the router recorded `idle_s`, or with no readable value,
-keeps the plain `hard cap` class.
+keeps the plain `hard cap` class. The same rules cover a `soft deadline` cut:
+its live-job and backgrounded-yield causes start with `soft deadline`, and its
+idle shapes use `deadline` instead of `hard cap` (for example `deadline busy at
+cutoff` or `deadline over an open <tool> call`).
 
 When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker
 and no terminal provider error was named, the cause is `no yield: engine ended its turn cleanly,
