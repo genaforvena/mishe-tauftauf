@@ -13,9 +13,12 @@ For every intention more than --grace-minutes past its ``due`` time:
     stale or unreadable budget signal is UNKNOWN, because missing evidence must not look like a deliberate hold;
   * a delivery or operator hold in force now (``home/hold`` or ``work/delivery-admission.json``) that blocks every wake:
     HELD, naming the hold. Observed 2026-11-12: the steward intention went RED at 14:04:32Z while a moving-pin delivery
-    hold stood; the wake started the second the hold was released, so the RED named the wrong cause. A promotion or
-    root-migration hold whose named writer pid is gone is RED, not HELD: nobody will release it (2026-12-14 orphan
-    promotion hold fenced wakes for 18 min); checks/hold-state.py reports the same way;
+    hold stood; the wake started the second the hold was released, so the RED named the wrong cause. A promotion whose
+    newest delivered record is within RELEASE_RESUME_S also reads HELD (the hold was just removed and resumed wakes are
+    starting). Observed 2026-12-27 00:17:24Z: a tick landed between hold release and the resumed prompts, naming
+    network's due disposition RED "no wake and no hold". A promotion or root-migration hold whose named writer pid is
+    gone is RED, not HELD: nobody will release it (2026-12-14 orphan promotion hold fenced wakes for 18 min);
+    checks/hold-state.py reports the same way;
   * a model-wait retry due within the grace window: intentionally HELD; an older unserved model wait is RED;
   * a wake unit started at/after due but has not begun work (no prompt) while a live wake or
     delivery holds the dispatch locks: QUEUED/HELD, naming the holder. Observed 2026-12-18
@@ -63,6 +66,10 @@ DEFAULT_BUDGET_SIGNAL = "budget"
 # committed bytes without importing the pinned release, so it names them here for replay detail.
 START_SPACING_S = 150.0
 PRESSURE_RECOVERY_S = 180.0
+# Mirrors wake.START_SPACING_SECONDS: the window after a promotion delivers in which its
+# just-released fence still explains an overdue intention (owed wakes usually start within
+# seconds, but their units and prompt files are written asynchronously).
+RELEASE_RESUME_S = 150.0
 
 
 def _read_json(path: Path):
@@ -213,8 +220,37 @@ def _stale_writer_hold(home: Path):
     return None
 
 
-def _hold_reason(home: Path):
-    """Name the hold that blocks wakes right now, or None. A present hold file is a fact even if unreadable."""
+def _recent_release(home: Path, now: float):
+    """Epoch delivered_at of the newest promotion delivered within RELEASE_RESUME_S, or None."""
+    try:
+        files = list((home / "work" / "releases").glob("*.json"))
+    except OSError:
+        return None
+    newest = None
+    for path in files:
+        try:
+            record = _read_json(path)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        delivered = record.get("delivered_at")
+        if isinstance(delivered, bool) or not isinstance(delivered, (int, float)):
+            continue
+        if delivered > now or now - delivered > RELEASE_RESUME_S:
+            continue
+        if newest is None or delivered > newest:
+            newest = float(delivered)
+    return newest
+
+
+def _hold_reason(home: Path, now: float | None = None):
+    """Name the hold that blocks wakes right now, or None. A present hold file is a fact even if unreadable.
+
+    A promotion fence that was removed seconds ago still explains a due intention: the owed wake
+    starts it resumes take a moment to write their prompts (2026-12-27 00:17:24Z tick landed in
+    that gap and named network's due disposition RED "no wake and no hold").
+    """
     hold = home / "hold"
     if hold.exists():
         try:
@@ -224,6 +260,10 @@ def _hold_reason(home: Path):
         return f"hold ({text[:120]})" if text else "hold (reason unreadable)"
     if (home / "work" / "delivery-admission.json").exists():
         return "delivery admission present"
+    if now is not None:
+        released = _recent_release(home, now)
+        if released is not None:
+            return f"promotion hold released {int(max(0.0, now - released))}s ago; owed wakes resuming"
     return None
 
 
@@ -395,7 +435,7 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
             red.append(f"{role}/{item['id']} overdue {late} min, wakes blocked: {stale_hold}"
                        + _charter_note(home, role))
             continue
-        blocked = _hold_reason(home)
+        blocked = _hold_reason(home, now)
         if blocked:
             held.append(f"{role}/{item['id']} overdue {late} min, wakes held: {blocked}")
             continue

@@ -160,6 +160,25 @@ def test_delivery_hold_explains_overdue_wake_as_held_not_red(tmp_path):
     assert code == 0 and any(line.startswith("HELD:") and "delivery abc" in line for line in lines)
 
 
+def test_just_released_promotion_hold_explains_overdue_wake_as_held_not_red(tmp_path):
+    # 2026-12-27 00:17:24Z: the promotion hold was removed 2 s earlier and the resumed wakes
+    # wrote their prompts 3 s later; the detector ticked in the gap and named the wrong cause.
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"))
+    _write(home / "work" / "releases" / "abc-1.json",
+           {"phase": "delivered", "delivered_at": NOW - 2.0})
+    code, lines = check.evaluate(home, NOW)
+    assert code == 0
+    assert any(line.startswith("HELD:") and "wakes resuming" in line for line in lines)
+    assert not any(line.startswith("RED:") for line in lines)
+
+
+def test_old_promotion_release_does_not_hide_an_unwoken_intention(tmp_path):
+    home = _site(tmp_path, budget=_budget("OK", "GREEN"))
+    _write(home / "work" / "releases" / "abc-1.json",
+           {"phase": "delivered", "delivered_at": NOW - 3600.0})
+    assert check.evaluate(home, NOW)[0] == 2
+
+
 def _promotion_hold(pid: int) -> str:
     return ("promotion: short activation hold; wakes resume automatically\n"
             f"pid={pid} started=1797550536\n")
