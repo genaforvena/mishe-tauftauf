@@ -1,4 +1,4 @@
-from mishe_tauftauf.redmi10_stream import SENSE_ID, _age_text, parse_row, read_redmi10_stream
+from mishe_tauftauf.redmi10_stream import SENSE_ID, TAIL_BYTES, _age_text, parse_row, read_redmi10_stream
 
 NOW = 1793964600.0
 
@@ -85,7 +85,6 @@ def test_reader_does_not_write_the_log_it_reads(tmp_path):
 
 def test_reads_live_log_without_writing(tmp_path):
     from mishe_tauftauf.redmi10_stream import DEFAULT_LOG
-    import shutil
     import os
     if not DEFAULT_LOG.exists():
         import pytest
@@ -96,8 +95,19 @@ def test_reads_live_log_without_writing(tmp_path):
     # checks the no-write property on the live bytes: the reader cannot write or truncate the
     # read-only copy, and a write it attempted would raise EACCES rather than be caught by a
     # comparison after the fact. Freshness and values are pinned by the fixture tests above.
+    # Only the tail the reader actually inspects (TAIL_BYTES is 64 KiB) is copied. The live log is
+    # hundreds of MB and grows without bound; copying and reading the whole file held ~700 MB of
+    # anonymous bytes plus page cache inside a 1.5 GiB-high wake cgroup, and the 2026-12-27 08:33Z
+    # delivery check stalled in read_bytes here before timing out at 1500 s.
+    tail_bytes = 4 * TAIL_BYTES
+    size = DEFAULT_LOG.stat().st_size
+    with open(DEFAULT_LOG, "rb") as handle:
+        handle.seek(max(0, size - tail_bytes))
+        data = handle.read()
+    if size > tail_bytes and b"\n" in data:
+        data = data.split(b"\n", 1)[1]
     copy = tmp_path / "redmi10.observations.log"
-    shutil.copyfile(DEFAULT_LOG, copy)
+    copy.write_bytes(data)
     os.chmod(copy, 0o444)
     before = (copy.read_bytes(), copy.stat().st_mtime_ns)
     out = read_redmi10_stream(copy, now=__import__("time").time())
