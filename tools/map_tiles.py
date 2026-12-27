@@ -4307,7 +4307,10 @@ def rssi_motion_status_line(site, now):
     gate_txt = ""
     if state == "NO_SIGNAL":
         try:
-            import rssi_motion as _rssi_motion
+            try:
+                import rssi_motion as _rssi_motion
+            except ImportError:
+                from tools import rssi_motion as _rssi_motion
             failed = _rssi_motion.gate_line(house)
         except Exception:
             failed = ""
@@ -4334,7 +4337,7 @@ def rssi_motion_status_line(site, now):
     except (OSError, ValueError):
         pass
     return ("rssi-motion router-station: %s%s (correlation only, not occupancy); "
-            "AUC std %.3f level %.3f; day-shift p=%.3f; hour p=%.3f; %d buckets (%d active); RSSI %s old%s"
+            "AUC std %.3f level %.3f; day-shift p=%.3f; hour p=%.3f; %d buckets (%d active); input RSSI %s old%s"
             % (state, gate_txt, auc["rssi_std"], auc["level_dev"], pvals["rssi_std"], strat_p["rssi_std"],
                joined, active, _age_text(current_age), companion))
 
