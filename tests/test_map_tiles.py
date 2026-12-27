@@ -4412,11 +4412,13 @@ def test_fit_pane_negative_budget_keeps_wrapped_core_blocks_whole():
     assert "rssi-motion router-station: NO_SIGNAL" in joined, fitted
     assert "1605 buckets (239" in joined, fitted
     assert "active); RSSI 5 min old; 60m UNKNOWN pre-start" in joined, fitted
-    # Whole wrapped blocks are dropped from the oldest core head: the
-    # one-row living activity line and the two-row bedroom activity block
-    # leave room for the reserved derived validity rows and confidence.
-    assert "activity living" not in joined, fitted
-    assert "activity bedroom" not in joined, fitted
+    # Whole wrapped blocks are dropped from the oldest core head to make room,
+    # but the room-activity blocks are the primary camera reading: they are
+    # reserved by shortening the longest kept block (Note3, whose 4-row block
+    # drops to its clean 2-row prefix) rather than hidden while the frame line
+    # says "newest usable frame".
+    assert "activity living" in joined, fitted
+    assert "activity bedroom" in joined, fitted
     assert "rssi vantages: redmi10 UNKNOWN; router-station current; note3 UNKNOWN" in joined, fitted
     assert "latest bedroom camera attempt 102 s ago: UNKNOWN" in joined, fitted
     assert any(l.startswith("map confidence") for l in fitted), fitted

@@ -2451,7 +2451,11 @@ def _fit_pane(out, logical):
         # status line mid-clause (live 2026-12-26 17:16Z: the rssi-motion line
         # ended `... buckets (239` and lost the active count, RSSI age and 60m
         # companion state; the cut dropped its last row instead of a complete
-        # earlier block).
+        # earlier block). When that drops a room-activity block (the primary
+        # camera reading; live 2026-12-27 03:18Z both were hidden while the
+        # frame line said `newest usable frame`), reserve it by shortening the
+        # longest kept block to its largest clean whole-clause prefix, never
+        # touching the rssi-motion block whose last row carries the 60m state.
         blocks, cur = [], []
         for row in pre:
             if row.startswith("    ") and cur:
@@ -2462,14 +2466,49 @@ def _fit_pane(out, logical):
                 cur = [row]
         if cur:
             blocks.append(cur)
-        kept_blocks = []
-        for block in reversed(blocks):
+
+        def _clean_shorter(block):
+            """Largest clean whole-clause prefix shorter than ``block``, or None."""
+            for n in range(len(block) - 1, 0, -1):
+                rows = _whole_clauses(block[:n])
+                last = rows[-1].rstrip()
+                if not last:
+                    continue
+                if last != block[n - 1].rstrip() or last[-1] in ".)]:!":
+                    return rows
+            return None
+
+        chosen = {}
+        for i in range(len(blocks) - 1, -1, -1):
+            block = blocks[i]
             if len(block) > room:
                 break
-            kept_blocks.append(block)
+            chosen[i] = list(block)
             room -= len(block)
-        kept_blocks.reverse()
-        kept_head = [row for block in kept_blocks for row in block]
+        for i, block in enumerate(blocks):
+            if i in chosen or not block[0].startswith(("activity living", "activity bedroom")):
+                continue
+            want = list(block)
+            while len(want) > room:
+                target = None
+                for j in sorted(chosen, key=lambda k: -len(chosen[k])):
+                    if chosen[j][0].startswith("rssi-motion"):
+                        continue
+                    shorter = _clean_shorter(chosen[j])
+                    if shorter:
+                        target = (j, shorter)
+                        break
+                if target is None:
+                    want = (_clean_shorter(want) if len(want) > 1
+                            else _whole_clauses([want[0]])[:1]) or want
+                    break
+                j, shorter = target
+                room += len(chosen[j]) - len(shorter)
+                chosen[j] = shorter
+            if len(want) <= room:
+                chosen[i] = want
+                room -= len(want)
+        kept_head = [row for i in sorted(chosen) for row in chosen[i]]
         cut = (len(core) + len(derived) - len(kept_head) - len(kept_conf)
                - len(val_rows))
         kept = kept_head
