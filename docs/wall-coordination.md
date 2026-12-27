@@ -450,8 +450,11 @@ never alleged; it stays owed, and `work poll` is the consumer that re-runs it:
 first, each record at most three attempts, pausing for a day after two
 consecutive `unknown` answers (an errored re-run counts as one), or until the
 refusing answer's named quota reset plus 60 seconds grace when later (only the
-fresh answer's refusal text counts, never an earlier error left on the record),
-so a reviewer that keeps lacking evidence is not paid for repeatedly (a budget-named answer
+fresh answer's refusal text counts, never an earlier error left on the record);
+a delivered request-builder fingerprint change clears an unknown-answer pause
+so one probe is re-armed, but never lifts a named quota-reset pause, which
+holds until the reset plus grace even if the fixed day is longer, and a ledger
+pause without a recorded builder reason holds to its recorded horizon; a budget-named answer
 is re-probed once when a delivered change moves the request-builder
 fingerprint, even past the attempt cap); a claim whose retry
 unit is gone is released after a grace so the record can be claimed again

@@ -485,7 +485,11 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   until the refusing answer's named quota reset plus 60 seconds grace when that
   is later. Only the fresh answer's refusal text counts: an earlier error left
   on the record does not extend the pause, and an answer with no readable reset
-  keeps the fixed day. So a
+  keeps the fixed day. A delivered change to the request-builder fingerprint
+  clears an unknown-answer pause so one probe is re-armed, but it never lifts
+  a named quota-reset pause: that holds until the provider's reset plus grace,
+  even when the fixed day is longer. A ledger pause without a recorded builder
+  reason holds to its recorded horizon. So a
   reviewer that keeps lacking evidence is not paid for repeatedly. An answer
   that named the request budget (`context_complete` false,
   `omitted_over_limit` or a truncated excerpt) is skipped only while the

@@ -1160,7 +1160,8 @@ def test_builder_change_clears_inconclusive_rerun_pause(tree, monkeypatch):
     builder = p.review_request_builder_fingerprint()
     write_json(home / "work/reviews" / "inconclusive-reruns.json",
                {"attempts": {"inc-paused": 1}, "unknown_streak": 0,
-                "paused_until": 9_999.0, "paused_builder": "old-builder"})
+                "paused_until": 9_999.0, "paused_builder": "old-builder",
+                "paused_reason": "unknown"})
     _inconclusive_record(home, "inc-paused", sha, old, at=100.0)
     write_json(home / "work/reviews" / "inc-paused.result.json", dict(
         id="inc-paused", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
@@ -1173,7 +1174,8 @@ def test_builder_change_clears_inconclusive_rerun_pause(tree, monkeypatch):
     # Same builder while paused: do not arm.
     write_json(home / "work/reviews" / "inconclusive-reruns.json",
                {"attempts": {}, "unknown_streak": 0,
-                "paused_until": 9_999.0, "paused_builder": builder})
+                "paused_until": 9_999.0, "paused_builder": builder,
+                "paused_reason": "unknown"})
     body = read_json(p.record_path(home, "inc-paused"))
     body.pop("review_rerun", None)
     write_json(p.record_path(home, "inc-paused"), body)
@@ -1210,6 +1212,56 @@ def test_builder_change_does_not_lift_a_quota_reset_pause(tree, monkeypatch):
     body.pop("review_rerun", None)
     write_json(p.record_path(home, "inc-quota-paused"), body)
     assert p.schedule_inconclusive_reruns(home, clock=lambda: now + 1_000.0, live_units={}, per_poll=10) == []
+
+
+def test_builder_change_keeps_quota_floor_inside_the_fixed_day_pause(tree, monkeypatch):
+    # A quota reset sooner than the fixed 24h pause must still hold after a
+    # builder change clears the unknown-answer pause: clearing the pause must
+    # not zero the quota floor stored alongside it.
+    repo, home, old, sha = tree
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc).timestamp()
+    reset = datetime(2026, 12, 27, 18, 0, tzinfo=timezone.utc).timestamp()
+    error = "reviewer exited 1; resets Dec 27, 6pm (UTC)"
+    _inconclusive_record(home, "inc-quota-short", sha, old, at=100.0)
+    write_json(home / "work/reviews" / "inc-quota-short.result.json", dict(
+        id="inc-quota-short", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+            dict(id="PATCH", verdict="unknown", reason="missing context")])))))
+    for step in (0, 1):
+        p._record_inconclusive_rerun_outcome(home, "inc-quota-short", "inconclusive",
+                                            error=error, clock=lambda step=step: now + step)
+    ledger = p._inconclusive_rerun_ledger(home)
+    assert ledger["paused_until"] == now + 1 + p.INCONCLUSIVE_RERUN_PAUSE_S
+    assert ledger["quota_paused_until"] == reset + p.REVIEW_QUOTA_RESET_GRACE_S
+    assert ledger["paused_reason"] == "unknown"
+    monkeypatch.setattr(p, "review_request_builder_fingerprint", lambda: "changed-builder")
+    assert p.schedule_inconclusive_reruns(home, clock=lambda: now + 3_600.0, live_units={}, per_poll=10) == []
+    ledger = p._inconclusive_rerun_ledger(home)
+    assert ledger["paused_until"] == reset + p.REVIEW_QUOTA_RESET_GRACE_S
+    assert ledger["paused_reason"] == "quota" and ledger["paused_builder"] is None
+    body = read_json(p.record_path(home, "inc-quota-short"))
+    body.pop("review_rerun", None)
+    write_json(p.record_path(home, "inc-quota-short"), body)
+    reopened = reset + p.REVIEW_QUOTA_RESET_GRACE_S + 1
+    assert p.schedule_inconclusive_reruns(
+        home, clock=lambda: reopened, live_units={}, per_poll=10) == ["inc-quota-short"]
+
+
+def test_legacy_rerun_pause_without_reason_holds_to_its_horizon(tree, monkeypatch):
+    # A pause written before paused_reason existed is unattributed: it may have
+    # been a quota refusal, so a builder change must not lift it early.
+    repo, home, old, sha = tree
+    monkeypatch.setattr(p.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, "", ""))
+    write_json(home / "work/reviews" / "inconclusive-reruns.json",
+               {"attempts": {}, "unknown_streak": 0,
+                "paused_until": 9_999.0, "paused_builder": "old-builder"})
+    _inconclusive_record(home, "inc-legacy-paused", sha, old, at=100.0)
+    write_json(home / "work/reviews" / "inc-legacy-paused.result.json", dict(
+        id="inc-legacy-paused", merged=True, result=dict(review=dict(clear=False, response=dict(results=[
+            dict(id="PATCH", verdict="unknown", reason="missing context")])))))
+    assert p.schedule_inconclusive_reruns(
+        home, clock=lambda: 5_000.0, live_units={}, per_poll=10) == []
+    assert p._inconclusive_rerun_ledger(home)["paused_until"] == 9_999.0
 
 
 

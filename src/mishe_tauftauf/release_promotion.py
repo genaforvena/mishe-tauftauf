@@ -1962,7 +1962,7 @@ def _inconclusive_rerun_ledger(home):
     path = Path(home) / "work" / "reviews" / "inconclusive-reruns.json"
     body = read_json(path)
     ledger = {"attempts": {}, "unknown_streak": 0, "paused_until": 0.0, "paused_builder": None,
-              "paused_reason": None}
+              "paused_reason": None, "quota_paused_until": 0.0}
     if isinstance(body, dict):
         if isinstance(body.get("attempts"), dict):
             ledger["attempts"] = {str(k): int(v) for k, v in body["attempts"].items()
@@ -1975,6 +1975,8 @@ def _inconclusive_rerun_ledger(home):
             ledger["paused_builder"] = body["paused_builder"]
         if body.get("paused_reason") in ("quota", "unknown"):
             ledger["paused_reason"] = body["paused_reason"]
+        if isinstance(body.get("quota_paused_until"), (int, float)):
+            ledger["quota_paused_until"] = float(body["quota_paused_until"])
     return ledger
 
 
@@ -2021,21 +2023,19 @@ def _record_inconclusive_rerun_outcome(home, identity, verdict, *, error=None, c
         if ledger["unknown_streak"] >= INCONCLUSIVE_RERUN_PAUSE_UNKNOWN:
             now = clock()
             pause = now + INCONCLUSIVE_RERUN_PAUSE_S
-            reason = "unknown"
             reset = claude_reset_at({"result": error}, now=now)
+            quota_until = ledger["quota_paused_until"]
             if reset is not None:
-                quota_pause = reset + REVIEW_QUOTA_RESET_GRACE_S
-                if quota_pause > pause:
-                    pause = quota_pause
-                    reason = "quota"
-            if pause > ledger["paused_until"]:
-                ledger["paused_until"] = pause
-                ledger["paused_reason"] = reason
-                # Only the unknown-streak pause is tied to the request builder.
-                # A quota-reset pause must hold until the provider reopens even
-                # if the request bytes change in the meantime.
-                ledger["paused_builder"] = (None if reason == "quota"
-                                            else review_request_builder_fingerprint())
+                quota_until = max(quota_until, reset + REVIEW_QUOTA_RESET_GRACE_S)
+            ledger["quota_paused_until"] = quota_until
+            if max(pause, quota_until) > ledger["paused_until"]:
+                ledger["paused_until"] = max(pause, quota_until)
+                if quota_until >= pause:
+                    ledger["paused_reason"] = "quota"
+                    ledger["paused_builder"] = None
+                else:
+                    ledger["paused_reason"] = "unknown"
+                    ledger["paused_builder"] = review_request_builder_fingerprint()
             ledger["unknown_streak"] = 0
     else:
         ledger["unknown_streak"] = 0
@@ -2127,19 +2127,24 @@ def schedule_inconclusive_reruns(home, *, clock=time.time,
 def _schedule_inconclusive_reruns(home, *, clock, per_poll, max_attempts, live_units, skipped):
     ledger = _inconclusive_rerun_ledger(home)
     builder = review_request_builder_fingerprint()
-    if clock() < ledger["paused_until"]:
+    now = clock()
+    if now < ledger["paused_until"]:
         # A pause from two consecutive unknown answers was measured on the
         # builder that produced those requests. A delivered builder change
-        # (different request bytes) is the one reason to probe again; a pause
-        # set by a named provider quota reset is not builder-bound and holds
-        # until that reset reopens.
-        if ledger.get("paused_reason") != "quota" and ledger.get("paused_builder") != builder:
-            ledger["paused_until"] = 0.0
+        # (different request bytes) is the one reason to probe again, and only
+        # when the pause explicitly records that builder-bound reason: a named
+        # provider quota-reset pause is not builder-bound, and a legacy ledger
+        # pause with no recorded reason holds to its recorded horizon.
+        if (ledger.get("paused_reason") == "unknown"
+                and isinstance(ledger.get("paused_builder"), str)
+                and ledger["paused_builder"] != builder):
             ledger["unknown_streak"] = 0
             ledger["paused_builder"] = None
-            ledger["paused_reason"] = None
+            quota_until = ledger.get("quota_paused_until", 0.0)
+            ledger["paused_until"] = quota_until if quota_until > now else 0.0
+            ledger["paused_reason"] = "quota" if quota_until > now else None
             _save_inconclusive_rerun_ledger(home, ledger)
-        else:
+        if now < ledger["paused_until"]:
             return []
     live = units.live_review_retry_units(_review_unit_prefix(home)) if live_units is None else live_units
     candidates = []
