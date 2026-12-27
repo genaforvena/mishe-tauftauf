@@ -36,9 +36,11 @@ def decide(previous, observation, *, now, stable_seconds=120, max_gap=20, anon_r
            "pending_stops": old.get("pending_stops", {}),
            "pending_starts": old.get("pending_starts", {}),
            "clear_since": None, "oom_delta": 0, "scope": "resource capacity; not functional restoration",
-           # Row-level window label: memory_full/io_full are the avg60 of /proc/pressure `full` lines
-           # (recovery_io.pressure). Readers of host-samples.jsonl need this without the source.
-           "pressure_window": {"memory_full": "avg60 full", "io_full": "avg60 full"}}
+           # Row-level window label: memory_full/io_full are the avg60 of the pressure `full` lines
+           # (recovery_io.pressure, slice memory.pressure); memory_some is the slice's `some` line.
+           # Readers of host-samples.jsonl need this without the source.
+           "pressure_window": {"memory_full": "avg60 full", "memory_some": "avg60 some",
+                               "io_full": "avg60 full"}}
     try:
         values = [observation[k] for k in ("memory_full", "io_full", "available_ratio", "current", "high", "max")]
         if any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values):
@@ -108,11 +110,11 @@ def status(root, *, now=None):
                 "render_timeout": 30, "reason": str(exc)}
 
 
-def cgroup_pressure(path, name):
-    """avg60 `full` pressure of one cgroup v2 controller, or None if it cannot be read."""
+def cgroup_pressure(path, name, line="full"):
+    """avg60 PSI of one cgroup v2 controller and one line ("full" or "some"), or None."""
     try:
         rows = (Path(path) / f"{name}.pressure").read_text().splitlines()
-        row = next(x for x in rows if x.startswith("full "))
+        row = next(x for x in rows if x.startswith(f"{line} "))
         return float(dict(x.split("=", 1) for x in row.split()[1:])["avg60"])
     except (OSError, ValueError, KeyError, StopIteration):
         return None
@@ -135,7 +137,9 @@ def observe(slice_path):
         events = dict((key, int(value)) for key, value in
                       (line.split() for line in (path / "memory.events").read_text().splitlines()))
         host = recovery.pressure()
-        return {"memory_full": cgroup_pressure(path, "memory"), "io_full": host["io_full"],
+        return {"memory_full": cgroup_pressure(path, "memory"),
+                "memory_some": cgroup_pressure(path, "memory", line="some"),
+                "io_full": host["io_full"],
                 "available_ratio": host["available_ratio"], "host_memory_full": host["memory_full"],
                 "current": current, "high": high, "max": maximum, "events": events}
     except (OSError, ValueError, TypeError):
@@ -336,7 +340,8 @@ def tick(root, config, *, now=None):
                "managed_units": [], "pending_stops": {}, "pending_starts": {},
                "clear_since": None, "oom_delta": 0,
                "scope": "resource capacity; not functional restoration",
-               "pressure_window": {"memory_full": "avg60 full", "io_full": "avg60 full"},
+               "pressure_window": {"memory_full": "avg60 full", "memory_some": "avg60 some",
+                                   "io_full": "avg60 full"},
                "state": "UNKNOWN", "limited": True, "resource_limited": True,
                "slots": 1, "cooldown": 30, "render_timeout": 30,
                "tick_error": f"{type(exc).__name__}: {exc}"[:500]}

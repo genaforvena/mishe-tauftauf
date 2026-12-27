@@ -48,7 +48,8 @@ def test_default_gap_still_breaks_clear_hold_at_long_intervals():
 
 def test_host_sample_row_labels_pressure_window():
     row = host.decide(None, sample(), now=100, stable_seconds=20)
-    assert row["pressure_window"] == {"memory_full": "avg60 full", "io_full": "avg60 full"}
+    assert row["pressure_window"] == {"memory_full": "avg60 full", "memory_some": "avg60 some",
+                                     "io_full": "avg60 full"}
 
 
 def test_old_oom_counter_is_retained_without_permanent_overload():
@@ -419,6 +420,29 @@ def test_unreadable_slice_pressure_fails_closed_to_unknown(tmp_path, monkeypatch
     obs = host.observe(_slice_dir(tmp_path, with_pressure=False))
     assert obs["memory_full"] is None
     assert host.decide(None, obs, now=100.0)["state"] == "UNKNOWN"
+
+
+def test_observe_samples_the_some_line_beside_full(tmp_path, monkeypatch):
+    monkeypatch.setattr(host.recovery, "pressure", lambda: {
+        "memory_full": 0.0, "io_full": 1.0, "available_ratio": .7})
+    root = _slice_dir(tmp_path, memory_full="6.00")
+    (root / "memory.pressure").write_text(
+        "some avg10=1.00 avg60=4.50 avg300=0.00 total=1\n"
+        "full avg10=6.00 avg60=6.00 avg300=0.00 total=1\n")
+    obs = host.observe(root)
+    assert obs["memory_full"] == 6.0 and obs["memory_some"] == 4.5
+    row = host.decide(None, obs, now=100.0)
+    assert row["observation"]["memory_some"] == 4.5
+    assert row["state"] == "LIMITED"
+
+
+def test_missing_some_line_is_none_not_zero(tmp_path, monkeypatch):
+    monkeypatch.setattr(host.recovery, "pressure", lambda: {
+        "memory_full": 0.0, "io_full": 1.0, "available_ratio": .7})
+    root = _slice_dir(tmp_path)
+    (root / "memory.pressure").write_text(
+        "full avg10=0.00 avg60=0.00 avg300=0.00 total=1\n")
+    assert host.observe(root)["memory_some"] is None
 
 
 def test_raised_tick_still_writes_unknown_row_guard_and_sample(tmp_path, monkeypatch):

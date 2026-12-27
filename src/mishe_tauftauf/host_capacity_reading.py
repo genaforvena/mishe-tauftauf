@@ -23,14 +23,11 @@ from . import live_signal as ls
 MEMORY_FULL_CRITICAL = 25.0
 """Decision cut at which host_capacity.decide flips to CRITICAL (memory_full >= 25)."""
 
+MEMORY_FULL_OVERLOAD = 5.0
+"""Decision cut at which host_capacity.decide's `overloaded` flips (memory_full >= 5)."""
 
-def headroom(memory_full: float | None) -> float | None:
-    """Graded headroom from the memory_full input: max(0, 1 - memory_full/25).
 
-    Pure shadow reading, never a decision: 1.0 at no pressure, 0.0 at the CRITICAL cut,
-    UNKNOWN when the input is missing. Smoothly shows degradation before the binary
-    CRITICAL flip; does not change any controller behaviour.
-    """
+def _graded(memory_full: float | None, cut: float) -> float | None:
     if memory_full is None:
         return None
     if (
@@ -39,7 +36,27 @@ def headroom(memory_full: float | None) -> float | None:
         or memory_full < 0
     ):
         return None
-    return max(0.0, 1.0 - memory_full / MEMORY_FULL_CRITICAL)
+    return max(0.0, 1.0 - memory_full / cut)
+
+
+def headroom(memory_full: float | None) -> float | None:
+    """Graded headroom to the CRITICAL cut: max(0, 1 - memory_full/25).
+
+    Pure shadow reading, never a decision: 1.0 at no pressure, 0.0 at the CRITICAL cut,
+    UNKNOWN when the input is missing. It grades the LIMITED-to-CRITICAL span; decide()
+    already treats memory_full >= 5 as overloaded, so a NORMAL row sits in 0.80-1.00 and
+    cannot approach a threshold below that band. For NORMAL rows use headroom_overload.
+    """
+    return _graded(memory_full, MEMORY_FULL_CRITICAL)
+
+
+def headroom_overload(memory_full: float | None) -> float | None:
+    """Graded headroom to the LIMITED (overload) cut: max(0, 1 - memory_full/5).
+
+    Pure shadow reading, never a decision: 1.0 at no pressure, 0.0 at memory_full >= 5,
+    the cut a NORMAL sample can actually approach. UNKNOWN when the input is missing.
+    """
+    return _graded(memory_full, MEMORY_FULL_OVERLOAD)
 
 
 def sample_signals(sample: dict, *, at: float, max_age: float = 60.0) -> dict:
@@ -73,6 +90,7 @@ def sample_signals(sample: dict, *, at: float, max_age: float = 60.0) -> dict:
     for name in ("memory_full", "io_full", "available_ratio"):
         out[name] = ls.observe(get(name), at=at, source=name)
     out["headroom"] = ls.map_(out["memory_full"], headroom)
+    out["headroom_overload"] = ls.map_(out["memory_full"], headroom_overload)
     events = get("events")
     oom = events.get("oom_kill") if isinstance(events, dict) else None
     out["oom_kill"] = ls.observe(
@@ -164,7 +182,8 @@ def dashboard_frame(
         f"file/high {_ratio(fresh['file'].value, high)} "
         f"current/high {_ratio(fresh['current'].value, high)} "
         f"mem-full60 {fresh['memory_full'].value:g} io-full {fresh['io_full'].value:g} "
-        f"headroom {fresh['headroom'].value:.2f}; "
+        f"headroom {fresh['headroom'].value:.2f} "
+        f"headroom-overload {fresh['headroom_overload'].value:.2f}; "
         f"signal rule={signal['state']} current rule={legacy['state']}"
     )
     return line, legacy, signal

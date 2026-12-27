@@ -129,6 +129,30 @@ def test_headroom_one_at_no_pressure_zero_at_critical_cut():
     assert hcr.headroom(float("nan")) is None
 
 
+def test_headroom_overload_one_at_no_pressure_zero_at_limited_cut():
+    assert hcr.headroom_overload(0.0) == 1.0
+    assert hcr.headroom_overload(2.5) == 0.5
+    assert hcr.headroom_overload(5.0) == 0.0
+    assert hcr.headroom_overload(12.5) == 0.0
+    assert hcr.headroom_overload(None) is None
+    assert hcr.headroom_overload(float("nan")) is None
+
+
+def test_normal_rows_are_graded_by_overload_headroom_not_critical_headroom():
+    # memory_full=2 is NORMAL (overload cut 5): the critical-cut reading stays in 0.80-1.00,
+    # while headroom_overload shows the real distance to the LIMITED flip.
+    assert hcr.headroom(2.0) == 0.92
+    assert hcr.headroom_overload(2.0) == 0.6
+    line = hcr.dashboard_line(
+        _sample(memory_full=2.0),
+        previous_current=None,
+        previous_signal=None,
+        at=100.0,
+        now=100.0,
+    )
+    assert "headroom 0.92 headroom-overload 0.60" in line
+
+
 def test_dashboard_line_reports_headroom():
     line = hcr.dashboard_line(
         _sample(memory_full=12.5),
