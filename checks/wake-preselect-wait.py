@@ -120,6 +120,12 @@ The hold overlap explains the fenced group; the larger outside group is the
 slot-cap queue, and the 9 remain a lower bound because missing outcome rows are
 not counted.
 
+On 2026-12-27 02:00Z the outside-hold long waits were measured against the cap
+by duration, not one instant: 92 of 151 were full >=90% of the wait (p50 0.98),
+only 7 <25%. The admission-slot line now reports that full-set duration fraction
+p50 and the count >=90% so "full at some instant" no longer reads as brief
+pressure when the cap bound almost continuously.
+
 The waiting band (occupancy 30 s before each long wait's select) exists because the
 window mean is a clock average: on 2026-12-18 it read 2.79 of 5 while the band
 read p50 5 of 5, and 41 of 106 long waits still had a slot open at their own
@@ -666,6 +672,63 @@ def _admission_slot_split(records: list[tuple[str, str, float, float, float, flo
             "never_full": sorted(never_full)}
 
 
+def _slot_full_fraction(spans: list[tuple[str, float, float]],
+                        start: float, end: float, slot_max: int) -> float:
+    """Fraction of [start, end] during which closed select spans hold every shared slot.
+
+    The ``full at some instant`` split counts a wait once no matter how briefly the cap
+    bound. This measures the binding duration: closed spans are the same lower bound,
+    so the fraction can understate a true full set but never overstate one.
+    """
+    if end <= start:
+        return 0.0
+    points: list[tuple[float, int]] = []
+    for _wake, left, right in spans:
+        a, b = max(left, start), min(right, end)
+        if a < b:
+            points.append((a, 1))
+            points.append((b, -1))
+    points.sort()
+    full = 0.0
+    running = 0
+    last = start
+    index = 0
+    while index < len(points):
+        at = points[index][0]
+        if running >= slot_max:
+            full += at - last
+        delta = 0
+        while index < len(points) and points[index][0] == at:
+            delta += points[index][1]
+            index += 1
+        running += delta
+        last = at
+    if running >= slot_max:
+        full += end - last
+    return full / (end - start)
+
+
+def _outside_hold_full_fractions(records: list[tuple[str, str, float, float, float, float]],
+                                 request_clocks: dict[str, float],
+                                 holds: list[tuple[float, float]],
+                                 spans: list[tuple[str, float, float]],
+                                 slot_max: int,
+                                 long_s: float = LONG_S) -> list[float]:
+    """Per-wait full-set duration fractions for long waits outside a promotion hold."""
+    fractions: list[float] = []
+    for wake, _role, _wait, epoch, _at, _outcome in records:
+        requested = request_clocks.get(wake)
+        if requested is None:
+            continue
+        wait = max(0.0, epoch - requested)
+        if wait < long_s:
+            continue
+        if any(start < epoch and end > requested for start, end in holds):
+            continue
+        fractions.append(_slot_full_fraction(spans, requested, epoch, slot_max))
+    return sorted(fractions)
+
+
 def _release_burst_split(paired: list, releases: list[float],
                          burst_s: float = BURST_AFTER_RELEASE_S) -> tuple[list[float], list[float]]:
     """(wait seconds of starts inside a release burst, of other starts).
@@ -1009,6 +1072,8 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     admission_inside, admission_outside = _admission_hold_split(records, request_clocks, holds)
     admission_slots = _admission_slot_split(records, request_clocks, holds,
                                             closed_spans, slot_max)
+    outside_hold_fractions = _outside_hold_full_fractions(
+        records, request_clocks, holds, closed_spans, slot_max)
     admission_slot_total = (len(admission_slots["inside_hold"])
                             + len(admission_slots["full"])
                             + len(admission_slots["never_full"]))
@@ -1056,6 +1121,11 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"(full at some instant {len(admission_slots['full'])}, never full "
         f"{len(admission_slots['never_full'])}; closed select spans only, a lower bound, "
         f"so 'never full' can overstate free slots)"
+        + (f"; outside-hold full-set duration fraction p50 "
+           f"{_percentile(outside_hold_fractions, 0.5):.2f}, "
+           f"{sum(1 for f in outside_hold_fractions if f >= 0.9)}/"
+           f"{len(outside_hold_fractions)} full >=90% of the wait"
+           if outside_hold_fractions else "")
     )
     hold_line = (
         f"pre-select long waits overlapping a promotion activation hold: {len(hold_inside)} of "

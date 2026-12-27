@@ -663,6 +663,31 @@ def test_admission_slot_split_separates_hold_full_and_free(pw):
                      "never_full": [500.0, 500.0]}
 
 
+def test_slot_full_fraction_measures_binding_duration_not_instant(pw):
+    # Two slots held 0-10, 100-110, and 4-6 (overlapping 0-10): full 0-10 of a 0-20 wait.
+    spans = [("w1", 0.0, 10.0), ("w2", 0.0, 10.0), ("w3", 100.0, 110.0),
+             ("w4", 100.0, 110.0), ("w5", 4.0, 6.0)]
+    assert pw._slot_full_fraction(spans, 0.0, 20.0, slot_max=2) == 0.5
+    assert pw._slot_full_fraction(spans, 0.0, 10.0, slot_max=2) == 1.0
+    assert pw._slot_full_fraction(spans, 10.0, 20.0, slot_max=2) == 0.0
+    assert pw._slot_full_fraction(spans, 5.0, 5.0, slot_max=2) == 0.0
+
+
+def test_outside_hold_full_fractions_skips_held_and_short_waits(pw):
+    records = [
+        ("wake-a-1", "genome", 0.0, 500.0, 500.0, 600.0),
+        ("wake-b-1", "docs", 0.0, 600.0, 600.0, 700.0),
+        ("wake-c-1", "pub", 100.0, 200.0, 200.0, 300.0),
+    ]
+    clocks = {"wake-a-1": 0.0, "wake-b-1": 0.0, "wake-c-1": 100.0}
+    holds = [(550.0, 650.0)]
+    spans = [("x", 0.0, 250.0), ("y", 0.0, 250.0)]
+    # wake-a full for 250/500 = 0.5; wake-b overlaps the hold; wake-c is short (100 s).
+    fractions = pw._outside_hold_full_fractions(records, clocks, holds, spans,
+                                                 slot_max=2, long_s=300.0)
+    assert fractions == pytest.approx([0.5])
+
+
 def test_detail_reports_admission_long_wait_split(pw, tmp_path):
     home = make_home(tmp_path, [10.0] * 30)
     ledger = home / "engine" / "routing-ledger.jsonl"
