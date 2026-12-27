@@ -873,6 +873,27 @@ def test_decision_line_reports_cap_and_today_calls(tmp_path):
     assert line["model"] == "typesafe/jev-1.14" and abs(line["price_per_1m_input"] - 4.48547736) < 1e-9
 
 
+def test_decision_line_observed_at_is_its_own_not_the_balance_fetch(tmp_path):
+    # The decision ledger read is fresh even when the shared RouterAI balance fetch failed
+    # (shared observed_at None): system1-savings gates on this observed_at, so it must not
+    # inherit the balance failure and turn UNKNOWN while calls/spend are readable.
+    now = _decision_home(tmp_path, cap=10, ledger={"date": "2026-11-14", "count": 3, "spent": 0.25})
+    line = bp.decision_line(tmp_path, now, {"balance": None, "observed_at": None})
+    assert line["state"] == "FRESH" and line["observed_at"] == now
+    assert line["calls_today"] == 3 and line["spent"] == 0.25
+
+
+def test_decision_line_unknown_paths_clear_observed_at(tmp_path):
+    # A fresh balance observation must not let an unreadable decision config or ledger read
+    # as a fresh decision budget.
+    now = _decision_home(tmp_path, config={"providers": {"routerai": {"protocol": "other"}}})
+    line = bp.decision_line(tmp_path, now, {"balance": 1.0, "observed_at": now})
+    assert line["state"] == "UNKNOWN" and line["observed_at"] is None
+    now = _decision_home(tmp_path, cap=10, ledger={"date": "2026-11-14", "count": -1, "spent": 0})
+    line = bp.decision_line(tmp_path, now, {"balance": 1.0, "observed_at": now})
+    assert line["state"] == "UNKNOWN" and line["observed_at"] is None
+
+
 def test_decision_line_yesterday_ledger_counts_zero_but_keeps_total(tmp_path):
     now = _decision_home(tmp_path, cap=10, ledger={"date": "2026-11-13", "count": 9, "spent": 12.5})
     line = bp.decision_line(tmp_path, now, {"balance": 1.0})
