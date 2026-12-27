@@ -617,35 +617,45 @@ def test_main_sweeps_a_stale_ram_tmpfs_tree_when_its_suite_temp_is_on_disk(tmp_p
     assert not stale.exists(), "a stale tree on the RAM tmpfs must be reclaimed even when the suite temp moved to disk"
 
 
-def test_isolated_source_adds_workspace_table_without_touching_original(tmp_path):
+def test_isolated_crate_adds_workspace_table_and_copies_siblings(tmp_path):
     # A crate under an ancestor workspace (grainneukeln's /home/mesh-home/grainneukeln/Cargo.toml
     # declares [workspace], line 1) must build in isolation: the copy gains an empty [workspace]
-    # table so cargo stops walking up, and the original crate's bytes are never modified.
+    # table so cargo stops walking up, sibling path-dependent crates are copied, and the
+    # original crate's bytes are never modified.
     crate = tmp_path / "rust" / "tape"
+    sibling = tmp_path / "rust" / "records"
     (crate / "src").mkdir(parents=True)
-    (crate / "Cargo.toml").write_text('[package]\nname = "mishe-tape"\nversion = "0.1.0"\n')
+    sibling.mkdir(parents=True)
+    (crate / "Cargo.toml").write_text(
+        '[package]\nname = "mishe-tape"\nversion = "0.1.0"\n'
+        '[dependencies]\nmishe-records = { path = "../records" }\n'
+    )
+    (sibling / "Cargo.toml").write_text('[package]\nname = "mishe-records"\nversion = "0.1.0"\n')
     original = (crate / "Cargo.toml").read_text()
-    destination = tmp_path / "copy"
-    manifest = dc.isolated_source(crate, destination)
-    assert manifest == destination / "Cargo.toml"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    manifest = dc.isolated_crate(crate, scratch, tmp_path / "target")
+    assert manifest == scratch / "rust" / "tape" / "Cargo.toml"
     copy_text = manifest.read_text()
-    assert "[workspace]" in copy_text
     assert copy_text.count("[workspace]") == 1
+    assert copy_text.endswith("\n\n[workspace]\n")
+    assert (scratch / "rust" / "records" / "Cargo.toml").exists(), "sibling path dependency must be copied"
     assert (crate / "Cargo.toml").read_text() == original, "original crate bytes must be untouched"
 
 
-def test_isolated_source_does_not_duplicate_workspace_table(tmp_path):
-    # If the crate already declares [workspace], isolated_source must not add a second one.
+def test_isolated_crate_does_not_duplicate_workspace_table(tmp_path):
+    # If the crate already declares [workspace], isolated_crate must not add a second one.
     crate = tmp_path / "rust" / "tape"
     (crate / "src").mkdir(parents=True)
     (crate / "Cargo.toml").write_text('[workspace]\n[package]\nname = "mishe-tape"\nversion = "0.1.0"\n')
-    destination = tmp_path / "copy"
-    manifest = dc.isolated_source(crate, destination)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    manifest = dc.isolated_crate(crate, scratch, tmp_path / "target")
     copy_text = manifest.read_text()
     assert copy_text.count("[workspace]") == 1
 
 
-def test_isolated_source_ignores_workspace_mentions_outside_a_table(tmp_path):
+def test_isolated_crate_ignores_workspace_mentions_outside_a_table(tmp_path):
     # A package description or comment mentioning "[workspace]" is not a workspace table;
     # the manifest is decoded as TOML at the boundary and still gets its own root table.
     crate = tmp_path / "rust" / "tape"
@@ -655,8 +665,9 @@ def test_isolated_source_ignores_workspace_mentions_outside_a_table(tmp_path):
         '[package]\nname = "mishe-tape"\nversion = "0.1.0"\n'
         'description = "[workspace]"\n'
     )
-    destination = tmp_path / "copy"
-    manifest = dc.isolated_source(crate, destination)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    manifest = dc.isolated_crate(crate, scratch, tmp_path / "target")
     copy_text = manifest.read_text()
     assert copy_text.startswith('# [workspace] in a comment is not a table\n')
     assert copy_text.endswith('\n\n[workspace]\n')

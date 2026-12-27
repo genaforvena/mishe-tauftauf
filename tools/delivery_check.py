@@ -168,20 +168,37 @@ def env_name(binary: str) -> str:
     return release_boundary.binary_env_name(binary)
 
 
-def isolated_source(crate_dir: Path, destination: Path) -> Path:
-    """Copy ``crate_dir`` to ``destination`` and make it its own workspace root.
+def isolated_crate(crate_dir: Path, scratch: Path, target: Path) -> Path:
+    """Copy ``crate_dir``'s sibling tree into ``scratch`` and make the crate its own workspace root.
 
-    Cargo resolves a package's workspace by walking up every ancestor directory.
-    A release tree lives under ``SITE_HOME/releases/<sha>/rust/<crate>``, so when
-    the plant home above it is itself a cargo workspace (grainneukeln's
+    Crates under ``rust/`` use relative path dependencies (mishe-role-view ->
+    ``../mishe-records``), so copying only one crate breaks the build. Copy the
+    whole parent directory (normally ``rust/``) and skip the build ``target``
+    directory so a synthetic crate whose parent also holds the target does not
+    recurse. Cargo resolves a package's workspace by walking up every ancestor
+    directory. A release tree lives under ``SITE_HOME/releases/<sha>/rust/<crate>``,
+    so when the plant home above it is itself a cargo workspace (grainneukeln's
     ``/home/mesh-home/grainneukeln/Cargo.toml``, 2026-12-17) a standalone crate
-    with `--locked` fails with "current package believes it's in a workspace
-    when it's not" on bytes that are fine — every check of that plant failed
-    from 2026-12-27. The copy keeps the committed bytes and adds only an empty
-    ``[workspace]`` table so cargo stops searching above the crate.
+    with ``--locked`` fails with "current package believes it's in a workspace
+    when it's not" on bytes that are fine. The copied crate's manifest gains only
+    an empty ``[workspace]`` table so cargo stops searching above the copy; the
+    original committed bytes are never modified.
     """
-    shutil.copytree(crate_dir, destination)
-    manifest = destination / "Cargo.toml"
+    scratch = scratch.resolve()
+    target = target.resolve()
+    parent = crate_dir.parent.resolve()
+    copy_parent = scratch / parent.name
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        ignored = set()
+        for name in names:
+            child = (Path(directory) / name).resolve()
+            if child == target or child == scratch:
+                ignored.add(name)
+        return ignored
+
+    shutil.copytree(parent, copy_parent, ignore=ignore)
+    manifest = copy_parent / crate_dir.name / "Cargo.toml"
     text = manifest.read_text(encoding="utf-8")
     manifest.write_text(release_boundary.with_workspace_table(text), encoding="utf-8")
     return manifest
@@ -190,7 +207,7 @@ def isolated_source(crate_dir: Path, destination: Path) -> Path:
 def build(crate_dir: Path, target: Path, cargo: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f"{crate_dir.name}-src-", dir=target.parent) as scratch:
-        manifest = isolated_source(crate_dir, Path(scratch) / crate_dir.name)
+        manifest = isolated_crate(crate_dir, Path(scratch), target)
         command = [cargo, "build", "--release", "--locked", "--offline", "--jobs", "2",
                    "--manifest-path", str(manifest), "--target-dir", str(target)]
         if shutil.which("systemd-run"):
