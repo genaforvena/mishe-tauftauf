@@ -345,3 +345,13 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
     write_json(receipt_path(home, key), {"role": role, "key": key, "result": result,
                                          "continue": continue_, "settled_at": now, "artifacts": artifact_facts})
     return f"yield {role} {key} settled ({result}){dead_wait}{deadline_note}{clamp_note}"
+
+
+if __name__ == "__main__":
+    # This module is a library, not a CLI. Running it with `python -m
+    # mishe_tauftauf.yielding` used to exit 0 without writing a receipt, so a
+    # model that guessed the module name recorded no yield and the router cooled
+    # its candidate for 30 min (docs wake 1798374876052521593, 2026-12-27). Fail
+    # loudly and point at the one canonical entrypoint.
+    raise SystemExit("mishe_tauftauf.yielding is a library module; "
+                     "use `mishe yield --result changed|verified|blocked` with the wall on stdin")
