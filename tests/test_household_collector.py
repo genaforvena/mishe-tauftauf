@@ -398,6 +398,22 @@ def test_dark_routine_daytime_band_needs_same_band_runs_that_lit_again():
     assert hc.dark_routine(_day_hist(13, int(hc.DAY_DARK_RECOVERY_S / 60) + 5), t) is False
 
 
+def test_dark_routine_daytime_lookback_spans_monthly_recurrence():
+    # 2026-12-27 15Z: the band has 12-24 (3 d old) inside the old 14-day window and
+    # 12-12 16Z (15 d old) just outside it. Recurring afternoon dark episodes are
+    # ~12-15 days apart, so a 14-day lookback never reached the two recovered dates.
+    t = _utc_hour(2026, 12, 27, 15)
+    hist = _day_hist(15, 25, days=(12, 24))
+    assert hc.dark_routine(hist, t) is True
+    # a recovered date older than the 30-day lookback does not count
+    old = _day_hist(15, 25, days=(24,))
+    old.append({"room": "bedroom", "status": "ok", "dark_flat": True, "mean_luma": 0.5,
+                "captured_at_epoch_s": _utc_hour(2026, 11, 20, 15)})
+    old.append({"room": "bedroom", "status": "ok", "dark_flat": False, "mean_luma": 70.0,
+                "captured_at_epoch_s": _utc_hour(2026, 11, 20, 15) + 25 * 60})
+    assert hc.dark_routine(old, t) is False
+
+
 def _bedroom_dark_exit(monkeypatch, tmp_path, t, hist_extra=()):
     hist = []
     for day in (15, 16):
