@@ -790,7 +790,7 @@
       ],
       "resolver": "health",
       "replaces": [],
-      "covers": "the exact memory PSI stall fraction over each host-capacity tick from the cumulative total counters (recovery/host-samples.jsonl, rows since commit 1e86df6dd): RED when an interval memory_full reaches the 5% decide() cut while that row's avg60 memory_full stayed below 5 (the counterexample the 2026-11-01 host-capacity metric review asked for), reporting the interval some fraction for calibration without setting a some threshold; UNKNOWN when the newest row is stale, torn or lacks valid cumulative totals, or no usable interval exists (counter reset or gap > 10 min skipped as missing evidence). Added 2026-12-27 so the replay is a continuing observation, not a one-off"
+      "covers": "the exact memory PSI stall fraction over each host-capacity tick from the cumulative total counters (recovery/host-samples.jsonl, rows since commit 1e86df6dd), reading the last 4096 rows to bound file I/O: RED when an interval memory_full ending in the last 24 h reaches the 5% decide() cut while that row's avg60 memory_full stayed below 5 (the counterexample the 2026-11-01 host-capacity metric review asked for), reporting the interval some fraction for calibration without setting a some threshold; the 24 h window matches the filesystem stall detectors, so one transient disagreement ages out after a day instead of holding RED for the ~6-day tail; UNKNOWN when the newest row is stale, torn or lacks valid cumulative totals, or no usable interval exists in the last 24 h (counter reset or gap > 10 min skipped as missing evidence). Added 2026-12-27 so the replay is a continuing observation, not a one-off"
     },
     {
       "name": "inotify-headroom",
