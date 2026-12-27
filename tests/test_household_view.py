@@ -1457,7 +1457,7 @@ def test_where_is_ilya_line_states_the_weak_test_and_stale_phone(tmp_path, monke
     line = hv.where_is_ilya_line(time.time())
     assert line.startswith("WHERE IS ILYA: UNKNOWN.")
     assert "Room placement is no better than a guess (MAP EVIDENCE below)" in line
-    assert "no current phone RSSI reading (last one 29 h old)" in line
+    assert "no current phone-app RSSI reading (last one 29 h old)" in line
     assert "Not validated against labels yet" not in line
     assert len(line) <= hv.MAX_COLS
 
@@ -1477,7 +1477,7 @@ def test_where_is_ilya_line_does_not_claim_a_validated_location(tmp_path, monkey
     line = hv.where_is_ilya_line(time.time())
     assert "Room placement beats the guessing baseline, but an RSSI room guess " \
            "is not a validated location" in line
-    assert "a live phone RSSI reading exists" in line
+    assert "a live phone-app RSSI reading exists" in line
     assert len(line) <= hv.MAX_COLS
 
 
@@ -1496,7 +1496,7 @@ def test_where_is_ilya_line_names_unknown_map_confidence(tmp_path, monkeypatch):
     line = hv.where_is_ilya_line(time.time())
     assert "Room placement beats the guessing baseline, but the map's room " \
            "confidence is UNKNOWN" in line
-    assert "no usable live phone RSSI reading" in line
+    assert "no usable live phone-app RSSI reading" in line
     assert len(line) <= hv.MAX_COLS
 
 

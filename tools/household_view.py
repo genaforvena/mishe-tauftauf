@@ -1373,8 +1373,10 @@ def where_is_ilya_line(now=None):
     """One plain sentence on why no person's room is claimed, from map evidence.
 
     The location stays UNKNOWN: the sentence states the room test's standing
-    and whether a live phone RSSI exists, instead of the old static "not
+    and whether a live phone-app RSSI exists, instead of the old static "not
     validated against labels yet" that contradicted a month-old label set.
+    The live vector is the Redmi10 body-app stream, not the router's Wi-Fi
+    association shown in PHONES (often current while the body app is silent).
     """
     now = time.time() if now is None else now
     ev = map_evidence(now)
@@ -1394,11 +1396,11 @@ def where_is_ilya_line(now=None):
     live = ev["live"]
     age = live.get("rssi_age_s")
     if live.get("state") == "fresh":
-        live_txt = "a live phone RSSI reading exists"
+        live_txt = "a live phone-app RSSI reading exists"
     elif isinstance(age, (int, float)) and not isinstance(age, bool) and age >= 0:
-        live_txt = "no current phone RSSI reading (last one %s old)" % _age_text(age)
+        live_txt = "no current phone-app RSSI reading (last one %s old)" % _age_text(age)
     else:
-        live_txt = "no usable live phone RSSI reading"
+        live_txt = "no usable live phone-app RSSI reading"
     return "WHERE IS ILYA: UNKNOWN. %s; %s." % (test_txt[0].upper() + test_txt[1:], live_txt)
 
 
