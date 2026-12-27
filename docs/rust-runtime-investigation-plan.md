@@ -10515,3 +10515,45 @@ that copy is ~1% of body-line calls; the larger target is the SQLite
 `Pass::entry` path (511M self + `Store::lookup`/`row` + sqlite3, ~44%
 inclusive) and `next_line` + `find_newline_avx2` 234M. Golden contract
 unchanged (view digest `836412e4e9b21970`).
+
+### 10.347 Merged `[record]` scan in `Pass::entry`: -68.4M Ir (-2.44%) (2026-12-27)
+
+Profile `cg.base2` put `Pass::entry` self at 511.0M Ir (18.2%) with a
+double full-body scan: `body.contains("[record]")` over 276.6 MB of body
+bytes, then a full `Lines`/`lstrip` walk over the 198,883 reference-bearing
+bodies (816,623 `Lines::next` calls = 87.6M Ir incl. `find_candidate_avx2`
+44.3M, plus `lstrip` 11.8M). Tape facts measured on the immutable copy:
+317,957 entries, 276,601,875 body bytes; 198,883 ref entries carry
+57,860,716 body bytes, and the reference line is line 2 in 164,544 and line
+3 in 28,037 entries.
+
+Change (`rust/mishe-records/src/pytxt.rs`, `Pass::entry` in `lib.rs`): a
+single SIMD search for `'['` (AVX2/SSE2 movemask, rare candidate then one
+8-byte `[record]` compare) finds every occurrence in one pass; each hit's
+line start is derived by scanning back to the previous Python splitlines
+boundary and the prefix is validated with the existing `lstrip`. The count is
+capped at two and the first matched line is returned as written; `Pass::entry`
+keeps the same order (skip on zero refs, `context()`, second-line JSON check,
+`refs != 1` error, `parse_reference`). New unit tests compare `record_refs`
+with the line-walk oracle over boundary/whitespace/block-alignment cases
+(including `\u{0145}`/`\u{10028}` continuation bytes that byte-match a
+boundary) and the AVX2/SSE2 finder with scalar.
+
+Paired callgrind on the immutable tape copy (`/var/tmp/rp-ab-20261225/home`,
+`--view --home`, all-hit `decisions=198851/0/119106` in both arms):
+**2,808,703,523 -> 2,740,279,110 Ir = -68,424,413 (-2.44%)**. `Pass::entry`
+self fell 511.0M -> 318.5M; the new `find_record_avx2` costs 116.0M and
+`record_refs` 33.2M; `Lines::next` 87.6M -> 33.6M and `find_candidate_avx2`
+44.3M -> 45.9M (only the second-line check remains). Full `--view` stdout
+byte-identical sha256 `35dd8aca17e19b836863704b414b88cf9f9a12dc4c770a93e64bfb5b4dffc568`,
+`view_digest=836412e4e9b21970`, entries 317,957 / view 36,412. Crate tests
+18/18 `--release --offline --locked`; role-view built under the 1G/80%
+cgroup + nice 19.
+
+Standing question: remaining top costs are `main` self 597M (21.8%),
+`Pass::entry` self 318M (11.6%), `Store::lookup` 545M inclusive (sqlite3
+scan 176.8M `VdbeExec` + `sqlite3_column_value` 48.9M + helpers; `Store::row`
+94M, `Store::lookup` self 66.6M), memcpy 276M (10.1%), `next_line` 132M +
+`find_newline_avx2` 102M, `find_record_avx2` 116M, `parse_framed_stamp`
+72.5M. Next candidate: main `body` copy / framing, or the SQLite index scan.
+Golden contract unchanged (view digest `836412e4e9b21970`).

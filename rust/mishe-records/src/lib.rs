@@ -134,35 +134,15 @@ impl Pass {
     /// buffer for the whole stream, and the role view hands over the body of
     /// the entry it just framed, so neither pays a per-entry `String`.
     pub fn entry(&mut self, body: &str) -> Result<(Decision, Option<String>), Fault> {
-        // A line can match only after `lstrip` when the body holds the literal
-        // prefix somewhere, so one substring scan skips the per-line boundary
-        // scan for bodies with no reference at all (measured: 40% of the scan
-        // on a 61k-entry sample, ~24% of the verify pass's user CPU).
-        if !body.contains("[record]") {
-            return Ok((Decision::Skip, None));
-        }
-        let mut lines = pytxt::Lines::new(body);
-        let first = lines.next();
-        let second = lines.next();
-        // Every line that `lstrip`s to a `[record]` prefix, in order; the pass
-        // needs only their count and the first one, and stops at the second.
-        let mut refs = 0usize;
-        let mut first_ref = None;
-        for line in first.into_iter().chain(second).chain(lines) {
-            if pytxt::lstrip(line).starts_with("[record]") {
-                refs += 1;
-                if first_ref.is_none() {
-                    first_ref = Some(line);
-                } else {
-                    break;
-                }
-            }
-        }
+        // One pass finds the `lstrip`-prefixed `[record]` lines and their
+        // count (capped at two); a body without one still pays only the SIMD
+        // literal search, not a per-line boundary walk.
+        let (refs, first_ref) = pytxt::record_refs(body);
         if refs == 0 {
             return Ok((Decision::Skip, None));
         }
         self.context()?;
-        if let Some(second) = second {
+        if let Some(second) = pytxt::Lines::new(body).nth(1) {
             if pytxt::lstrip(second).starts_with('{') {
                 return Err(Fault::Verify("mixed legacy JSON and immutable record reference".to_string()));
             }

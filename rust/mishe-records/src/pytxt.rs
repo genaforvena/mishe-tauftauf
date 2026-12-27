@@ -227,6 +227,169 @@ pub fn is_python_space(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{1f}')
 }
 
+/// The literal prefix that opens a record-reference line.
+const RECORD_PREFIX: &[u8; 8] = b"[record]";
+
+/// `lstrip(line).startswith("[record]")` over `body`'s `str.splitlines()`,
+/// returning the count capped at two (the pass errors on any count != 1) and
+/// the first matching line as written, without its line boundary.
+///
+/// One SIMD search for `'['` followed by an 8-byte compare replaces the two
+/// full-body scans the pass used to run: `contains("[record]")` plus a line
+/// walk over every line (`Lines::next` + `lstrip`). `'['` is rare in prose,
+/// so the candidate compare almost never runs.
+pub fn record_refs(body: &str) -> (usize, Option<&str>) {
+    let bytes = body.as_bytes();
+    let mut refs = 0usize;
+    let mut first = None;
+    let mut from = 0usize;
+    while from < bytes.len() {
+        let Some(rel) = find_record_start(&bytes[from..]) else { break };
+        let pos = from + rel;
+        let line_start = line_start_at(bytes, pos);
+        if lstrip(&body[line_start..pos]).is_empty() {
+            refs += 1;
+            if first.is_none() {
+                first = Lines::new(&body[line_start..]).next();
+            }
+            if refs == 2 {
+                break;
+            }
+        }
+        // The needle has no self-overlap (`'['` occurs only at index 0), so no
+        // later match can start inside the one just checked.
+        from = pos + RECORD_PREFIX.len();
+    }
+    (refs, first)
+}
+
+/// Start of the `str.splitlines()` line that holds `pos`: one past the last
+/// line boundary before it. Boundaries are the single-byte ASCII separators,
+/// `\r\n` (the `\n` is the last byte, so the same rule holds), `\x85` (UTF-8
+/// `0xc2 0x85`) and `\u2028`/`\u2029` (`0xe2 0x80 0xa8|0xa9`). Continuation
+/// bytes of other characters are rejected by the preceding-byte checks.
+fn line_start_at(bytes: &[u8], pos: usize) -> usize {
+    let mut i = pos;
+    while i > 0 {
+        i -= 1;
+        let boundary = match bytes[i] {
+            0x0a | 0x0b | 0x0c | 0x0d | 0x1c | 0x1d | 0x1e => true,
+            0x85 => i > 0 && bytes[i - 1] == 0xc2,
+            0xa8 | 0xa9 => {
+                i >= 2 && bytes[i - 1] == 0x80 && bytes[i - 2] == 0xe2
+            }
+            _ => false,
+        };
+        if boundary {
+            return i + 1;
+        }
+    }
+    0
+}
+
+#[inline]
+fn find_record_start(hay: &[u8]) -> Option<usize> {
+    let n = RECORD_PREFIX.len();
+    if hay.len() < n {
+        return None;
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        if hay.len() >= 32 && std::is_x86_feature_detected!("avx2") {
+            return unsafe { find_record_avx2(hay) };
+        }
+        if hay.len() >= 16 {
+            return unsafe { find_record_sse2(hay) };
+        }
+    }
+    find_record_scalar(hay)
+}
+
+#[inline]
+fn find_record_scalar(hay: &[u8]) -> Option<usize> {
+    let n = RECORD_PREFIX.len();
+    let mut i = 0usize;
+    while i + n <= hay.len() {
+        if hay[i] == b'[' && &hay[i..i + n] == RECORD_PREFIX.as_slice() {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn find_record_avx2(hay: &[u8]) -> Option<usize> {
+    use std::arch::x86_64::*;
+    let n = RECORD_PREFIX.len();
+    let len = hay.len();
+    let max_start = len - n;
+    let needle = _mm256_set1_epi8(b'[' as i8);
+    let ptr = hay.as_ptr();
+    let mut i = 0usize;
+    while i + 32 <= len {
+        let v = _mm256_loadu_si256(ptr.add(i) as *const __m256i);
+        let mut mask = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, needle)) as u32;
+        while mask != 0 {
+            let idx = i + mask.trailing_zeros() as usize;
+            if idx > max_start {
+                break;
+            }
+            if &hay[idx..idx + n] == RECORD_PREFIX.as_slice() {
+                return Some(idx);
+            }
+            mask &= mask - 1;
+        }
+        i += 32;
+    }
+    // Hits whose 8-byte compare would cross the end were not checked above;
+    // the remaining start positions are the few bytes in the final block.
+    let mut j = i;
+    while j <= max_start {
+        if hay[j] == b'[' && &hay[j..j + n] == RECORD_PREFIX.as_slice() {
+            return Some(j);
+        }
+        j += 1;
+    }
+    None
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse2")]
+unsafe fn find_record_sse2(hay: &[u8]) -> Option<usize> {
+    use std::arch::x86_64::*;
+    let n = RECORD_PREFIX.len();
+    let len = hay.len();
+    let max_start = len - n;
+    let needle = _mm_set1_epi8(b'[' as i8);
+    let ptr = hay.as_ptr();
+    let mut i = 0usize;
+    while i + 16 <= len {
+        let v = _mm_loadu_si128(ptr.add(i) as *const __m128i);
+        let mut mask = _mm_movemask_epi8(_mm_cmpeq_epi8(v, needle)) as u32;
+        while mask != 0 {
+            let idx = i + mask.trailing_zeros() as usize;
+            if idx > max_start {
+                break;
+            }
+            if &hay[idx..idx + n] == RECORD_PREFIX.as_slice() {
+                return Some(idx);
+            }
+            mask &= mask - 1;
+        }
+        i += 16;
+    }
+    let mut j = i;
+    while j <= max_start {
+        if hay[j] == b'[' && &hay[j..j + n] == RECORD_PREFIX.as_slice() {
+            return Some(j);
+        }
+        j += 1;
+    }
+    None
+}
+
 /// `REFERENCE_RE.fullmatch` against `refs[0]`, the line as written (not stripped):
 /// `\[record\] records/([0-9a-f]{64})\.json sha256=([0-9a-f]{64})\Z`.
 ///
@@ -313,6 +476,95 @@ mod tests {
         }
         for case in &cases {
             assert_eq!(super::lstrip(case), trim(case), "{case:?}");
+        }
+    }
+
+    fn record_oracle(body: &str) -> (usize, Option<&str>) {
+        let mut lines = super::Lines::new(body);
+        let first = lines.next();
+        let second = lines.next();
+        let mut refs = 0usize;
+        let mut first_ref = None;
+        for line in first.into_iter().chain(second).chain(lines) {
+            if super::lstrip(line).starts_with("[record]") {
+                refs += 1;
+                if first_ref.is_none() {
+                    first_ref = Some(line);
+                } else {
+                    break;
+                }
+            }
+        }
+        (refs, first_ref)
+    }
+
+    /// The merged `[record]` scan must match the line-walk oracle on every
+    /// boundary, whitespace and block-alignment case (including non-ASCII
+    /// characters whose continuation bytes look like line boundaries).
+    #[test]
+    fn record_refs_matches_the_line_walk() {
+        let separators = [
+            "\n", "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\u{85}", "\u{2028}",
+            "\u{2029}",
+        ];
+        let needle = "[record] records/a.json sha256=a";
+        let mut cases: Vec<String> = vec![
+            String::new(),
+            "plain note".to_string(),
+            "x[record] mid-line".to_string(),
+            format!("abc\u{0145}{needle}"),
+            format!("abc\u{10028}{needle}"),
+            format!("\u{3000}{needle}"),
+            format!("\t \u{1c}{needle}\r\n"),
+            format!("{needle}\n{needle}\n{needle}"),
+            format!("{needle}\u{2028}{needle}"),
+            format!("pre\n{needle}\npost"),
+        ];
+        for pad in [0usize, 5, 6, 7, 8, 15, 16, 17, 23, 24, 25, 31, 32, 33, 48, 64] {
+            for sep in separators {
+                cases.push(format!("{}{sep}{needle}", "x".repeat(pad)));
+                cases.push(format!("{}{needle}", "x".repeat(pad)));
+                cases.push(format!("{}{sep}\t{needle}\n{needle}", "x".repeat(pad)));
+                cases.push(format!("{}{sep}{needle}{sep}{}", "x".repeat(pad), "y".repeat(pad)));
+            }
+            cases.push(format!("{}[{needle}", "x".repeat(pad)));
+        }
+        for body in &cases {
+            assert_eq!(super::record_refs(body), record_oracle(body), "{body:?}");
+        }
+    }
+
+    /// AVX2/SSE2 dispatch and scalar must find the same first literal start on
+    /// every length and placement around the block widths.
+    #[test]
+    fn simd_record_finder_matches_scalar() {
+        const NEEDLE: &[u8] = super::RECORD_PREFIX;
+        let mut cases: Vec<Vec<u8>> = Vec::new();
+        for pad in 0..80usize {
+            for needle_at in [0usize, 1, 15, 16, 17, 31, 32, 33] {
+                let mut v = vec![b'x'; pad + 12];
+                if needle_at + NEEDLE.len() <= v.len() {
+                    v[needle_at..needle_at + NEEDLE.len()].copy_from_slice(NEEDLE);
+                    cases.push(v);
+                }
+            }
+            let mut decoy = vec![b'x'; pad + 12];
+            decoy[pad] = b'[';
+            cases.push(decoy);
+            cases.push(vec![b'['; pad]);
+        }
+        for case in &cases {
+            let expected = case.windows(NEEDLE.len()).position(|w| w == NEEDLE);
+            assert_eq!(super::find_record_start(case), expected, "{case:?}");
+            #[cfg(target_arch = "x86_64")]
+            unsafe {
+                if case.len() >= 16 {
+                    assert_eq!(super::find_record_sse2(case), expected, "sse2 {case:?}");
+                }
+                if case.len() >= 32 && std::is_x86_feature_detected!("avx2") {
+                    assert_eq!(super::find_record_avx2(case), expected, "avx2 {case:?}");
+                }
+            }
         }
     }
 }
