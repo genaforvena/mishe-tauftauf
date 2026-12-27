@@ -195,6 +195,24 @@ def crate_binaries(manifest_text):
     return named or [manifest["package"]["name"]]
 
 
+def with_workspace_table(manifest_text):
+    """A Cargo.toml (external text, decoded at this boundary) that declares its own workspace root.
+
+    Keeps the manifest unchanged when it already has a ``[workspace]`` table, otherwise
+    returns the same bytes with an empty ``[workspace]`` table appended.  A standalone
+    crate copied out of an ancestor cargo workspace needs this table so cargo stops
+    walking up past the copy.
+    """
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10: tomllib arrived in 3.11
+        import tomli as tomllib
+    manifest = tomllib.loads(manifest_text)
+    if "workspace" in manifest:
+        return manifest_text
+    return manifest_text.rstrip("\n") + "\n\n[workspace]\n"
+
+
 def binary_env_name(binary):
     """The variable a binary is exported as: no ``mishe-`` prefix, upper case, dashes to underscores, ``_BIN`` suffix."""
     stem = binary[len("mishe-"):] if binary.startswith("mishe-") else binary

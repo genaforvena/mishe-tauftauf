@@ -183,8 +183,7 @@ def isolated_source(crate_dir: Path, destination: Path) -> Path:
     shutil.copytree(crate_dir, destination)
     manifest = destination / "Cargo.toml"
     text = manifest.read_text(encoding="utf-8")
-    if not any(line.strip() == "[workspace]" for line in text.splitlines()):
-        manifest.write_text(text.rstrip("\n") + "\n\n[workspace]\n", encoding="utf-8")
+    manifest.write_text(release_boundary.with_workspace_table(text), encoding="utf-8")
     return manifest
 
 

@@ -643,3 +643,20 @@ def test_isolated_source_does_not_duplicate_workspace_table(tmp_path):
     manifest = dc.isolated_source(crate, destination)
     copy_text = manifest.read_text()
     assert copy_text.count("[workspace]") == 1
+
+
+def test_isolated_source_ignores_workspace_mentions_outside_a_table(tmp_path):
+    # A package description or comment mentioning "[workspace]" is not a workspace table;
+    # the manifest is decoded as TOML at the boundary and still gets its own root table.
+    crate = tmp_path / "rust" / "tape"
+    (crate / "src").mkdir(parents=True)
+    (crate / "Cargo.toml").write_text(
+        '# [workspace] in a comment is not a table\n'
+        '[package]\nname = "mishe-tape"\nversion = "0.1.0"\n'
+        'description = "[workspace]"\n'
+    )
+    destination = tmp_path / "copy"
+    manifest = dc.isolated_source(crate, destination)
+    copy_text = manifest.read_text()
+    assert copy_text.startswith('# [workspace] in a comment is not a table\n')
+    assert copy_text.endswith('\n\n[workspace]\n')
