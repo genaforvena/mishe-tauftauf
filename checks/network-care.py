@@ -629,17 +629,27 @@ def devices_state(rows, now):
     for name, _ in entries:
         median, count = nb.device_median_steady_loss(rows, name, now)
         session, session_count, session_start = nb.device_steady_loss_session(rows, name, now)
-        # A day-long median names the usual condition, a young open session the new one: each
-        # measure has its own minimum (12 readings for a 7 h median, 6 for a session), and the
-        # session is used when the median cannot see it yet.
+        intermittent = nb.device_intermittent_steady_loss(rows, name, now)
+        # A day-long median names the usual condition, a young open session the new one, and
+        # an oscillating share (high loss in half of the newest passes) the device whose
+        # clean passes keep resetting the session: each measure has its own minimum (12
+        # readings for a 7 h median, 6 for a session, half of the newest 12 passes), and a
+        # tighter measure is used when the earlier ones cannot see the condition.
         if median is not None and count >= nb.SUSTAINED_LOSS_MIN_ROWS \
                 and median >= nb.SUSTAINED_LOSS_MIN:
-            span = " over the last 7 h"
+            condition = (f"{name} {median:.0f}% median spaced loss over {count} readings "
+                         f"over the last 7 h")
         elif session is not None:
             median, count = session, session_count
             # "at least": one reading under the mark ends the block, so its start is the latest
             # the session can have begun, never an overstatement of its length.
-            span = f" in an open loss session since at least {nb.since_clock(session_start, now)}"
+            condition = (f"{name} {median:.0f}% median spaced loss over {count} readings "
+                         f"in an open loss session since at least "
+                         f"{nb.since_clock(session_start, now)}")
+        elif intermittent[0] is not None:
+            median, lossy_n, window_n, span_s = intermittent
+            condition = (f"{name} {median:.0f}% median spaced loss in {lossy_n} of the last "
+                         f"{window_n} spaced reads over {max(1, int(span_s // 60))} min")
         else:
             continue
         peers = [(other, nb.device_median_steady_loss(rows, other, now)[0])
@@ -647,13 +657,12 @@ def devices_state(rows, now):
         peer_text = ", ".join(f"{other} {value:.0f}%" if value is not None else f"{other} unmeasured"
                               for other, value in peers)
         if any(value is not None and value >= nb.PEER_LOSS_MAX for _, value in peers):
-            attention.append(f"{name} {median:.0f}% median spaced loss over {count} readings{span}, "
-                             f"but other devices also lose ({peer_text}): a shared band or uplink, "
-                             f"not this device alone")
+            attention.append(f"{condition}, but other devices also lose ({peer_text}): "
+                             f"a shared band or uplink, not this device alone")
         else:
-            attention.append(f"{name} {median:.0f}% median spaced loss over {count} readings{span} "
-                             f"while others answer ({peer_text or 'no peer measured'}): the device "
-                             f"drops echoes, not the network")
+            attention.append(f"{condition} while others answer "
+                             f"({peer_text or 'no peer measured'}): the device drops echoes, "
+                             f"not the network")
     if silent:
         problems = [f"{name} {problem}" for name, problem in silent]
         # Say when each silent device last answered, so "asleep since 02:21Z" is distinguishable

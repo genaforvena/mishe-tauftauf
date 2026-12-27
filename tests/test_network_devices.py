@@ -322,11 +322,62 @@ class DeviceDetector(unittest.TestCase):
         self.assertIn("in an open loss session since at least", msg)
         self.assertIn("the device drops echoes, not the network", msg)
 
-    def test_ended_loss_session_is_not_named(self):
-        # A session that ended (one clean reading after it) is history, not attention.
+    def test_one_clean_reading_after_lossy_block_keeps_intermittent_attention(self):
+        # The continuous session has ended, but 8 of the newest 12 spaced reads still lost
+        # 70%+ echoes: one clean pass is oscillation, not recovery (live 2026-12-27 iPad).
         rows, ok = self._young_session_rows()
         rows.append(row(NOW - 30, **{"iPad-Rozalia": dict(ok, steady_loss_pct=0.0),
                                      "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("attention: iPad-Rozalia 80% median spaced loss in 8 of the last "
+                      "12 spaced reads", msg)
+        self.assertIn("the device drops echoes, not the network", msg)
+
+    def test_recovered_device_clears_intermittent_attention(self):
+        # A full clean window (12 spaced reads, 36 min) after the lossy block is recovery.
+        ok = {"ok": True, "avg_ms": 5.0, "loss_pct": 0.0, "steady_avg_ms": 5.0,
+              "steady_max_ms": 9.0}
+        rows = []
+        for i in range(8):  # a short lossy block ...
+            rows.append(row(NOW - (20 - i) * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=80.0),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        for i in range(12):  # ... followed by a full clean window up to now
+            rows.append(row(NOW - (11 - i) * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=0.0),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        self.assertNotIn("attention", care.devices_state(rows, NOW)[1])
+
+    def test_alternating_clean_and_lossy_passes_are_named(self):
+        # Alternating 80%/0% every ~3 min (live 2026-12-27 05-06Z): the 7 h median is 0 and
+        # the trailing session never reaches 6, yet the device loses most echoes half the
+        # time; the intermittent share names it.
+        ok = {"ok": True, "avg_ms": 5.0, "loss_pct": 0.0, "steady_avg_ms": 5.0,
+              "steady_max_ms": 9.0}
+        rows = []
+        for i in range(24):
+            loss = 80.0 if i % 2 else 0.0
+            rows.append(row(NOW - (24 - i) * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=loss),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
+        code, msg = care.devices_state(rows, NOW)
+        self.assertEqual(code, 0)
+        self.assertIn("attention: iPad-Rozalia 80% median spaced loss in 6 of the last "
+                      "12 spaced reads", msg)
+        self.assertIn("the device drops echoes, not the network", msg)
+
+    def test_sparse_loss_below_half_the_window_gets_no_attention(self):
+        # Four high-loss passes in the newest 12 (one third) is a bad stretch, not an
+        # oscillating device: no attention from the intermittent measure.
+        ok = {"ok": True, "avg_ms": 5.0, "loss_pct": 0.0, "steady_avg_ms": 5.0,
+              "steady_max_ms": 9.0}
+        rows = []
+        for i in range(24):
+            loss = 80.0 if i >= 20 else 0.0
+            rows.append(row(NOW - (24 - i) * 180, **{
+                "iPad-Rozalia": dict(ok, steady_loss_pct=loss),
+                "iMac-Rozalia": dict(ok, steady_loss_pct=0.0)}))
         self.assertNotIn("attention", care.devices_state(rows, NOW)[1])
 
     def test_open_loss_session_is_named_while_another_device_is_silent(self):

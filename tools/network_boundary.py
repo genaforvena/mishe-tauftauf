@@ -1418,3 +1418,47 @@ def device_steady_loss_session(rows, name, now, horizon=SUSTAINED_LOSS_HORIZON_S
     mid = len(losses) // 2
     median = losses[mid] if len(losses) % 2 else (losses[mid - 1] + losses[mid]) / 2
     return median, len(block), block[0][0]
+
+
+INTERMITTENT_LOSS_WINDOW = 12   # newest usable spaced readings considered
+INTERMITTENT_LOSS_MIN_COUNT = 6  # at least half of the window at or above SUSTAINED_LOSS_MIN
+
+
+def device_intermittent_steady_loss(rows, name, now, horizon=SUSTAINED_LOSS_HORIZON_S,
+                                    gap=None, window=INTERMITTENT_LOSS_WINDOW,
+                                    min_lossy=INTERMITTENT_LOSS_MIN_COUNT):
+    """(median loss %, lossy count, window count, span seconds) for an oscillating device.
+
+    A device whose Wi-Fi power save drops echoes on some passes and answers cleanly on
+    others defeats both measures above: clean passes pull the 7 h median down, and one
+    clean pass ends the trailing session. Live 2026-12-27 the iPad read 70-85% spaced
+    loss in 6 of its last 12 passes (05:57-06:34Z), the 24 h median was 68% while the
+    7 h median was 0%. Count passes at or above SUSTAINED_LOSS_MIN among the newest
+    `window` usable readings of the newest run (same gap rule); at least `min_lossy`
+    of them names the condition instead of letting one clean pass read as recovery.
+    The median is of the lossy passes in that window. Returns (None, 0, 0, 0) when the
+    run holds fewer than `window` usable readings or fewer than `min_lossy` are lossy.
+    """
+    gap = DEVICE_GAP_S if gap is None else gap
+    usable = [row for row in rows
+              if isinstance(row, dict) and _nonnegative_number(row.get("ts"))
+              and row["ts"] <= now and now - row["ts"] <= horizon]
+    if not usable:
+        return None, 0, 0, 0.0
+    series, previous = [], None
+    for row in sorted(usable, key=lambda row: row["ts"]):
+        if previous is not None and row["ts"] - previous > gap:
+            series = []  # the series restarted: readings before the break are not this one
+        previous = row["ts"]
+        result = (row.get("devices") or {}).get(name)
+        if device_ping_steady_problem(result) is None:
+            series.append((row["ts"], result["steady_loss_pct"]))
+    if len(series) < window:
+        return None, 0, 0, 0.0
+    recent = series[-window:]
+    lossy = sorted(loss for _ts, loss in recent if loss >= SUSTAINED_LOSS_MIN)
+    if len(lossy) < min_lossy:
+        return None, 0, 0, 0.0
+    mid = len(lossy) // 2
+    median = lossy[mid] if len(lossy) % 2 else (lossy[mid - 1] + lossy[mid]) / 2
+    return median, len(lossy), len(recent), recent[-1][0] - recent[0][0]

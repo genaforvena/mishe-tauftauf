@@ -635,8 +635,13 @@ The `network-device-reach` duty reason also carries an `attention:` clause when 
   echoes day- or week-long: `attention: <name> N% median spaced loss over M readings over the last 7
   h (or in an open loss session since at least HH:MMZ) while others answer (<peer figures>): the
   device drops echoes, not the network`. The median needs at least 12 readings and a 70% floor. A
-  younger open session is named with its own 6-reading floor. When a same-band peer also loses at
-  least 30%, the clause says a shared band or uplink instead; silent devices get no clause.
+  younger open session is named with its own 6-reading floor. A device that alternates clean and
+  high-loss passes (live 2026-12-27 iPad: 70-85% spaced loss in 6 of its last 12 reads over 36 min
+  while the 7 h median was 0 and one clean pass kept resetting the session) is named by a third
+  measure: at least 6 of the newest 12 usable spaced reads at or above the 70% floor, reported as
+  `in 6 of the last 12 spaced reads over 36 min`; a full 12-read clean window clears it. When a
+  same-band peer also loses at least 30%, the clause says a shared band or uplink instead; silent
+  devices get no clause.
 In the 192-column compact row the band survives as `2.4GHz-24dBm` while the wordier figures go.
 A narrower pane drops the band, then the millisecond values, before giving up the labels: the
 labelled pair with all four names, the read age and `(trend cut)` fits from about 137 columns.
