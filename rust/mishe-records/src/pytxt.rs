@@ -408,8 +408,77 @@ pub fn parse_reference(line: &str) -> Option<(&str, &str)> {
     Some((digest, rest))
 }
 
+/// `[0-9a-f]` over every byte (`REFERENCE_RE`'s character class).
+///
+/// 153.2M Ir was spent in the scalar `is_ascii_digit` per-byte loop plus
+/// 90.1M in its iterator over 128 hex characters per reference (198,851
+/// references, 10.347 live profile). One vector range check (AVX2, SSE2
+/// fallback on x86_64, scalar elsewhere) validates 32/16 bytes at a time:
+/// a byte is accepted when `b - '0' <= 9` or `b - 'a' <= 5` (unsigned).
+#[inline]
 fn is_lower_hex(s: &str) -> bool {
-    s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    let bytes = s.as_bytes();
+    #[cfg(target_arch = "x86_64")]
+    {
+        if bytes.len() >= 32 && std::is_x86_feature_detected!("avx2") {
+            return unsafe { is_lower_hex_avx2(bytes) };
+        }
+        if bytes.len() >= 16 {
+            return unsafe { is_lower_hex_sse2(bytes) };
+        }
+    }
+    is_lower_hex_scalar(bytes)
+}
+
+#[inline]
+fn is_lower_hex_scalar(bytes: &[u8]) -> bool {
+    bytes.iter().all(|&b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn is_lower_hex_avx2(bytes: &[u8]) -> bool {
+    use std::arch::x86_64::*;
+    let nine = _mm256_set1_epi8(9);
+    let five = _mm256_set1_epi8(5);
+    let digit_base = _mm256_set1_epi8(b'0' as i8);
+    let alpha_base = _mm256_set1_epi8(b'a' as i8);
+    let mut chunks = bytes.chunks_exact(32);
+    for chunk in &mut chunks {
+        let v = _mm256_loadu_si256(chunk.as_ptr() as *const __m256i);
+        let d = _mm256_sub_epi8(v, digit_base);
+        let digit_ok = _mm256_cmpeq_epi8(_mm256_min_epu8(d, nine), d);
+        let a = _mm256_sub_epi8(v, alpha_base);
+        let alpha_ok = _mm256_cmpeq_epi8(_mm256_min_epu8(a, five), a);
+        let ok = _mm256_or_si256(digit_ok, alpha_ok);
+        if _mm256_movemask_epi8(ok) != -1 {
+            return false;
+        }
+    }
+    is_lower_hex_scalar(chunks.remainder())
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse2")]
+unsafe fn is_lower_hex_sse2(bytes: &[u8]) -> bool {
+    use std::arch::x86_64::*;
+    let nine = _mm_set1_epi8(9);
+    let five = _mm_set1_epi8(5);
+    let digit_base = _mm_set1_epi8(b'0' as i8);
+    let alpha_base = _mm_set1_epi8(b'a' as i8);
+    let mut chunks = bytes.chunks_exact(16);
+    for chunk in &mut chunks {
+        let v = _mm_loadu_si128(chunk.as_ptr() as *const __m128i);
+        let d = _mm_sub_epi8(v, digit_base);
+        let digit_ok = _mm_cmpeq_epi8(_mm_min_epu8(d, nine), d);
+        let a = _mm_sub_epi8(v, alpha_base);
+        let alpha_ok = _mm_cmpeq_epi8(_mm_min_epu8(a, five), a);
+        let ok = _mm_or_si128(digit_ok, alpha_ok);
+        if _mm_movemask_epi8(ok) != 0xffff {
+            return false;
+        }
+    }
+    is_lower_hex_scalar(chunks.remainder())
 }
 
 #[cfg(test)]
@@ -563,6 +632,43 @@ mod tests {
                 }
                 if case.len() >= 32 && std::is_x86_feature_detected!("avx2") {
                     assert_eq!(super::find_record_avx2(case), expected, "avx2 {case:?}");
+                }
+            }
+        }
+    }
+
+    /// AVX2/SSE2 hex validation must accept exactly `[0-9a-f]` per byte at
+    /// every position around the block widths, including non-ASCII UTF-8
+    /// bytes and the characters adjacent to the two ranges.
+    #[test]
+    fn simd_hex_validator_matches_the_byte_oracle() {
+        let oracle = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        let mut cases = vec![String::new()];
+        for len in [1usize, 15, 16, 17, 31, 32, 33, 63, 64, 65] {
+            cases.push("a".repeat(len));
+            for (pos, bad) in [
+                (0, "A"), (len - 1, "g"), (len / 2, "/"), (0, ":"), (len - 1, "`"),
+                (0, "@"), (len - 1, "é"), (len / 2, "0"), (len / 2, "f"),
+            ] {
+                let mut s: Vec<char> = "a".repeat(len).chars().collect();
+                s[pos] = bad.chars().next().unwrap();
+                for c in bad.chars().skip(1) {
+                    s.push(c);
+                }
+                cases.push(s.into_iter().collect());
+            }
+        }
+        for case in &cases {
+            let expected = oracle(case);
+            assert_eq!(super::is_lower_hex(case), expected, "{case:?}");
+            assert_eq!(super::is_lower_hex_scalar(case.as_bytes()), expected, "{case:?}");
+            #[cfg(target_arch = "x86_64")]
+            unsafe {
+                if case.len() >= 16 {
+                    assert_eq!(super::is_lower_hex_sse2(case.as_bytes()), expected, "sse2 {case:?}");
+                }
+                if case.len() >= 32 && std::is_x86_feature_detected!("avx2") {
+                    assert_eq!(super::is_lower_hex_avx2(case.as_bytes()), expected, "avx2 {case:?}");
                 }
             }
         }

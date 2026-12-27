@@ -10636,3 +10636,38 @@ body `push_str` 104M, and `next_line`/`find_newline_avx2`. Next candidate:
 SQLite lookup/scan narrowing or reuse verification checks only where the live
 contract allows, after contract reading. Golden contract unchanged
 (view digest `836412e4e9b21970`).
+
+### 10.350 Vectorized lowercase-hex check in `parse_reference`: -246.8M Ir (-10.38%) (2026-12-27)
+
+Line attribution of the 10.347 `--home --view` debuginfo profile
+(`/var/tmp/rp-ab-20261227/annot.dbg2.txt`, 2.749B Ir): the scalar
+`core::num::is_ascii_digit` line inlined into `<mishe_records::Pass>::entry`
+cost 153.2M Ir (5.57%) plus 90.1M Ir in the `bytes().all` iterator inlined
+into the same function. Source: `pytxt.rs::is_lower_hex`, reached twice per
+record reference (digest and `sha256=`, 128 bytes) from `parse_reference` over
+198,851 references.
+
+Change (`rust/mishe-records/src/pytxt.rs`): `is_lower_hex` now validates 32
+bytes per AVX2 iteration (16 per SSE2, scalar tail) with the same accept set
+`b - '0' <= 9 || b - 'a' <= 5` per byte, preserving non-ASCII rejection and
+the empty-string true case. New unit test
+`simd_hex_validator_matches_the_byte_oracle` compares AVX2/SSE2/scalar
+against the byte oracle over lengths 0..65 and adjacent/bad bytes including
+UTF-8; 19/19 crate tests `--release --offline --locked` pass under the
+1G/80% cgroup + nice 19.
+
+Paired callgrind on an all-hit store copy (`decisions=198851/0/119106` in
+both arms, `--view --home`): **2,377,629,784 -> 2,130,834,570 Ir =
+-246,795,214 (-10.38%)**. Full `--view` stdout byte-identical sha256
+`35dd8aca17e19b836863704b414b88cf9f9a12dc4c770a93e64bfb5b4dffc568`,
+`view_digest=836412e4e9b21970`, entries 317,957 / view 36,412. Note: the
+temporary store copy was refreshed to all-hit with a native pass first; an
+unedited copy whose `verified_at` rows had aged past `hit_max_age` re-verifies
+174,513 records (52B Ir under callgrind) and is too slow for a wake.
+
+Standing question: remaining top costs after the 10.349/10.350 changes are
+SQLite `Store::lookup`/`VdbeExec`/`sqlite3_column_value` (~285M), `main` self,
+`frame_one` body `push_str`, `next_line`/`find_newline_avx2`, and
+`find_record_avx2`. Next candidate: SQLite scan/column access or `key()`
+hex decode in `Store::lookup`, after contract reading. Golden contract
+unchanged (view digest `836412e4e9b21970`).
