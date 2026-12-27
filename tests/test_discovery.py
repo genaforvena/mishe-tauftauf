@@ -7553,6 +7553,59 @@ def test_notify_scan_notifies_on_redmi10_body_row_change(tmp_path):
         assert rid in body
 
 
+def test_notify_scan_ignores_settle_result_mix_count_churn(tmp_path):
+    """New settlements that leave the blocked incident unchanged are not material.
+
+    Live 2026-12-26: `sense.seed.settle-result-mix` was named in 37/80
+    unchanged-state notices while the trailing-100 counts, since_last and
+    last_settled moved on every settlement and one blocked record stayed in
+    the window (last_blocked fixed at 2026-12-26T20:11:50Z).
+    """
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+    _settle_wakes(home, ["blocked", "verified", "changed"])
+    one = discovery._seed_settle_result_mix(home)
+    snapshot_one = {"created": "2026-12-26T23:00:00Z", "node": "test",
+                    "observations": [one]}
+    _settle_wakes(home, ["blocked", "verified", "changed", "verified", "changed"])
+    two = discovery._seed_settle_result_mix(home)
+    assert two["sample"] != one["sample"]
+    snapshot_two = {"created": "2026-12-26T23:15:00Z", "node": "test",
+                    "observations": [two]}
+    discovery._notify_scan(home, snapshot_one, None, path)
+    before = len(Feed(home).entries())
+    discovery._notify_scan(home, snapshot_two, snapshot_one, path)
+    after = len(Feed(home).entries())
+    assert after == before
+
+
+def test_notify_scan_notifies_on_new_settle_blocked_incident(tmp_path):
+    """A new blocked settlement still surfaces as a material change."""
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+    _settle_wakes(home, ["blocked", "verified", "changed"])
+    one = discovery._seed_settle_result_mix(home)
+    snapshot_one = {"created": "2026-12-26T23:00:00Z", "node": "test",
+                    "observations": [one]}
+    wakes = home / "wakes"
+    later = {"key": "wake-senses-99", "role": "senses", "continue": False,
+             "artifacts": [], "result": "blocked", "settled_at": 1796567000.0 + 7200.0}
+    (wakes / "wake-senses-99.yield.json").write_text(json.dumps(later),
+                                                     encoding="utf-8")
+    two = discovery._seed_settle_result_mix(home)
+    assert two["state"] == "drift" and two["blocked"] == 2 and two["incidents"] == 2
+    snapshot_two = {"created": "2026-12-26T23:15:00Z", "node": "test",
+                    "observations": [two]}
+    discovery._notify_scan(home, snapshot_one, None, path)
+    before = len(Feed(home).entries())
+    discovery._notify_scan(home, snapshot_two, snapshot_one, path)
+    after = len(Feed(home).entries())
+    assert after == before + 1
+    assert "sense.seed.settle-result-mix" in Feed(home).entries()[-1].body
+
+
 def _ghost_reading(age_s, ghosts=(".mishe-tauftauft",), files=None, total=2):
     """A `sense.site.ghost-homes` reading in the producer's structured shape."""
     files = {".mishe-tauftauft": 2} if files is None else files

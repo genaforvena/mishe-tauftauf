@@ -1420,7 +1420,9 @@ def _seed_settle_result_mix(home: Path) -> dict[str, object]:
               f"last_blocked={last_blocked_at} last_settled={last_settled}")
     return {"id": "sense.seed.settle-result-mix",
             "state": "drift" if blocked_times else "verified",
-            "sample": sample, "kind": "read", "window": len(window)}
+            "sample": sample, "kind": "read", "window": len(window),
+            "blocked": counts["blocked"], "incidents": incidents,
+            "last_blocked": last_blocked_at}
 
 
 def _mind_loop_stall(home: Path, now: datetime | None = None) -> dict:
@@ -9026,6 +9028,23 @@ def _notify_scan(home: Path, snapshot: dict[str, object],
                     for key in ("last_row_epoch", "history", "values",
                                 "coverage", "covered_bins", "bins",
                                 "longest_gap_bins")
+                }, sort_keys=True)
+            elif (identifier == "sense.seed.settle-result-mix"
+                  and "incidents" in item):
+                # The trailing-100 counts, since_last and last_settled move on
+                # every settlement while a blocked record stays in the window,
+                # so a drift re-announced itself on every notice (37/80 scans)
+                # while the flagged condition — the blocked incident — was
+                # unchanged. Identity uses the blocked/incident structure
+                # (blocked count, incident count, latest blocked stamp; state
+                # is in the signature tuple); the stored sample keeps the
+                # rolling window counts for readers. A new blocked settlement
+                # moves last_blocked or blocked, and a new incident moves
+                # incidents, so either still notifies.
+                detail = json.dumps({
+                    "blocked": item.get("blocked"),
+                    "incidents": item.get("incidents"),
+                    "last_blocked": item.get("last_blocked"),
                 }, sort_keys=True)
             elif identifier == "sense.site.ghost-homes" and "ghosts" in item:
                 # The humanized `newest=<name> age=<age>` in the sample and the
