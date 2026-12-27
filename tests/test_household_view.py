@@ -443,7 +443,7 @@ def test_old_daylight_file_says_stale_not_current(tmp_path, monkeypatch):
     assert any("STALE" in line for line in lines)
 
 
-def test_camera_freshness_note_names_a_long_dark_room(monkeypatch):
+def test_camera_freshness_note_names_a_long_unreachable_room_as_no_usable_frame(monkeypatch):
     now = 1_800_000_000.0
     monkeypatch.setattr(hv, "CAMERAS", {
         "bedroom": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 9 * 3600},
@@ -452,7 +452,7 @@ def test_camera_freshness_note_names_a_long_dark_room(monkeypatch):
         "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 30}]},
     })
     note = hv.camera_freshness_note(now)
-    assert note == "camera dark for 9 h in at least one room — curve is the outage, not the room"
+    assert note == "camera: no usable frame for 9 h in at least one room — curve is the outage, not the room"
 
 
 def test_camera_freshness_note_is_silent_when_every_room_is_fresh(monkeypatch):
@@ -495,7 +495,7 @@ def test_daylight_lines_append_the_camera_freshness_note(tmp_path, monkeypatch):
         "bedroom": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 5 * 3600}]},
     })
     lines = hv.daylight_lines(now)
-    assert any("camera dark for 5 h" in line for line in lines), lines
+    assert any("camera: no usable frame for 5 h" in line for line in lines), lines
 
 
 def test_camera_freshness_note_ages_a_room_from_the_backwards_scan_when_the_window_hides_its_successes(monkeypatch):
@@ -509,7 +509,7 @@ def test_camera_freshness_note_ages_a_room_from_the_backwards_scan_when_the_wind
         "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 30}], "last_ok": None},
     })
     note = hv.camera_freshness_note(now, last_ok={"bedroom": now - 20 * 3600})
-    assert note == "camera dark for 20 h in at least one room — curve is the outage, not the room"
+    assert note == "camera: no usable frame for 20 h in at least one room — curve is the outage, not the room"
     # without the scan the room stays UNKNOWN, never a shorter dark time
     assert hv.camera_freshness_note(now) == (
         "camera: no ok frame on record in at least one room (that curve is UNKNOWN, not dark)")
@@ -599,7 +599,7 @@ def test_once_refreshes_cameras_before_drawing(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["household_view.py", "--once"])
     hv.main()
     out = capsys.readouterr().out
-    assert "camera dark for 5 h" in out
+    assert "camera: no usable frame for 5 h" in out
     assert "no ok frame on record" not in out
 
 def test_phones_render_note3_sampler_and_redmi10_battery(tmp_path, monkeypatch):
@@ -2385,7 +2385,7 @@ def test_fit_keeps_the_map_evidence_line_when_the_closing_tail_is_trimmed():
         "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
         "  tail",
         "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
-        "  camera dark for 31 h in at least one room — curve is the outage, not the room",
+        "  camera: no usable frame for 31 h in at least one room — curve is the outage, not the room",
         "           hours 00Z..23Z",
         "  RHYTHM (provisional): lights out 02:44Z on 2026-11-10",
         "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
@@ -2451,7 +2451,7 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
            "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
            "  DAYLIGHT bedroom  ▃▃▃", "  DAYLIGHT living room  ▁▁▁",
            "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma",
-           "           camera dark for 12 h in at least one room",
+           "           camera: no usable frame for 12 h in at least one room",
            "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (last night)",
            "",
            "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",
@@ -2472,7 +2472,7 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
 def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
     # 2026-12-25 live 41-row frame: the closing fallback dropped both DAYLIGHT
     # curve rows (unprotected) while keeping the "hours 00Z..23Z" legend and
-    # "camera dark for 16 h ... curve is the outage, not the room", so the
+    # "camera: no usable frame for 16 h ... curve is the outage, not the room", so the
     # pane pointed at a curve it did not show. It also dropped the wrapped
     # RHYTHM continuations silently, leaving the first row ending mid-sentence
     # ("longest quiet block 00:48Z on 2026-11-18") as if complete.
@@ -2497,7 +2497,7 @@ def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
            "  DAYLIGHT living room  ▁▁▁▁▁▁▂▂▂  last hour 23:00Z luma 28.3",
            "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the "
            "median of all retained days, not today",
-           "           camera dark for 16 h in at least one room — curve is the outage, not the room",
+           "           camera: no usable frame for 16 h in at least one room — curve is the outage, not the room",
            "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (last night); "
            "first living-room activity after that 17:48Z; longest quiet block 00:48Z on "
            "2026-11-18 to 05:53Z on 2026-11-18 (305 min; 37d ago). UNKNOWN, "

@@ -2093,10 +2093,13 @@ def last_ok_by_room():
 def camera_freshness_note(now, window_s=2 * 3600, last_ok=None):
     """Age of the newest ok camera row across all rooms, as a person-readable note.
 
-    A daylight curve built from a camera that has been dark for hours describes
-    the outage, not the room; say so beside the curve instead of letting the
-    stale numbers read as fresh darkness. None only when every room saw a frame
-    recently (the oldest room's newest ok frame is within window_s).
+    A daylight curve built from a camera that has delivered no usable frame for
+    hours describes the outage, not the room; say so beside the curve instead of
+    letting the stale numbers read as fresh darkness. "No usable frame" covers
+    every cause (unreachable host, blind lens, near-black frame); calling that
+    state "dark" would collide with the dark_flat frame class. None only when
+    every room saw a usable frame recently (the oldest room's newest usable frame
+    is within window_s).
 
     The retained rows span only the tail of the log, so a long outage can fill
     the window with no success and this note then says "no ok frame on record"
@@ -2121,7 +2124,7 @@ def camera_freshness_note(now, window_s=2 * 3600, last_ok=None):
     if not ages:
         return "camera: no ok frame on record (curve is UNKNOWN, not dark)"
     if max(ages) > window_s:
-        return "camera dark for %s in at least one room — curve is the outage, not the room" % _age_text(max(ages))
+        return "camera: no usable frame for %s in at least one room — curve is the outage, not the room" % _age_text(max(ages))
     if no_frame_rooms:
         return "camera: no ok frame on record in at least one room (that curve is UNKNOWN, not dark)"
     return None
@@ -2623,11 +2626,11 @@ def _fit_lines(lines, max_rows):
             transcript = []
         head = rows[:keep_from] if note_at is not None else rows[:tail_at]
         def _protected(r):
-            # The DAYLIGHT curve rows are what "hours 00Z..23Z" and "camera
-            # dark ... curve is the outage" describe: keeping the legend and
+            # The DAYLIGHT curve rows are what "hours 00Z..23Z" and "no usable
+            # frame ... curve is the outage" describe: keeping the legend and
             # the outage warning while dropping both curves reads as a broken
             # frame (2026-12-25 live 41-row pane had the note, no curve).
-            return ("camera dark" in r or "no ok frame" in r
+            return ("camera: no usable frame" in r or "camera: no ok frame" in r
                     or "hours 00Z..23Z" in r
                     or r.startswith(("  DAYLIGHT", "  MAP EVIDENCE", "  MAP LEARNED PRIORS", "  hint only")))
         while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(tail) > 6:
