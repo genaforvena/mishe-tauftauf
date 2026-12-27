@@ -913,10 +913,13 @@ hours are counted: an hour with no rows at all could be thinner, so it suppresse
 silently (no `(N hour uncounted)` suffix here, unlike the `DAYLIGHT`/`SOUND` clauses below).
 
 The `senses` window's `DAYLIGHT` block can also carry a camera-freshness note beneath the
-hourly curves. A daylight curve built from a camera that has delivered no usable frame for hours describes
-the outage, not the room, so when the newest `ok` camera row in at least one room is older than
-two hours the block appends `camera: no usable frame for N in at least one room — curve is the outage,
-not the room`, where N is the age of the stalest room. "No usable frame" covers every cause
+hourly curves. The hourly curve is a median over all retained days, so a camera that has
+delivered no usable frame for hours leaves that history standing and only removes today's
+frames; the note says that instead of letting the current hour's retained median read as
+today's brightness. When the newest `ok` camera row in at least one room is older than
+two hours the block appends `camera: no usable frame for N in at least one room — today's
+frames are missing; hourly curve is retained history, not today`, where N is the age of the stalest room.
+"No usable frame" covers every cause
 (unreachable host, blind lens, near-black frame) and avoids calling an unreachable camera "dark". With no `ok` frame on record at all it
 appends `camera: no ok frame on record (curve is UNKNOWN, not dark)`. When some room has a fresh
 frame but another room has no `ok` frame at all, it appends `camera: no ok frame on record in at

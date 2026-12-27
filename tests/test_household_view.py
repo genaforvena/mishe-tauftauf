@@ -452,7 +452,8 @@ def test_camera_freshness_note_names_a_long_unreachable_room_as_no_usable_frame(
         "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 30}]},
     })
     note = hv.camera_freshness_note(now)
-    assert note == "camera: no usable frame for 9 h in at least one room — curve is the outage, not the room"
+    assert note == ("camera: no usable frame for 9 h in at least one room — today's frames are "
+                    "missing; hourly curve is retained history, not today")
 
 
 def test_camera_freshness_note_is_silent_when_every_room_is_fresh(monkeypatch):
@@ -509,7 +510,8 @@ def test_camera_freshness_note_ages_a_room_from_the_backwards_scan_when_the_wind
         "living room": {"rows": [{"status": "ok", "captured_at_epoch_s": now - 30}], "last_ok": None},
     })
     note = hv.camera_freshness_note(now, last_ok={"bedroom": now - 20 * 3600})
-    assert note == "camera: no usable frame for 20 h in at least one room — curve is the outage, not the room"
+    assert note == ("camera: no usable frame for 20 h in at least one room — today's frames are "
+                    "missing; hourly curve is retained history, not today")
     # without the scan the room stays UNKNOWN, never a shorter dark time
     assert hv.camera_freshness_note(now) == (
         "camera: no ok frame on record in at least one room (that curve is UNKNOWN, not dark)")
@@ -2385,7 +2387,8 @@ def test_fit_keeps_the_map_evidence_line_when_the_closing_tail_is_trimmed():
         "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
         "  tail",
         "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
-        "  camera: no usable frame for 31 h in at least one room — curve is the outage, not the room",
+        "  camera: no usable frame for 31 h in at least one room — today's frames are "
+        "missing; hourly curve is retained history, not today",
         "           hours 00Z..23Z",
         "  RHYTHM (provisional): lights out 02:44Z on 2026-11-10",
         "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
@@ -2472,7 +2475,7 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
 def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
     # 2026-12-25 live 41-row frame: the closing fallback dropped both DAYLIGHT
     # curve rows (unprotected) while keeping the "hours 00Z..23Z" legend and
-    # "camera: no usable frame for 16 h ... curve is the outage, not the room", so the
+    # "camera: no usable frame for 16 h ... hourly curve is retained history, not today", so the
     # pane pointed at a curve it did not show. It also dropped the wrapped
     # RHYTHM continuations silently, leaving the first row ending mid-sentence
     # ("longest quiet block 00:48Z on 2026-11-18") as if complete.
@@ -2497,7 +2500,8 @@ def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
            "  DAYLIGHT living room  ▁▁▁▁▁▁▂▂▂  last hour 23:00Z luma 28.3",
            "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma; an hour is the "
            "median of all retained days, not today",
-           "           camera: no usable frame for 16 h in at least one room — curve is the outage, not the room",
+           "           camera: no usable frame for 16 h in at least one room — today's frames are "
+           "missing; hourly curve is retained history, not today",
            "  RHYTHM (provisional): lights out 17:20Z on 2026-12-24 (last night); "
            "first living-room activity after that 17:48Z; longest quiet block 00:48Z on "
            "2026-11-18 to 05:53Z on 2026-11-18 (305 min; 37d ago). UNKNOWN, "
@@ -2512,7 +2516,7 @@ def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
     joined = "\n".join(out)
     assert "DAYLIGHT bedroom" in joined, joined
     assert "DAYLIGHT living room" in joined, joined
-    assert "curve is the outage" in joined, joined
+    assert "today's frames are missing" in joined, joined
     rhythm = next(r for r in out if r.startswith("  RHYTHM"))
     assert rhythm.endswith(" …"), rhythm
     assert len(rhythm) <= hv.MAX_COLS, rhythm
