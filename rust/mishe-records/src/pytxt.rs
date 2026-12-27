@@ -210,7 +210,16 @@ unsafe fn find_candidate_avx2(haystack: &[u8]) -> Option<usize> {
 
 /// `str.lstrip()`: Python's whitespace, which is Unicode `White_Space` plus the
 /// `\x1c`-`\x1f` separators that Rust's `char::is_whitespace` does not include.
+///
+/// Almost every line the records pass checks starts with a printable ASCII
+/// byte, which can never be Python whitespace; test that byte first and skip
+/// the char decoder and `trim_start_matches` iterator on that common case.
 pub fn lstrip(s: &str) -> &str {
+    if let Some(&first) = s.as_bytes().first() {
+        if first > b' ' && first < 0x80 {
+            return s;
+        }
+    }
     s.trim_start_matches(is_python_space)
 }
 
@@ -272,6 +281,38 @@ mod tests {
                     assert_eq!(super::find_candidate_avx2(case), expected, "avx2 {case:?}");
                 }
             }
+        }
+    }
+
+    /// The leading-byte fast path in `lstrip` must equal the full Python-space
+    /// trim for every ASCII byte and for multi-byte whitespace/non-whitespace
+    /// starts.
+    #[test]
+    fn lstrip_fast_path_matches_the_char_trim() {
+        fn trim(s: &str) -> &str {
+            s.trim_start_matches(super::is_python_space)
+        }
+        let mut cases: Vec<String> = vec![
+            String::new(),
+            "plain".to_string(),
+            "\u{85}x".to_string(),
+            "\u{a0}x".to_string(),
+            "\u{1680}x".to_string(),
+            "\u{2000}x".to_string(),
+            "\u{3000}x".to_string(),
+            "\u{2028}x".to_string(),
+            "éx".to_string(),
+            "\u{feff}x".to_string(),
+            "  \t\r\n[record]".to_string(),
+            " \u{85}[record]".to_string(),
+        ];
+        for byte in 0u8..=127 {
+            let mut s = String::from(byte as char);
+            s.push('x');
+            cases.push(s);
+        }
+        for case in &cases {
+            assert_eq!(super::lstrip(case), trim(case), "{case:?}");
         }
     }
 }
