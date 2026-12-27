@@ -2364,3 +2364,30 @@ path restored it on the camera without a speaker edit.
   `a9e43deca` with `code_state: current` because the pinned listener bytes are
   identical (same_loaded_bytes). `gbt-capture-health` is GREEN with the camera
   detail; bridge status at 07:17Z is still fresh and `link: not-connected`.
+
+2026-12-26 20:30Z–2026-12-27 01:50Z (speaker, recheck): both outputs off again;
+no speaker-path code change warranted.
+- `household-mouth` turned RED at 20:28–20:30Z when the newest line fell back to
+  the Note3 and failed: `adb` reports `device ... not found`, `adb devices`
+  empty (phone not on ADB). Same failure repeated at 21:08Z.
+- Bose: `bluetoothctl` shows the speaker paired, bonded and trusted with
+  `Connected: no`; `pactl` lists only the two ALSA cards, no `bluez_card.*`,
+  and the only sink is the onboard S/PDIF. Bridge `stream-status` is fresh and
+  reads `link: not-connected`, `speaker_sink: null`, `linked: false`,
+  `flowing: false`, `error: no_speaker_sink`, `capture_error: null`;
+  `link-status` is `not-connected`. `goluboytooth --once` is not needed; the
+  status file agrees.
+- Transient at 23:41–23:47Z: `bluetoothctl info` briefly showed `Connected: yes`
+  / `ServicesResolved: yes`, but `bluetoothd` logged `a2dp-sink profile connect
+  failed ... Device or resource busy` and then `Unable to get Hands-Free Voice
+  gateway SDP record: Host is down`, so no audio profile ever came up and no
+  bluez sink appeared. A disconnect/reconnect returned `br-connection-busy`,
+  and a user-level `wireplumber.service` restart left the speaker
+  `Connected: no`. Hardware off or out of range; nothing in this repo to fix.
+- Listener stayed healthy on the USB camera fallback: `gbt-capture-health`
+  GREEN, coverage 1.0, `capture_error: null`.
+- Disposition: `household-mouth` known until 2026-12-27 20:35Z; resolver is the
+  household (power the Bose speaker on, or attach the Note3 with USB debugging).
+  The wake is scheduled on `--when signal:household-mouth=GREEN` with a 6 h
+  fallback; on GREEN, recheck for a `bluez_output` sink and smoke-test
+  `tools/household_responder.py speak`.
