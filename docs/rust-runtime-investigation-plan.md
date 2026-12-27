@@ -10436,3 +10436,37 @@ Next candidate: an inline short-copy path for body line assembly (most lines
 are ~100 bytes, where the libc memcpy call overhead dominates), then the
 SQLite lookup/row path. Golden differential contract unchanged (view digest
 `836412e4e9b21970`, byte-identical `--view`).
+
+### 10.345 Stale installed snapshot caused the 00:27Z drift RED; rebuilt binary is GREEN at 01:28Z (2026-12-27)
+
+The 00:27:30Z live producer sample failed with `mishe-snapshot:
+mishe-snapshot/mishe-records/mishe-tape source differs between install
+dd5563e1 and release 626fecc4`: the installed snapshot binary predated the
+release pin, which gained `fbf2b5d98` (`mishe-records` candidate scan) and
+`626fecc41` (snapshot lock). The detector behaved correctly; nothing was
+wrong with the 10.343/10.344 role-view bytes.
+
+An earlier wake rebuilt `mishe-snapshot` from committed HEAD `baaab87a` under
+the 1G/80% cgroup (7/7 crate tests, sha256 `aa55cd86…`, install record
+`source_commit=baaab87a`, dirty false, previous install kept as
+`.prev-20261227T010154Z`). The 01:28:22Z producer sample was **GREEN**:
+senses reader 0.236 + children 2.021 = 2.256 CPU-s / 77 MB / 36,413 entries,
+live 0.112 CPU-s view equal, cache hit; genome reader 0.211 + children 0.783
+= 0.994 CPU-s / 67 MB / 30,365 entries, live 0.092 CPU-s view equal, cache
+hit. Both installed binaries match their install records (role-view
+`12454986…` from `f087b778`, snapshot `aa55cd86…` from `baaab87a`, the
+current release pin), and the local `checks/rust-measurement.py` run agreed.
+The drift was a missing rebuild, not a contract defect; the producer's
+source-digest check is what surfaced it.
+
+Next seam (from 10.344's profile): inline short-copy path for body-line
+assembly in `frame_one` (`body.push_str` in
+`rust/mishe-role-view/src/main.rs`) and the kept-entry copies, against the
+262M Ir of `__memcpy_avx_unaligned_erms` called from `main`. **Paired
+callgrind is UNKNOWN on this wake**: `host-load-headroom` is RED (memory PSI
+some avg10 ~31, `mishe.slice` memPSI 35.77 with 15.8 of 18.25 GB used), so
+the heavy A/B was skipped per the host rule. Safe trigger: `host-load-headroom`
+GREEN, then run the paired callgrind on the immutable tape copy
+(`/var/tmp/rp-ab-20261225/home`, `--view --home`) against the installed
+`12454986…` binary before building or installing any candidate. Golden
+contract unchanged (view digest `836412e4e9b21970`, byte-identical `--view`).
