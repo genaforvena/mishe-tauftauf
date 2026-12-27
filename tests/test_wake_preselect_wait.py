@@ -374,7 +374,7 @@ def test_detail_reports_long_waits_by_slot_fullness(pw, tmp_path):
     home = make_home(tmp_path, [600.0] * 25)
     code, lines = pw.evaluate(home, NOW)
     assert code != 3
-    line = next(line for line in lines if line.startswith("long waits"))
+    line = next(line for line in lines if line.startswith("pre-select long waits"))
     # Each wake's outcome is one second after its select, so no two spans overlap.
     assert "never full 25 wake(s)" in line
     assert "full at some instant 0 wake(s)" in line
@@ -413,7 +413,7 @@ def test_detail_names_a_long_wait_that_had_a_slot_open(pw, tmp_path):
     assert code != 3
     band = next(line for line in lines if line.startswith("selected wakes running 30 s before"))
     assert "had a slot open at that instant" in band
-    assert "of 10 long wait(s)" in band
+    assert "of 10 long pre-select wait(s)" in band
 
 
 def test_release_burst_split_counts_only_starts_right_after_a_release(pw):

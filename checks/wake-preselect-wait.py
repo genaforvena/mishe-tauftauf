@@ -1058,7 +1058,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"so 'never full' can overstate free slots)"
     )
     hold_line = (
-        f"long waits overlapping a promotion activation hold: {len(hold_inside)} of "
+        f"pre-select long waits overlapping a promotion activation hold: {len(hold_inside)} of "
         f"{len(hold_inside) + len(hold_outside)} p50 {_percentile(hold_inside, 0.5):.0f} s; "
         f"outside holds {len(hold_outside)} p50 {_percentile(hold_outside, 0.5):.0f} s "
         f"(a hold fences new wake starts while it drains running wakes; the quiet lock "
@@ -1070,7 +1070,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
     burst_line = (
         f"starts within {BURST_AFTER_RELEASE_S:.0f} s of a delivery hold release: "
         f"{len(burst_waits)} of {len(paired)} paired wakes, {burst_long} of "
-        f"{len(never_full) + len(was_full)} long waits; wait p50 "
+        f"{len(never_full) + len(was_full)} long pre-select waits; wait p50 "
         f"{_percentile(burst_waits, 0.5):.0f} s p90 {_percentile(burst_waits, 0.9):.0f} s "
         f"against other starts p50 {_percentile(other_waits, 0.5):.0f} s "
         f"p90 {_percentile(other_waits, 0.9):.0f} s "
@@ -1141,9 +1141,9 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"mean selected wakes running: {_mean_span_concurrent(closed_spans, now):.2f} of cap {slot_max} "
         f"(over the closed select spans; a lower bound on slot use, and a clock average: read it with "
         f"the waiting band below, not as a cause)",
-        f"selected wakes running 30 s before a long wait's select: "
+        f"selected wakes running 30 s before a long pre-select wait's select: "
         f"p50 {_percentile([float(c) for c in long_occ], 0.5):.0f} of cap {slot_max}, "
-        f"{long_idle} of {len(long_occ)} long wait(s) had a slot open at that instant "
+        f"{long_idle} of {len(long_occ)} long pre-select wait(s) had a slot open at that instant "
         f"(a lower bound, so this overstates free slots; a short wait's p50 there is "
         f"{_percentile([float(c) for c in short_occ], 0.5):.0f})",
         f"pre-select wait p50 by other selected spans at first select (running, not queued): "
@@ -1156,7 +1156,7 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         f"< {slot_max - 1} {_percentile(not_holding_dur, 0.5):.0f} s ({len(not_holding_dur)} wake(s))",
         timeout_line,
         slot_line,
-        f"long waits ({LONG_S:.0f} s+) by whether every slot was held at some instant during the "
+        f"pre-select long waits ({LONG_S:.0f} s+) by whether every slot was held at some instant during the "
         f"wait: never full {len(never_full)} wake(s) p50 {_percentile(never_full, 0.5):.0f} s; "
         f"full at some instant {len(was_full)} wake(s) p50 {_percentile(was_full, 0.5):.0f} s; "
         f"of the never-full, began with a free slot {len(began_free)} wake(s) p50 "
@@ -1165,8 +1165,8 @@ def evaluate(home: Path, now: float) -> tuple[int, list[str]]:
         burst_line,
         batch_line,
         hold_line,
-        f"long waits whose select followed another span's end within 5 s: {handoff_long} of "
-        f"{len(never_full) + len(was_full)} (short waits: {handoff_short} of "
+        f"pre-select long waits whose select followed another span's end within 5 s: {handoff_long} of "
+        f"{len(never_full) + len(was_full)} (short pre-select waits: {handoff_short} of "
         f"{len(paired) - len(never_full) - len(was_full)}; a handoff means a slot freed just as it "
         f"started, so it waited in the queue rather than for the engine)",
         f"handoff at select within 5 s of a span end by class: never-full "
