@@ -9119,35 +9119,40 @@ def _notify_scan(home: Path, snapshot: dict[str, object],
             elif item["kind"] == "declaration" or state != "verified":
                 detail = sample_text
                 if identifier == "sense.ledger.evidence-binding":
-                    # Notification identity ignores the volatile read_at token
-                    # anywhere in the sample; the token stays in stored/reader-
-                    # facing data. Matched on a token boundary, so a reordered
-                    # producer sample cannot drop other fields into the slot.
-                    # Boundary-correct, position-independent removal of the
-                    # volatile read_at token; keeps it out of identity while
-                    # preserving it in stored/reader-facing data. Uses only
-                    # slicing so discovery stays outside the parsing boundary.
-                    _needle = "read_at="
-                    _out = ""
-                    _i = 0
-                    _n = len(detail)
-                    while True:
-                        _idx = detail.find(_needle, _i)
-                        if _idx < 0:
-                            _out += detail[_i:]
-                            break
-                        _boundary = (_idx == 0 or detail[_idx - 1] == " ")
-                        _end = detail.find(" ", _idx)
-                        if _end < 0:
-                            _end = _n
-                        if _boundary and _end > _idx + len(_needle):
-                            _start = _idx - 1 if (_idx > 0 and detail[_idx - 1] == " ") else _idx
-                            _out += detail[_i:_start]
-                            _i = _end
-                        else:
-                            _out += detail[_i:_idx + len(_needle)]
-                            _i = _idx + len(_needle)
-                    detail = _out
+                    # Notification identity ignores the volatile read_at and
+                    # bound=N tokens anywhere in the sample; both stay in
+                    # stored/reader-facing data. `bound` counts the post-clause
+                    # outcome rows the growing tape names — a coverage tier
+                    # that advances on every publication while the flagged
+                    # condition (owed/violating/latest_bad/coverage_incomplete)
+                    # is unchanged, so a bound-only move re-announced drift on
+                    # 7/80 recent scans (00:33 bound=7253 -> 00:44 bound=7254,
+                    # wake 2026-12-27). Matched on a token boundary, so a
+                    # reordered producer sample cannot drop other fields into
+                    # the slot. Boundary-correct, position-independent removal;
+                    # uses only slicing so discovery stays outside the parsing
+                    # boundary.
+                    for _needle in ("read_at=", "bound="):
+                        _out = ""
+                        _i = 0
+                        _n = len(detail)
+                        while True:
+                            _idx = detail.find(_needle, _i)
+                            if _idx < 0:
+                                _out += detail[_i:]
+                                break
+                            _boundary = (_idx == 0 or detail[_idx - 1] == " ")
+                            _end = detail.find(" ", _idx)
+                            if _end < 0:
+                                _end = _n
+                            if _boundary and _end > _idx + len(_needle):
+                                _start = _idx - 1 if (_idx > 0 and detail[_idx - 1] == " ") else _idx
+                                _out += detail[_i:_start]
+                                _i = _end
+                            else:
+                                _out += detail[_i:_idx + len(_needle)]
+                                _i = _idx + len(_needle)
+                        detail = _out
                     while len(detail) > 0 and detail[0] == " ":
                         detail = detail[1:]
                     while len(detail) > 0 and detail[-1] == " ":

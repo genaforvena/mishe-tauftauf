@@ -7319,6 +7319,32 @@ def test_notify_scan_ignores_read_at_only_drift_changes(tmp_path):
     after = len(Feed(home).entries())
     assert after == before
 
+
+def test_notify_scan_ignores_evidence_binding_bound_only_growth(tmp_path):
+    """The growing audited tape population is coverage, not a new drift cause.
+
+    2026-12-27 00:33 -> 00:44: `bound=7253 -> 7254` while owed, all_bad,
+    permanent_loss, latest_bad and coverage_incomplete were unchanged, yet the
+    reading re-announced itself as a material change.
+    """
+    home = tmp_path / "site"
+    (home / "discovery").mkdir(parents=True, exist_ok=True)
+    path = home / "discovery" / "sample.json"
+    rid = "sense.ledger.evidence-binding"
+    sample_one = "all_bad=1 permanent_loss=0 latest_bad=9 latest_bad_roles=none latest_bad_last=none read_at=2026-12-27T00:33:18Z bound=7253 latest_roles=19 coverage_incomplete=1 binding_gaps=0"
+    sample_two = "all_bad=1 permanent_loss=0 latest_bad=9 latest_bad_roles=none latest_bad_last=none read_at=2026-12-27T00:43:57Z bound=7254 latest_roles=19 coverage_incomplete=1 binding_gaps=0"
+    snapshot_one = {"created": "2026-12-27T00:33:50Z", "node": "test",
+                    "observations": [{"id": rid, "kind": "read", "state": "drift",
+                                      "sample": sample_one}]}
+    snapshot_two = {"created": "2026-12-27T00:44:42Z", "node": "test",
+                    "observations": [{"id": rid, "kind": "read", "state": "drift",
+                                      "sample": sample_two}]}
+    discovery._notify_scan(home, snapshot_one, None, path)
+    before = len(Feed(home).entries())
+    discovery._notify_scan(home, snapshot_two, snapshot_one, path)
+    after = len(Feed(home).entries())
+    assert after == before
+
 def test_notify_scan_marks_absent_artifact_instead_of_claiming_it(tmp_path):
     """A notice must not assert a `Full sample:` path that does not exist.
 
