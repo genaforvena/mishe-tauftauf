@@ -473,6 +473,19 @@ bound): its p50 and the count full for at least 90% of the wait. At
 2026-12-27 02:00Z, 92 of 151 outside-hold long waits were full for at least
 90% of the wait (p50 0.98), only 7 under 25%, so the instant test alone hid a
 continuously binding cap.
+The slot-cap reading above compares occupancy only with the configured slot count, so a
+wait under host pressure reads as free capacity even when the single effective slot is
+held: `wake.py` caps shared concurrency at 1 while `plant-cpu-throttle` or
+`host-load-headroom` is not a fresh GREEN reading, and for 180 s after it clears. The
+`host-pressure cap overlap` line derives merged pressure windows from
+`signals/edges.jsonl` (a non-GREEN edge through the next GREEN edge plus the 180 s
+recovery; edge rows only, so a stale or missing reading is a lower bound, and an
+unreadable edge log reads UNKNOWN), reports how many outside-hold long waits overlap a
+pressure window and whether a shared slot was held during the overlap, and splits the
+never-full-at-`slot_max` waits by side. At 2026-12-27 03:35Z, 34 of 151 outside-hold
+long waits overlapped a pressure window (p50 663 s), a shared slot was held during the
+overlap for 34 of 34, and 5 of the 6 never-full-at-cap-5 waits overlapped pressure;
+only 1 was never full outside pressure.
 Reporting only; no verdict threshold changes.
 
 Raising the slot count or a per-model cap is a scheduler decision;
