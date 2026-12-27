@@ -210,7 +210,7 @@ excerpt, not whole: `_reduce_definition` keeps its imports and the statements th
 patch changes or imports, and replaces each other run with a one-line `# omitted lines N-M (bytes)`
 note. What the patch reads through the submodule (`sub.CONFIG.MAX_PAD`) counts as a wanted name, so
 the attribute chain is followed to its root, the name the import binds, and a nested read keeps the
- +definition it needs (d706c9b03; before it only `sub.name` did, and the module was reduced to its
+definition it needs (d706c9b03; before it only `sub.name` did, and the module was reduced to its
 imports and docstring). Within a reduced whole module, a kept top-level
 definition also keeps one level of same-module callee definitions it names, so
 a kept entry point's direct path is visible without pulling the whole module.
