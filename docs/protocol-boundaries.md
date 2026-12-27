@@ -203,8 +203,10 @@ excerpt, not whole: `_reduce_definition` keeps its imports and the statements th
 patch changes or imports, and replaces each other run with a one-line `# omitted lines N-M (bytes)`
 note. What the patch reads through the submodule (`sub.CONFIG.MAX_PAD`) counts as a wanted name, so
 the attribute chain is followed to its root, the name the import binds, and a nested read keeps the
-definition it needs (d706c9b03; before it only `sub.name` did, and the module was reduced to its
-imports and docstring).
+ +definition it needs (d706c9b03; before it only `sub.name` did, and the module was reduced to its
+imports and docstring). Within a reduced whole module, a kept top-level
+definition also keeps one level of same-module callee definitions it names, so
+a kept entry point's direct path is visible without pulling the whole module.
 
 One excerpt is capped at `CONTEXT_EXCERPT_BYTES` (256 000, raised from 64 000):
 an oversized entry is reduced to its imports, header and the statements that
@@ -213,14 +215,17 @@ hard-cut and named in `truncated`. At 64 000 a 415 KB submodule the patch
 imported was cut to 64 KB and its review came back `unknown` naming the
 definitions it could not see (716afa9d, 2026-12-11), while the request used
 877 737 of 1 750 000 bytes; at 256 000 the same request is 1 076 388 bytes, with
-the reduced excerpt at 255 250 bytes and nothing truncated. `CONTEXT_TOTAL_BYTES`
-(640 000) stays the backstop when
-many entries are large.
+the reduced excerpt at 255 250 bytes and nothing truncated. `context_total_bytes()`
+keeps symbol context up to the transport headroom (`MAX_REVIEW_REQUEST_BYTES`
+minus `CONTEXT_REQUEST_HEADROOM_BYTES`, 200 000), with a floor of
+`_CONTEXT_TOTAL_FLOOR` (640 000 bytes); a non-default `CONTEXT_TOTAL_BYTES`
+override wins. The floor is the backstop when many entries are large or the
+transport cap is tightened.
 
 Each changed name's call sites are sent as bounded windows (two lines either
 side) up to `CALLER_SITES` (200, raised from 60 by f40b8add9). Across all
 changed names at most `CALLER_TOTAL_SITES` (600) windows are kept: the total is
-what `CONTEXT_TOTAL_BYTES` actually pays for, and with only the per-symbol cap
+what the symbol-context budget actually pays for, and with only the per-symbol cap
 three broad names filled it while every later imported definition was omitted
 (measured on the 5130e26a review: 17 modules omitted, 6 caller labels
 truncated). A name that keeps fewer windows than its sites is named in
