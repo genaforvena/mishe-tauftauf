@@ -12,6 +12,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{self, Write};
+use std::os::unix::fs::FileExt;
 
 // `refs` and `held` key on the entry's index in the tape: a dense small
 // integer, not adversarial text. SipHash cost ~107M Ir (2.4%) over 634,517
@@ -52,7 +53,13 @@ struct Entry {
     sequence: u64,
     timestamp: String,
     source: String,
-    body: String,
+    // The framed body's bytes live in the tape at [body_start, body_end): from
+    // the first body line through its terminator. Most held inserts are
+    // evicted by the fold before the end (only the final view is read), so the
+    // body is reconstructed from this range after the fold for view entries
+    // only, instead of copied for every held insert.
+    body_start: u64,
+    body_end: u64,
 }
 
 // One framed tape entry borrowed from the reusable header and body buffers.
@@ -65,6 +72,8 @@ struct Frame<'a> {
     timestamp: &'a str,
     source: &'a str,
     body: &'a str,
+    body_start: u64,
+    body_end: u64,
     // Parsed once from the validated header stamp by `frame_one`; `fold_entry`
     // reads this instead of re-parsing the same timestamp string.
     stamp: Option<Stamp>,
@@ -150,9 +159,9 @@ fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
     h
 }
 
-fn entry_digest(h: u64, e: &Entry) -> u64 {
+fn entry_digest(h: u64, e: &Entry, body: &[u8]) -> u64 {
     let mut h = fnv(h, &e.sequence.to_le_bytes());
-    for part in [e.timestamp.as_bytes(), e.source.as_bytes(), e.body.as_bytes()] {
+    for part in [e.timestamp.as_bytes(), e.source.as_bytes(), body] {
         h = fnv(h, part);
         h = fnv(h, &[0]);
     }
@@ -1044,7 +1053,8 @@ fn fold_entry(row: &mut Row, e: &Frame<'_>, i: usize, role: &str) {
             sequence: e.sequence,
             timestamp: e.timestamp.to_owned(),
             source: e.source.to_owned(),
-            body: e.body.to_owned(),
+            body_start: e.body_start,
+            body_end: e.body_end,
         });
     }
 }
@@ -1445,6 +1455,7 @@ fn frame_one<'a, R: std::io::Read>(
         Some(Ok(stamp)) => Some(stamp),
     };
     body.clear();
+    let body_start = r.position();
     loop {
         // The body line is compared and stripped on the borrow: `bl` is used
         // for the last time in this iteration, so no copy into `line` is owed.
@@ -1461,7 +1472,8 @@ fn frame_one<'a, R: std::io::Read>(
         let line_text = bl.strip_prefix(b"    | ").ok_or_else(|| bad("bad body line prefix"))?;
         body.push_str(text(line_text)?);
     }
-    Ok(Some(Frame { sequence: seq, timestamp: ts, source: src, body: body.as_str(), stamp }))
+    let body_end = r.position();
+    Ok(Some(Frame { sequence: seq, timestamp: ts, source: src, body: body.as_str(), body_start, body_end, stamp }))
 }
 /// A records fault ends the read: the fold is refused, never partially used.
 fn records_error(fault: mishe_records::Fault) -> io::Error {
@@ -1472,6 +1484,49 @@ fn records_error(fault: mishe_records::Fault) -> io::Error {
 
 fn open(tape: &str) -> io::Result<FastLines<std::fs::File>> {
     Ok(FastLines::new(std::fs::File::open(tape)?, 1 << 16))
+}
+
+// Replay one entry's framed body bytes from its raw tape range onto `out`.
+// The fold already validated the prefixes and UTF-8; replaying the same
+// prefix/terminator rule reproduces `frame_one`'s body byte for byte without
+// holding a copy for evicted entries.
+fn replay_body(raw: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+    let floor = out.len();
+    let mut i = 0usize;
+    while i < raw.len() {
+        let Some(nl) = find_newline(&raw[i..]) else {
+            return Err(bad("unterminated body line in retained range"));
+        };
+        let line = &raw[i..i + nl + 1];
+        i += nl + 1;
+        if line == b"    .\n" {
+            break;
+        }
+        if line == b"    .-\n" {
+            if out.len() > floor {
+                out.pop();
+            }
+            break;
+        }
+        let Some(payload) = line.strip_prefix(b"    | ") else {
+            return Err(bad("bad body line prefix in retained range"));
+        };
+        out.extend_from_slice(payload);
+    }
+    Ok(())
+}
+
+fn append_body_from_tape(
+    file: &std::fs::File,
+    start: u64,
+    end: u64,
+    raw: &mut Vec<u8>,
+    out: &mut Vec<u8>,
+) -> io::Result<()> {
+    let len = (end - start) as usize;
+    raw.resize(len, 0);
+    file.read_exact_at(raw, start)?;
+    replay_body(raw, out)
 }
 
 fn main() -> io::Result<()> {
@@ -1602,14 +1657,27 @@ fn main() -> io::Result<()> {
         }
         (_, None) => None,
     };
-    drop(reader);
+    let tape_file = &reader.inner;
     let view = role_view(&row);
+    // Only the final view's bodies are ever read (by the digest and `--view`);
+    // reconstruct them once from the retained tape ranges into one arena.
+    let mut bodies: Vec<u8> = Vec::new();
+    let mut spans: Vec<(usize, usize)> = Vec::with_capacity(view.len());
+    let mut raw: Vec<u8> = Vec::new();
+    for i in &view {
+        let e = row.held.get(i).expect("view index was retained by the fold");
+        let start = bodies.len();
+        append_body_from_tape(&tape_file, e.body_start, e.body_end, &mut raw, &mut bodies)?;
+        spans.push((start, bodies.len()));
+    }
     // The digest covers only the view entries, in view order; the fold kept
     // them, so this is one running hash over already-held entries.
     let digest_start = timings.then(std::time::Instant::now);
     let mut h = 0xcbf29ce484222325u64;
-    for i in &view {
-        h = entry_digest(h, row.held.get(i).expect("view index was retained by the fold"));
+    for (slot, i) in view.iter().enumerate() {
+        let e = row.held.get(i).expect("view index was retained by the fold");
+        let (s, t) = spans[slot];
+        h = entry_digest(h, e, &bodies[s..t]);
     }
     let digest_ns = digest_start.map(|t| t.elapsed().as_nanos());
     if timings {
@@ -1656,10 +1724,11 @@ fn main() -> io::Result<()> {
     if view_output {
         let stdout = io::stdout();
         let mut out = io::BufWriter::new(stdout.lock());
-        for i in &view {
+        for (slot, i) in view.iter().enumerate() {
             let e = row.held.get(i).expect("view index was retained by the fold");
-            writeln!(out, "V {} {} {} {}", e.sequence, e.timestamp, e.source, e.body.len())?;
-            out.write_all(e.body.as_bytes())?;
+            let (s, t) = spans[slot];
+            writeln!(out, "V {} {} {} {}", e.sequence, e.timestamp, e.source, t - s)?;
+            out.write_all(&bodies[s..t])?;
             out.write_all(b"\n")?;
         }
         out.flush()?;
@@ -1764,6 +1833,8 @@ mod tests {
             timestamp: "2026-12-09T00:00:00Z",
             source,
             body,
+            body_start: 0,
+            body_end: 0,
             stamp: parse_stamp("2026-12-09T00:00:00Z"),
         }
     }
@@ -1902,11 +1973,18 @@ mod tests {
         }
     }
 
-    fn frame(bytes: &[u8]) -> io::Result<Option<Entry>> {
+    struct FramedEntry {
+        sequence: u64,
+        timestamp: String,
+        source: String,
+        body: String,
+    }
+
+    fn frame(bytes: &[u8]) -> io::Result<Option<FramedEntry>> {
         let mut line = Vec::new();
         let mut body = String::new();
         let mut lines = FastLines::new(std::io::Cursor::new(bytes), 1 << 12);
-        Ok(frame_one(&mut lines, &mut line, &mut body)?.map(|f| Entry {
+        Ok(frame_one(&mut lines, &mut line, &mut body)?.map(|f| FramedEntry {
             sequence: f.sequence,
             timestamp: f.timestamp.to_owned(),
             source: f.source.to_owned(),
@@ -2089,6 +2167,25 @@ mod tests {
     }
 
     #[test]
+    fn replay_body_matches_frame_one_body() {
+        let cases: &[&[u8]] = &[
+            b"v1 00000000000000000001 2026-01-01T00:00:00Z genome ::\n    | hi\n    .\n",
+            b"v1 00000000000000000002 2026-01-01T00:00:00Z genome ::\n    | one\n    | two \xc3\xa9\n    .-\n",
+            b"v1 00000000000000000003 2026-01-01T00:00:00Z genome ::\n    .-\n",
+            b"v1 00000000000000000004 2026-01-01T00:00:00Z genome ::\n    | x\n    | \n    .\n",
+        ];
+        for input in cases {
+            let mut line = Vec::new();
+            let mut body = String::new();
+            let mut lines = FastLines::new(std::io::Cursor::new(input), 1 << 12);
+            let f = frame_one(&mut lines, &mut line, &mut body).unwrap().unwrap();
+            let mut out = b"previous".to_vec();
+            replay_body(&input[f.body_start as usize..f.body_end as usize], &mut out).unwrap();
+            assert_eq!(&out[8..], f.body.as_bytes(), "input={:?}", String::from_utf8_lossy(input));
+        }
+    }
+
+    #[test]
     fn frame_rejects_malformed_bodies() {
         let good = b"v1 00000000000000000007 2026-01-01T00:00:00Z genome ::\n    | hi\n    .\n";
         let full = frame(good).unwrap().unwrap();
@@ -2122,6 +2219,7 @@ mod tests {
         for (i, (source, body, stamp)) in rows.iter().enumerate() {
             fold_entry(&mut row, &Frame { sequence: i as u64 + 1, timestamp: stamp,
                                           source: *source, body: *body,
+                                          body_start: 0, body_end: 0,
                                           stamp: parse_stamp(stamp) }, i, "health");
         }
         assert_eq!(role_view(&row), vec![0, 1, 2]);

@@ -10595,3 +10595,44 @@ inlined core-num/iter 152.9M/90.1M, `find_record_avx2` 98.2M, `Store::row`
 `frame_one` (three slice compares per body line) or narrowing the body copy
 segment; paired callgrind first. Golden contract unchanged
 (view digest `836412e4e9b21970`).
+
+### 10.349 Deferred `Entry` body copy in `fold_entry`: -181.8M Ir (-13.17% of fold+view) (2026-12-27)
+
+Callgrind caller attribution of `__memcpy_avx_unaligned_erms` (302.0M Ir,
+3,475,747 calls) on `/var/tmp/rp-base-target-20261226/cg.bodybase.out`:
+`mishe_role_view::main` 262.0M of it, split into `frame_one` body `push_str`
+104.2M (1,641,846 calls), header copy 4.3M, and **`fold_entry`'s
+`Entry { body: e.body.to_owned() }` 148.4M (131,737 calls)** plus its three
+`try_allocate_in` calls (64.5M Ir). Tape scan: 317,957 entries, 83,383
+non-seed entries carry 231.5M body bytes (dominated by `discover` 109.9M and
+`sensor/substrate-watch` 66.1M), and 131,737 held inserts copy an owned body
+while the final view holds only 36,412 entries — ~95,325 copied bodies are
+evicted before anything reads them. The prefix-dispatch seam was refuted
+earlier (three byte compares over 1.96M body lines is << 10M Ir).
+
+Change (`rust/mishe-role-view/src/main.rs`): `Frame`/`Entry` retain the raw
+tape byte range `[body_start, body_end)` of an entry's body lines instead of
+`Entry.body: String`; after the fold, the final view's bodies are replayed
+from the tape via `FileExt::read_exact_at` + `replay_body` (same prefix strip
+and `.-\n` pop rule) into one arena, used by the digest and `--view` output.
+New unit test `replay_body_matches_frame_one_body` pins the replayer to
+`frame_one` on `.`, `.-`, empty, multi-line and UTF-8 bodies; 16/16 crate
+tests `--release` pass. `frame_one`'s body `push_str` remains because
+`Pass::entry` verification takes the contiguous `&str`.
+
+Paired callgrind on the immutable tape copy without `--home` (deterministic
+fold+view shape; the scratch verified store's `decisions` varies run to run
+on repeated unchanged runs): **1,380,439,001 -> 1,198,592,253 Ir =
+-181,846,748 (-13.17%)**; full `--view` stdout byte-identical sha256
+`a266e2e5495e9fb0a3f8da2b744994f0522304780f3bb86618ff8313d9531f1a`,
+`view_digest=836412e4e9b21970`, entries 317,957 / view 36,412. Warm
+`--home --view --timings` run: fold phase 98.4M -> 62.3M ns (digest
+13.5M -> 11.8M ns), user time 0.49 -> 0.41 s, wall 0.94 -> 0.84 s,
+peak RSS 50.6 -> 51.1 MB (store-dependent verify/decisions noise excluded).
+
+Standing question: remaining top costs are `Pass::entry`/`sha256`
+(verification), `main` self, SQLite `Store::lookup`/`VdbeExec`, `frame_one`
+body `push_str` 104M, and `next_line`/`find_newline_avx2`. Next candidate:
+SQLite lookup/scan narrowing or reuse verification checks only where the live
+contract allows, after contract reading. Golden contract unchanged
+(view digest `836412e4e9b21970`).
