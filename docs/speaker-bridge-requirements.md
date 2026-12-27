@@ -280,8 +280,8 @@ held across a real reconnect here.
 `goluboytooth --help` and `goluboytooth /nonexistent/devices.json` do not exit: `invocation()`
 (`src/main.zig:109`) accepts them as DEVICES.json and the loop runs every 5 s with
 `speaker: UNKNOWN (BlueZ or the site file cannot be read)` (rc 124 under a 3 s timeout). Only a
-bare `goluboytooth` prints the usage line and exits 3, while `docs/deploy.md` says bad arguments
-print usage and exit 3. `--once /nonexistent/devices.json` exits 0 with the same UNKNOWN line.
+bare `goluboytooth` prints the usage line and exits 3, while gbt's `docs/deploy.md` says bad
+arguments print usage and exit 3. `--once /nonexistent/devices.json` exits 0 with the same UNKNOWN line.
 The resolver is gbt (breaker); the bounded fix is to reject `--help` and any `-`-prefixed
 argument where a path is expected, and to exit non-zero when DEVICES.json cannot be read.
 
@@ -2415,8 +2415,8 @@ the pre-fix connect loop.
   was stuck in connecting state; a manual `bluetoothctl disconnect` cleared
   the ACL only and the reconnect hit EBUSY again, and a user-level
   `wireplumber.service` restart did not clear it. `sudo systemctl restart
-  bluetooth.service` (unit name `bluetooth.service`; `docs/deploy.md`'s
-  `bluetoothd` is not a unit) cleared the stuck state: the next attempt
+  bluetooth.service` (unit name `bluetooth.service`; gbt's `docs/deploy.md` names
+  `bluetoothd`, which is not a unit) cleared the stuck state: the next attempt
   reached A2DP and logged `handle_unanswered_req() No reply to SetConfiguration
   request`.
 - The Bose then stopped answering (`Connected: no`, HFP SDP `Host is down`
