@@ -1,0 +1,90 @@
+"""Bounded retention for /var/tmp keeps the containment guard's probe filesystem small."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location(
+    "vartmp_retention", Path(__file__).parent.parent / "checks" / "vartmp-retention.py"
+)
+mod = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(mod)
+
+NOW = 1_798_335_064.0
+
+
+def entry(path: Path, name: str, mtime: float, protected: bool = False) -> None:
+    """Create a file with a given mtime; protected prefixes are never pruned."""
+    p = path / name
+    p.write_text("x")
+    os.utime(p, (mtime, mtime))
+
+
+def test_nothing_stale_is_ok(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    entry(d, "fresh", NOW - 3600)
+    code, lines = mod.prune(d, now=NOW)
+    assert code == 0
+    assert "nothing stale" in lines[0]
+
+
+def test_stale_entries_pruned_oldest_first(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    entry(d, "old-a", NOW - 8 * 86400)
+    entry(d, "old-b", NOW - 9 * 86400)
+    entry(d, "fresh", NOW - 3600)
+    code, lines = mod.prune(d, now=NOW, batch=10, deadline_s=60)
+    assert code == 0
+    assert not (d / "old-a").exists()
+    assert not (d / "old-b").exists()
+    assert (d / "fresh").exists()
+    assert "pruned 2 stale entries" in lines[0]
+
+
+def test_protected_prefixes_never_removed(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    entry(d, "systemd-private-abc", NOW - 40 * 86400)
+    entry(d, "bssh-sessions-1000", NOW - 40 * 86400)
+    entry(d, "omp-shell-snapshots-1000", NOW - 40 * 86400)
+    entry(d, "stale", NOW - 40 * 86400)
+    code, lines = mod.prune(d, now=NOW, batch=10, deadline_s=60)
+    assert code == 0
+    assert (d / "systemd-private-abc").exists()
+    assert (d / "bssh-sessions-1000").exists()
+    assert (d / "omp-shell-snapshots-1000").exists()
+    assert not (d / "stale").exists()
+
+
+def test_over_cap_prunes_oldest_regardless_of_age(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    # more than MAX_ENTRIES total, all fresh
+    for i in range(mod.MAX_ENTRIES + 5):
+        entry(d, f"f{i:05d}", NOW - 3600)
+    code, lines = mod.prune(d, now=NOW, batch=100, deadline_s=60)
+    assert code == 2  # cap hit with work remaining
+    assert "entries >" in lines[0]
+    remaining = [p for p in os.listdir(d) if not p.startswith(".")]
+    assert len(remaining) <= mod.MAX_ENTRIES
+
+
+def test_batch_and_deadline_cap_return_code_2(tmp_path):
+    d = tmp_path / "tmp"
+    d.mkdir()
+    for i in range(50):
+        entry(d, f"stale{i:03d}", NOW - 8 * 86400)
+    code, lines = mod.prune(d, now=NOW, batch=10, deadline_s=60)
+    assert code == 2
+    assert "pruned 10 stale entries" in lines[0]
+
+
+def test_unreadable_dir_is_unknown(tmp_path):
+    missing = tmp_path / "does-not-exist"
+    code, lines = mod.prune(missing, now=NOW)
+    assert code == 3
+    assert "unreadable" in lines[0]

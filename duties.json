@@ -696,6 +696,22 @@
       "covers": "/var/tmp fsync stalls at or above 5 s in the last 24 h; this is the containment guard's probe filesystem on nvme1, distinct from root-fs-stall's root-LV probe"
     },
     {
+      "name": "vartmp-retention",
+      "command": [
+        "{python}",
+        "{repo}/checks/vartmp-retention.py",
+        "--dir",
+        "/var/tmp"
+      ],
+      "every": 300,
+      "timeout": 60,
+      "max_age": 600,
+      "unknown_codes": [3],
+      "resolver": "health",
+      "replaces": [],
+      "covers": "bounded retention for /var/tmp, the containment guard's probe filesystem: entries older than 7 d or beyond 2000 total are removed oldest-first at idle IO priority, capped at 200 removals and 280 s per run; systemd-private-*, bssh-* and omp-shell-* are protected. Keeps the directory small enough that creates do not stall the guard's io probe"
+    },
+    {
       "name": "containment-trips",
       "command": [
         "{python}",

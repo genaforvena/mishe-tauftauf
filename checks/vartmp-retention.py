@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Bounded retention for /var/tmp, the containment guard's probe filesystem.
+
+Every unit's TMPDIR points at /var/tmp (early_floor.point_temp_at_spare_drive) and
+nothing removes the temp files those units create. A directory with 12 k entries
+forces each create to scan a multi-MB inode, so create-dominant stalls of 9-10 s
+recur while the guard's own 5 s io probe times out on the same metadata wait and
+trips mishe-plants.slice. This check prunes stale entries under a per-run batch
+and deadline so one run's IO stays small beside the guard's io_pressure gate.
+
+Protected prefixes (live runtime state of other services) are never removed:
+systemd-private-*, bssh-*, omp-shell-*.
+
+Exit status:
+  0  bounded retention applied or nothing stale
+  2  a run hit its batch or deadline limit (more stale entries remain)
+  3  /var/tmp is unreadable
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# A protected entry is never removed even when it is old: its owner is another
+# live service, not a unit's disposable temp file.
+PROTECTED_PREFIXES = ("systemd-private-", "bssh-", "omp-shell-")
+
+DEFAULT_DIR = "/var/tmp"
+TTL_S = 7 * 86400.0
+"""Entries older than this are stale and eligible for removal."""
+MAX_ENTRIES = 2000
+"""Beyond this many entries the directory is pruned oldest-first regardless of age."""
+BATCH = 200
+"""Removals per run, so one run's IO stays small."""
+DEADLINE_S = 280
+"""Seconds one run may spend trying removals."""
+
+
+def _is_protected(name: str) -> bool:
+    return any(name.startswith(prefix) for prefix in PROTECTED_PREFIXES)
+
+
+def _list_entries(directory: Path) -> list[tuple[float, Path]] | None:
+    """(mtime, path) for every non-protected entry under ``directory``, newest first.
+
+    Returns None when the directory is missing or unreadable; an empty list when it
+    is readable but holds no entries.
+    """
+    found: list[tuple[float, Path]] = []
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return None
+    for name in names:
+        if _is_protected(name):
+            continue
+        path = directory / name
+        try:
+            st = path.lstat()
+        except OSError:
+            continue
+        found.append((st.st_mtime, path))
+    found.sort(key=lambda item: item[0], reverse=True)
+    return found
+
+
+def _remove(path: Path) -> bool:
+    """Remove a file or directory tree at idle IO priority; True on success."""
+    try:
+        if path.is_dir() and not path.is_symlink():
+            subprocess.run(
+                ["nice", "-n", "19", "ionice", "-c", "3", "rm", "-rf", str(path)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        else:
+            path.unlink()
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def prune(
+    directory: Path = Path(DEFAULT_DIR),
+    *,
+    now: float | None = None,
+    batch: int = BATCH,
+    deadline_s: float = DEADLINE_S,
+    ttl_s: float = TTL_S,
+    max_entries: int = MAX_ENTRIES,
+    remove=None,
+) -> tuple[int, list[str]]:
+    """Boundedly prune stale entries from ``directory``.
+
+    Returns (code, lines) with the same exit-code contract as main().
+    Entries are removed oldest first, capped at ``batch`` removals and
+    ``deadline_s`` seconds per run. Returns code 2 when the cap or deadline
+    stopped the run with work remaining.
+    """
+    now = time.time() if now is None else now
+    lines: list[str] = []
+    entries = _list_entries(directory)
+    if entries is None:
+        return 3, [f"{directory}: unreadable"]
+    if not entries:
+        return 0, [f"{directory}: 0 entries, nothing stale"]
+
+    cutoff = now - ttl_s
+    stale = [p for at, p in entries if at < cutoff]
+    over_cap = len(entries) > max_entries
+    candidates = stale if not over_cap else [p for _, p in entries]
+    # Oldest first: entries is newest-first, so reverse.
+    candidates = list(reversed(candidates))
+    # Deduplicate while preserving oldest-first order.
+    seen: set[Path] = set()
+    ordered: list[Path] = []
+    for p in candidates:
+        if p not in seen:
+            seen.add(p)
+            ordered.append(p)
+
+    removed = 0
+    started = time.monotonic()
+    do_remove = remove if remove is not None else _remove
+    for path in ordered:
+        if removed >= batch or time.monotonic() - started > deadline_s:
+            break
+        if do_remove(path):
+            removed += 1
+    remaining = len(_list_entries(directory))
+
+    if over_cap:
+        lines.append(
+            f"{directory}: {len(entries)} entries > {max_entries}, "
+            f"pruned {removed}, {remaining} remain"
+        )
+    elif stale:
+        lines.append(
+            f"{directory}: pruned {removed} stale entr"
+            f"ies older than {ttl_s / 86400:.0f}d, {remaining} remain"
+        )
+    else:
+        lines.append(f"{directory}: {len(entries)} entries, nothing stale")
+
+    if removed and (len(ordered) - removed) > 0:
+        return 2, lines
+    return 0, lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dir", default=DEFAULT_DIR)
+    parser.add_argument("--batch", type=int, default=BATCH)
+    parser.add_argument("--deadline", type=float, default=DEADLINE_S)
+    parser.add_argument("--ttl", type=float, default=TTL_S)
+    parser.add_argument("--max-entries", type=int, default=MAX_ENTRIES)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    directory = Path(args.dir)
+
+    if not directory.is_dir():
+        print(f"UNKNOWN: {directory} is not readable")
+        return 3
+
+    def guarded(path: Path) -> bool:
+        if args.dry_run:
+            print(f"dry-run: would remove {path}")
+            return True
+        return _remove(path)
+
+    code, lines = prune(
+        directory,
+        now=time.time(),
+        batch=args.batch,
+        deadline_s=args.deadline,
+        ttl_s=args.ttl,
+        max_entries=args.max_entries,
+        remove=guarded,
+    )
+    print({0: "OK", 2: "FAIL", 3: "UNKNOWN"}[code] + ": " + "; ".join(lines))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
