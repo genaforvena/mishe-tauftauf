@@ -10781,3 +10781,48 @@ _force_full=True)` returned 2,182 entries, child 1.604 CPU-s, peak 44,668 KB,
 view sha256 `0bb79db662ba7979…`. `mishe-records` is component-managed; its
 promoted binary still predates this source change and needs a component
 promotion to pick up the same `key`/`cstr` cut on the incremental child path.
+
+### 10.354 `mishe-records` component promoted `dd5563e11` -> `717d3ffc6`, carrying four earlier cuts to the live child (2026-12-31)
+
+`SITE_HOME/components/mishe-records/current` was still the 2026-12-20 release
+`dd5563e11`, so the promoted child binary predated the `mishe-records` cuts
+delivered only to `mishe-role-view`/`mishe-snapshot` since then: `fbf2b5d98`
+(one-pass SIMD splitlines in `Lines`), `f087b778e` (ASCII `lstrip` fast path),
+`9e632aa38` (merged SIMD `[record]` scan in `Pass::entry`), `45a487f7f`
+(vectorized `is_lower_hex`), and `7668778bd` (AVX2 `key()` decode and
+known-terminated `cstr`, 10.353). Promoted at committed HEAD `717d3ffc6` (the
+crate source is unchanged after `7668778bd`) with the 2050-entry cold/warm scan
+check (`SITE_HOME/artifacts/rust-plan-20261107/records-check-scan-20261231.json`),
+built under `systemd-run --user --scope -p MemoryMax=1500M -p
+MemorySwapMax=0 -p CPUQuota=100% nice -n 19`, `CARGO_BUILD_JOBS=1`.
+
+Result: `phase promoted`, component `verify` GREEN for
+`717d3ffc6a4e65237b6969239b237882510c6195`; `mishe component install` moved
+`SITE_HOME/bin/mishe-records` from sha256 `dc883673bb13…` to
+`93f765f266a7…` (install record `source_commit` `717d3ffc6`, contract
+`CONTRACT.md@717d3ffc6`); previous binary kept as
+`mishe-records.prev-1798753419`. `binary_provenance` then reports 9 binaries
+checked with no drift/ahead/dirty/broken/unknown.
+
+Golden differential on two identical copies of the immutable profile snapshot
+(`/var/tmp/rp-promo-20261231/{old,new}`, same `chat.log`, records and store),
+old child `mishe-records.prev-1798753419` versus the promoted child, same
+`mishe-role-view --view` argv: stdout byte-identical sha256
+`8451119df33580b489d4801a0b30650d97beb621eb1f3f186d3f1b870a638ec8`,
+`view_digest=0f53bd4b0ab056d0`, fold entries 317,957 / view 2,183, decisions
+`24338/174513/119106` both arms (the store copy re-verified the due cohort in
+both arms). CPU of that pair is not a clean A/B (old user 9.23 s / wall 36.9 s,
+new user 9.41 s / wall 49.0 s under host load ~10 while both re-verified
+174,513 rows); the measured Ir evidence for the cuts themselves stays 10.349,
+10.350 and 10.353.
+
+Live observation on the real site home with the promoted child:
+`Feed(SITE_HOME).role_entries("rust-plan", _force_full=True)` returned 2,182
+entries, child 1.039 CPU-s, peak 44,360 KB (20:31Z sample before promotion was
+1.604 CPU-s / 44,668 KB; not a controlled pair).
+
+Standing question unchanged: next candidate is the remaining SQLite scan
+(`VdbeExec` 176.8M + `sqlite3_column_value` 48.9M in the 10.353 profile) or the
+`CharSearcher::next_match` 26.8M / `main` self region, paired callgrind first.
+Golden contract unchanged (`view_digest=0f53bd4b0ab056d0` on the frozen
+snapshot).
