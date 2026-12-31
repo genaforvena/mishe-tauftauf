@@ -315,6 +315,31 @@ RULES = (
     ("dispatch-path", re.compile(r"^checks/units-after-trip\.py\Z")),
     ("ordinary", re.compile(r"^checks/telegram-bot-alive\.py\Z")),
     ("ordinary", re.compile(r"^checks/voice-clone-ready\.py\Z")),
+    # The novice round is tooling: novice.py clones the live pin into SITE/novice/, runs the
+    # task set's own steps there and scores them; novice_text.py decodes the task text and
+    # novice_cli.py is the `mishe novice` verb. Head-checked 2026-12-31 over the whole ledger
+    # (6 477 rows, 0 missing commits; no model call, the balance is short): every decided or
+    # escalated row naming one of the three carries the model offer `ordinary` (8 rows,
+    # 0.50-0.98, no escape). Replay with the three added on 2026-12-31: 7 system1 rows
+    # re-derived `ordinary`, 0 new disagreements, 0 System 0 flips, 0 stale rows and 0
+    # missing commits; one historical escalation settles. Exact files, not a novice* family:
+    # a mixed path set with dispatch or delivery code still escalates.
+    #   The line-cap hooks once carried tool_ledger_text.py 2/2 (0.86) and both scripts
+    #   2/2 (0.96), but neither file exists any more; their exact paths are ruled so such
+    #   a commit is ordinary rather than residual, and a `pre-commit` path the obsolete
+    #   blanket `.*\.md\Z` rule used to mark routine.
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/novice\.py\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/novice_text\.py\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/novice_cli\.py\Z")),
+    ("ordinary", re.compile(r"^tools/install-pre-commit-line-cap\.sh\Z")),
+    ("ordinary", re.compile(r"^tools/pre-commit-line-cap\.sh\Z")),
+    ("ordinary", re.compile(r"^src/mishe_tauftauf/tool_ledger_text\.py\Z")),
+    # rust/mishe-snapshot is the read-only snapshot reader beside the already-ruled
+    # rust/mishe-role-view crate; its caller (`mishe snapshot`) names what it reads. Every
+    # model offer on src/main.rs is `ordinary` (5 system1 rows, 0.81-0.99, no escape). Held
+    # from a rule: the 2 row-level disagreements are among sources whose extracted-path
+    # sets no longer replay exactly, so a rule's effect here cannot be measured cleanly.
+    # Revisit when sourced paths replay exactly; until then it stays with the model.
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 

@@ -113,6 +113,25 @@ class CommitRiskTests(unittest.TestCase):
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/retirement.py",
                                       "src/mishe_tauftauf/arm.py"]))
 
+    def test_novice_round_lookups_decide_without_a_model(self):
+        # Whole-ledger replay 2026-12-31: 7 system1 novice rows re-derived `ordinary`,
+        # 0 new disagreements, 0 System 0 flips, 0 stale rows, 0 missing commits.
+        checks = (
+            "src/mishe_tauftauf/novice.py",
+            "src/mishe_tauftauf/novice_text.py",
+            "src/mishe_tauftauf/novice_cli.py",
+        )
+        for path in checks:
+            with self.subTest(path=path):
+                self.assertEqual(cr.system0([path]), "ordinary")
+                self.assertEqual(cr.system0([path, "tests/test_novice_round.py"]), "ordinary")
+                # Exact files, not a novice* family: a sibling stays residual.
+                self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/budget_producer.py"]))
+        # The round runs inside the checkout, so a round step is not observation code:
+        # a novice change that also moves dispatch code still goes to the model.
+        self.assertIsNone(cr.system0(["src/mishe_tauftauf/novice.py",
+                                      "src/mishe_tauftauf/owed.py"]))
+
     def test_ledger_backed_exact_lookups_decide_without_a_model(self):
         checks = (
             ("tools/house_view.py", "ordinary"),
