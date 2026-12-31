@@ -633,7 +633,7 @@ def _eligible(role: str, cand: dict, status, now_ms) -> tuple[bool, str]:
         # Pay-as-you-go: no window to read, so the balance is the whole admission rule.
         balance = (status or {}).get("routerai_balance")
         if balance is None:
-            return False, "routerai balance unreadable (absent, stale or negative)"
+            return False, "routerai balance unreadable (absent or stale)"
         if balance < ROUTERAI_MIN_BALANCE:
             return False, f"routerai balance {balance:g} below {ROUTERAI_MIN_BALANCE:g}"
         return True, f"routerai balance {balance:g}"

@@ -2696,3 +2696,10 @@ def test_routerai_is_skipped_without_a_readable_funded_balance(live):
     choice = router.choose("docs", [ROUTERAI], live, {}, NOW_MS)
     assert choice["decision"] == "none"
     assert "routerai balance" in choice["trail"][0]["reason"]
+
+
+def test_routerai_negative_balance_is_a_readable_below_minimum():
+    # A negative RouterAI balance is a real overdrawn reading (FRESH), not unreadable.
+    choice = router.choose("docs", [ROUTERAI], _routerai_status(-0.00084), {}, NOW_MS)
+    assert choice["decision"] == "none"
+    assert choice["trail"][0]["reason"] == "routerai balance -0.00084 below 0.1"
