@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import math
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -15,9 +13,9 @@ from .checks import HealthPublishBusy, run_check
 from . import access, discovery
 from .feed import Feed, FeedError, parse_feed, utc_now
 
-from .observations import (FOOTER_WAKE_LABEL, compose_frame, discover, executable,
+from .observations import (compose_frame, discover, executable,
                            validate_home, validate_home_binding, validate_slug)
-from .predictions import PredictionError, append_prediction, pending_predictions, replay_predictions
+from .predictions import PredictionError, append_prediction
 
 #: ``readings`` max_age in duties.json: how long a retained scan stays fresh for
 #: its subscribers. The capacity hold never lets the snapshot age past it.

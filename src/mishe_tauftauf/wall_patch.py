@@ -12,7 +12,6 @@ import hashlib
 import json
 import math
 import os
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,7 +20,7 @@ import tempfile
 from . import consumer_fence
 from .argv_text import command_for_tree, decode_argv, inline_mishe_imports
 from .patch_text import (decode_b64_text, decode_lossy, decode_review_response,
-                         import_candidates, in_package, is_python, last_segment, module_file,
+                         in_package, is_python, last_segment, module_file,
                          reviewable_text, source_parts, split_lines, split_lines_keepends)
 from .git_base_text import committed_snapshot
 from .observations import validate_slug

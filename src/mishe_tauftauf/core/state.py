@@ -10,7 +10,6 @@ by the supervisor, not by keeping them in one place.
 """
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 from dataclasses import dataclass

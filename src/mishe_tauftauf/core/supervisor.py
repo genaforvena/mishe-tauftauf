@@ -16,7 +16,6 @@ open and then each start one.
 from __future__ import annotations
 
 import fcntl
-import os
 import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path

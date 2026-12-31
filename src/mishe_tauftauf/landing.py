@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from .feed import Feed, FeedEntry
+from .feed import FeedEntry
 from .observations import validate_slug
 from .records import payload
 

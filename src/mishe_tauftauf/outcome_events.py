@@ -13,7 +13,7 @@ from .outcome_publication import (
     decode_supersedes,
     decode_text,
     decode_timestamp,
-    eligible_evidence_path,
+    eligible_evidence_path,  # noqa: F401  # re-exported for wall.py
     first_significant_line,
     has_outcome_prefix,
     parse_header,
@@ -22,7 +22,6 @@ from .outcome_publication import (
     reference_lines,
     sole_final_reference,
 )
-
 
 
 def parse_feed(tape: Path, *, home: Path | None = None):

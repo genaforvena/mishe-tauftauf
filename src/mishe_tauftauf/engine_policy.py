@@ -424,7 +424,6 @@ def decide(*args, **kwargs) -> dict:
                 return c
         return None
 
-    healthy_aliases = [a for a, (h, _, _) in health_by_alias.items() if h == "healthy"]
     reserve_aliases = [a for a, (h, _, _) in health_by_alias.items() if h == "reserve"]
     depleted_aliases = [a for a, (h, _, _) in health_by_alias.items() if h == "depleted"]
     hold_aliases = [a for a, (h, _, _) in health_by_alias.items() if h == "hold"]

@@ -11,8 +11,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .feed import Feed
-from .predictions import expectations_text
 from .slugs import SLUG_RE, validate_slug  # re-exported; defined in slugs.py
 
 CHECK_REPORT_MAX_AGE_SECONDS = 900

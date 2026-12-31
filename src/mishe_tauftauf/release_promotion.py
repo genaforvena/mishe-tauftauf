@@ -20,7 +20,6 @@ from . import argv_text
 from .claude_error_text import is_oversize_review_error, is_payment_error, reset_at as claude_reset_at
 from .git_base_text import commit_intent_text
 from .state_files import read_json, write_json, write_text_atomic
-from .work_receipts import digest
 
 
 # Everything outside the admitted leaf/docs list defaults to strong. The

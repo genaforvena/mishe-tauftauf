@@ -44,18 +44,13 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-import math
 from pathlib import Path
-import re
-import shlex
 import tempfile
 from typing import Final
 
 from .feed import Feed, publication_lock
-from .chat_protocol import decode_lifecycle
 from .outcome_events import blocking_gaps, classify_outcomes, eligible_evidence_path
 from .outcome_publication import OUTCOME_KINDS, decode_supersedes
-from .observations import sensor_failed as _sensor_failed, sensor_unknown as _sensor_unknown
 from .wall_text import addressed  # defined in wall_text; re-exported for wake and wall readers
 
 WALL_MAX_BYTES = 16384

@@ -16,7 +16,7 @@ answers.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Final
 
 #: The rule that picks the rows the live window speaks for.

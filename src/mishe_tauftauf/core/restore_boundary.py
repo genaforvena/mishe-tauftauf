@@ -29,13 +29,12 @@ or activated.
 """
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import os
 import stat
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from . import restore_request as rr
 

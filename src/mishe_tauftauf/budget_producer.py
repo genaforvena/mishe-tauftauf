@@ -977,7 +977,6 @@ def decision_line(home: Path, now: float, shared: dict) -> dict:
 def main(home: Path, out: Path | None = None) -> int:
     """Produce the accounts section from the site home. Dry-run (stdout) unless `out` is given.
     The argv entrypoint is `mishe budget-produce` in runtime_cli, which owns argument parsing."""
-    import time
 
     now = time.time()
     status = _read_json(home / "operator" / "budget" / "quota.json")

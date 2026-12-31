@@ -80,7 +80,6 @@ def report(home, *, start, end):
     known_usage = sum(x is not None for x in usage)
     unlocated = len(unreadable_keys - set(rows))
     seconds = sum(x for x in usage if x is not None)
-    blocked = [r for r in rows.values() if r.get("claimed_result") == "blocked"]
     typed = [r for r in rows.values() if isinstance(r.get("unchanged_wait"), bool)]
     dirty = {}
     for r in sorted(rows.values(), key=lambda r: r["started_at"]):

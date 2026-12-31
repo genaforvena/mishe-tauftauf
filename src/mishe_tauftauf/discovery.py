@@ -78,7 +78,6 @@ from .observations import literal_site_home_name, reserved_home_name
 from .remediation_bands import (EVIDENCE_BAND_NAMES, EVIDENCE_BAND_RELATIONS,
                                 EVIDENCE_BYTE_RELATION_NA, EVIDENCE_BYTE_RELATIONS,
                                 EVIDENCE_DISCHARGE_RELATIONS,
-                                EVIDENCE_EXPOSURE_DEFINITIONS,
                                 EVIDENCE_EXPOSURE_SCOPES,
                                 byte_relation, classify_remediation_band,
                                 discharge_exposure, discharge_strength)
@@ -100,7 +99,7 @@ from .reflog_boundary import (decode_commit_count, decode_commit_sha, decode_ref
                               decode_stash_commits, decode_unreachable_commits)
 from .timestamp_text import decode_iso_datetime
 from .revive_boundary import pinned_path
-from .unit_properties import SITE_UNIT_PREFIX, is_site_unit
+from .unit_properties import SITE_UNIT_PREFIX
 from .release_boundary import unit_blocks
 from .state_files import read_json as _read_state_json, write_json as _write_state_json
 from .memory_reading import psi_some_avg
@@ -1971,7 +1970,7 @@ def _ledger_delivery_invariant(home: Path, patch_records: tuple[list[dict], list
                       f"unreadable={','.join(unreadable[:3])}"
                       + ("…" if len(unreadable) > 3 else ""))
         else:
-            sample = f"records=0 bool_dv=0"
+            sample = "records=0 bool_dv=0"
         if violations:
             sample += (" violations=" + " ".join(
                 f"{phase}:{count}" for phase, count in sorted(violations.items())))
@@ -2023,7 +2022,7 @@ def _ledger_dv_binding(home: Path, patch_records: tuple[list[dict], list[str]] |
                       f"unreadable={','.join(unreadable[:3])}"
                       + ("…" if len(unreadable) > 3 else ""))
         else:
-            sample = f"records=0 bool_dv=0"
+            sample = "records=0 bool_dv=0"
         if unbound:
             sample += (" unbound=" + ",".join(
                 r.get("phase", "?") if isinstance(r.get("phase"), str) else "?"
