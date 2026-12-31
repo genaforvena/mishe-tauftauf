@@ -806,6 +806,11 @@ only from the unit's `Result`: systemd keeps the killed run's `Result=signal` wh
 is refused (observed 2026-12-23: `light-cycle-monitor` was killed six times by the 03:17Z trip
 sweep, the seventh start was refused, `Result` stayed `signal`, and the unit stayed failed 70 min
 until a mind reset it). Repeated kills without a refusal (an OOM or crash loop) are not revived.
+Its own containment drop-in carries the same `guard.py admit %n` `ExecCondition=` the `mishe-*` units
+get from `mishe-.service.d`: systemd 255 does not re-check unit `ConditionPathExists=` on an
+automatic `Restart=`, so without the `ExecCondition` the monitor churned six KILLs into the start
+limit again on the 2026-12-31 12:57Z trip; with it the auto-restart is skipped cleanly (`Skipped due
+to 'exec-condition'`, preceded by the trip-sweep kill) and this check revives it after rearm.
 The stopped subtrees are the cgroups the guard kills on a trip (`mishe-plants.slice` and
 `mishe-repair.slice`, from the containment's stop list): a unit belongs when its slice is one of
 those or sits under one — for example `mishe-note3-sampler` in `mishe-plants-android.slice`, a
