@@ -10708,3 +10708,29 @@ Standing question unchanged: next seam is the SQLite
 `Store::lookup`/`VdbeExec`/`sqlite3_column_value` path (~285M Ir) or `key()`
 hex decode in `Store::lookup`, after reading `rust/mishe-records/CONTRACT.md`
 and profiling. Golden contract unchanged (`836412e4e9b21970`).
+
+### 10.352 `key()` hex decode refuted as a seam; from_utf8 already closed (2026-12-31)
+
+Standing question: is `Store::lookup`'s `key()` hex decode
+(`rust/mishe-records/src/store.rs`, 64 hex characters to `[u8; 32]`) a stable,
+costly seam? Measured on `mishe-records verify` over the first ~150 MB of
+chat.log, framed by `mishe-tape frames`, against an immutable copy, outputs
+compared with `cmp`. With `key()` kept non-inlined, the current PAIR-table
+decode costs 78.7M Ir of 1,411M total (5.6%). A 256-byte NIBBLE-table variant,
+built in a temporary crate only, passes the golden test
+`store::tests::key_decodes_valid_hex_and_rejects_every_other_byte` and is
+byte-identical, but costs more Ir (95.5M). Five wall runs of each are within
+noise (about 0.19-0.25 s user). Verdict: no repo change. A SWAR 8-byte decode
+would have to beat 78.7M Ir to be worth building; it is not built.
+
+The `from_utf8` share named as the next candidate in the wake wall is not a
+new seam: 10.249 already added the ASCII fast path to both UTF-8 validators
+(`from_utf8` 197.7M to 18.6M self Ir, -2.1% of the run), and 10.233 closed the
+rest as the tape parse's per-line validation, which cannot be cut without
+losing the exact rejection.
+
+Next measurement, deferred: a fresh callgrind profile on the current pin, to
+pick the next seam from measured top costs rather than from earlier profiles.
+Safe trigger: host available memory at least 8 GB and pressure near zero, run
+under a cgroup limit outside the checkout. Golden contract unchanged (view
+digest `836412e4e9b21970`).
