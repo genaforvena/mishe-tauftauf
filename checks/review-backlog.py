@@ -529,10 +529,26 @@ def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[
             # 2026-12-19: 258 re-runnable, 4 at the cap, 248 never attempted.
             ledger = release_promotion._inconclusive_rerun_ledger(site)
             pause = ledger["paused_until"]
-            scan = (f"the scan is paused until {_when(pause)} after two consecutive unknown answers"
-                    if pause > now else "the scan is not paused")
             cap = release_promotion.INCONCLUSIVE_RERUN_MAX_ATTEMPTS
             builder = release_promotion.review_request_builder_fingerprint()
+            # A pause from two consecutive unknown answers is bound to the
+            # builder that produced those requests; the work poll lifts it on
+            # its next run once the builder fingerprint changes (observed
+            # 2026-12-31: the ledger still held paused_until 2027-01-01 08:04Z
+            # with paused_builder 07ce1539 while the live builder was
+            # f877075e, so the raw horizon read as "nothing runs until
+            # tomorrow" when the next poll would arm records). Name that state
+            # instead of the raw horizon; a quota or legacy pause keeps its
+            # recorded horizon.
+            if pause <= now:
+                scan = "the scan is not paused"
+            elif (ledger.get("paused_reason") == "unknown"
+                  and isinstance(ledger.get("paused_builder"), str)
+                  and ledger["paused_builder"] != builder):
+                scan = (f"the scan pause lifts on the next work poll (builder changed since the "
+                        f"unknown answers; recorded horizon {_when(pause)})")
+            else:
+                scan = f"the scan is paused until {_when(pause)} after two consecutive unknown answers"
             used = sum(1 for r in rerunnable if ledger["attempts"].get(release_promotion._identity(r), 0))
             capped = sum(1 for r in rerunnable
                          if ledger["attempts"].get(release_promotion._identity(r), 0) >= cap

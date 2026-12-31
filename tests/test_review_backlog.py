@@ -397,6 +397,21 @@ def test_inconclusive_split_reads_commit_presence_not_the_tree(tmp_path):
     assert code == 2
     assert any('the scan is paused until 2027-01-15 09:00:00Z' in line for line in lines), lines
     assert any('1 of them have used at least one re-run attempt' in line for line in lines), lines
+    # A pause bound to an older builder is lifted by the next work poll; the
+    # line must not present its raw horizon as the time the scan resumes.
+    ledger.write_text(json.dumps({'attempts': {f'{kept_sha}-1': 1}, 'unknown_streak': 2,
+                                  'paused_until': NOW + 3600, 'paused_reason': 'unknown',
+                                  'paused_builder': 'old-builder'}))
+    code, lines = backlog.evaluate(home, NOW)
+    assert any('the scan pause lifts on the next work poll (builder changed since the unknown answers; '
+               'recorded horizon 2027-01-15 09:00:00Z)' in line for line in lines), lines
+    # Bound to the live builder, the pause holds to its recorded horizon.
+    current_builder = backlog.release_promotion.review_request_builder_fingerprint()
+    ledger.write_text(json.dumps({'attempts': {f'{kept_sha}-1': 1}, 'unknown_streak': 2,
+                                  'paused_until': NOW + 3600, 'paused_reason': 'unknown',
+                                  'paused_builder': current_builder}))
+    code, lines = backlog.evaluate(home, NOW)
+    assert any('the scan is paused until 2027-01-15 09:00:00Z' in line for line in lines), lines
     # A record at the attempt cap will never be armed again; the line must not
     # count it as queue that can drain (measured 2026-12-19: 4 of 258).
     ledger.write_text(json.dumps({'attempts': {f'{kept_sha}-1': 3}, 'unknown_streak': 0, 'paused_until': 0}))
