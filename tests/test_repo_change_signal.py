@@ -261,9 +261,25 @@ def test_pub_signal_turns_unknown_when_git_cannot_be_read(tmp_path, repo):
     home = tmp_path / "home"
     (home / "signals").mkdir(parents=True)
     rcs.produce(home, repo, now=1_000_000.0)
-    rcs.observe_unknown_all(home, "git unreadable", now=1_000_001.0)
-    assert signal_store.read(home, rcs.PUB_SIGNAL, now=1_000_001.0).state == "UNKNOWN"
-    assert signal_store.read(home, rcs.SIGNAL, now=1_000_001.0).state == "UNKNOWN"
+    # Ack pub so the only commits are already seen; then add an internal-only commit so the
+    # next produce has no reader-meaningful verdict.
+    rcs.produce(home, repo, wake="pub", now=1_000_001.0)
+    _commit(repo, "tools/bump.py", "chore: bump tool")
+    report = rcs.produce(home, repo, now=1_000_002.0)
+    assert rcs.pub_verdict(report) is None
+    rcs.observe_unknown_all(home, "git unreadable", now=1_000_003.0)
+    assert signal_store.read(home, rcs.PUB_SIGNAL, now=1_000_003.0).state == "UNKNOWN"
+    assert signal_store.read(home, rcs.SIGNAL, now=1_000_003.0).state == "UNKNOWN"
+
+    # Recovery: git readable again but no new reader-meaningful commit. The signal must become a
+    # well-formed OK reading ("none", not malformed OK+None). Recovery is an edge (UNKNOWN->OK),
+    # not a meaningful-commit verdict.
+    rcs.produce(home, repo, now=1_000_004.0)
+    rec = signal_store.recorded(home, rcs.PUB_SIGNAL)
+    assert rec["state"] == "OK"
+    assert rec["value"] == "none"
+    assert rec["reason"]["pub_meaningful"] is False
+
 
 
 def test_docs_only_commits_do_not_wake_pub_but_stay_in_its_detail(repo):

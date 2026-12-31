@@ -293,9 +293,11 @@ def observe_pub(home, report: dict, *, now: float) -> None:
     previous = signal_store.recorded(home, PUB_SIGNAL)
     if verdict is not None:
         value, event = verdict[:12], verdict
-    elif previous is not None:
+    elif previous is not None and previous.get("value") is not None:
         value, event = previous.get("value"), previous.get("event")
     else:
+        # No verdict: keep a well-formed reading. UNKNOWN recovery stores value None, so
+        # falling back to the previous None would publish malformed OK+None and bump rev.
         value, event = "none", None
     signal_store.observe(home, PUB_SIGNAL, value, now=now, source="repo-change-producer",
                          event=event, reason={"pub_new": report["subscribers"]["pub"]["count"],
@@ -340,9 +342,10 @@ def observe_system1(home, report: dict, *, now: float) -> None:
     previous = signal_store.recorded(home, SYSTEM1_SIGNAL)
     if verdict is not None:
         value, event = verdict[:12], verdict
-    elif previous is not None:
+    elif previous is not None and previous.get("value") is not None:
         value, event = previous.get("value"), previous.get("event")
     else:
+        # No verdict: keep a well-formed reading. UNKNOWN recovery stores value None.
         value, event = "none", None
     signal_store.observe(home, SYSTEM1_SIGNAL, value, now=now, source="repo-change-producer",
                          event=event, reason={"system1_code": verdict is not None})
