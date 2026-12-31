@@ -105,3 +105,18 @@ def test_pending_review_names_uses_the_binary(tmp_path, monkeypatch):
         "review_retry_state": "exhausted"}))
     from mishe_tauftauf import disk_budget
     assert disk_budget._pending_review_release_names(home) == {"abc"}
+
+
+def test_records_keeps_unicode_line_separator_inside_one_row(tmp_path, monkeypatch):
+    # The binary prints one JSON object per newline-terminated line. A non-blob
+    # string value may legally contain raw U+2028; str.splitlines() would split
+    # inside it and reject the whole ledger (disk-budget 21:19Z "Expecting value").
+    fake = tmp_path / "fake-records"
+    fake.write_text("#!" + __import__("sys").executable + "\n"
+                    "import json, sys\n"
+                    "print(json.dumps({'file': 'a.json', 'fields': {'note': 'x\u2028y'}},"
+                    " ensure_ascii=False))\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("MISHE_RELEASE_RECORDS_BIN", str(fake))
+    rows = release_records.records(tmp_path, tmp_path / "releases")
+    assert rows == [{"file": "a.json", "fields": {"note": "x\u2028y"}}]

@@ -77,7 +77,9 @@ def records(home, records_dir) -> list[dict]:
             f"mishe-release-records exit {done.returncode}: {done.stderr.strip()[:200]}")
     rows = []
     try:
-        for line in done.stdout.splitlines():
+        for line in done.stdout.split("\n"):
+            if not line:
+                continue
             row = json.loads(line)
             if not isinstance(row, dict) or not isinstance(row.get("file"), str):
                 raise ValueError("row is not a file object")
