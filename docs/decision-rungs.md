@@ -132,7 +132,9 @@ Criteria: `routine`, `delivery-path`, `dispatch-path`, `ordinary`, plus the esca
 - `ordinary` (product code with no dispatch, delivery or locking effect) is decided by exact-file path rules where the ledger supports them
   (`wall_patch.py`, `discovery.py`, `tools/network_boundary.py` and similar read-only or review code; 2026-12-14 replay: 107 residual rows settled,
   0 System 0 flips, 73 of 80 model offers on those rows matched the rule). A path with no rule still goes to the model, and a path rule cannot tell
-  ordinary product code from the rest in general, so the model keeps the residual.
+  ordinary product code from the rest in general, so the model keeps the residual. The novice round (`novice.py`, `novice_text.py`, `novice_cli.py`)
+  is `ordinary` by exact file since 2026-12-31: seven decided rows re-derive `ordinary` with no new disagreement, since the round only runs its
+  task steps in a sandbox copy and names its own verdicts.
 - Mixed path sets with two different non-routine rules, or any unmatched path, stay residual.
 
 Adding a path rule is a replay decision, not a reflex. A path becomes a rule
@@ -159,8 +161,11 @@ and release, promotion, pin, heal and delivery modules are `delivery-path`. The 
 - Subject rule, run only after the path rules: a commit whose subject has a colon and an area token before it that starts with `delivery` or `release`
   (`delivery-cadence:` and `release review:` both match) is `delivery-path`; an area token that is exactly `engine`, `engines` or `engine-boundary` is
   `dispatch-path`. Both require the colon, so free prose stays with the model. The engine token is exact, not a prefix: `engine_boundary:` and
-  `engineers:` stay with the model, and `_` is not `-`. There is no `system1:` subject rule, and no mirrored `network:` to `ordinary` rule, because a
-  `dispatch-path` commit must never be hidden behind a prefix shortcut.
+  `engineers:` stay with the model, and `_` is not `-`. An area token that is exactly `cli`, `clock_bound`, `map view` or `snapshot` is `ordinary`
+  (2026-12-31: every settled ledger row carrying one of them is ordinary or an ordinary model offer, and they settle 220 historical escalations
+  with no new flip). There is no `system1:` subject rule, and no mirrored `network:` to `ordinary` rule, because a `dispatch-path` commit must never
+  be hidden behind a prefix shortcut; the ordinary tokens name the file or view the commit changes, and a mixed set with dispatch or delivery code
+  still escalates.
 
   The engine rule (2026-12-31) is additive by construction: it can only change a commit whose paths all fall outside the non-routine path
   rules, and the ledger's own `engine`/`engines`/`engine-boundary` subjects record 44 `dispatch-path` System 0 rows, 12 `dispatch-path`
