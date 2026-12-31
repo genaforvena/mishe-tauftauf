@@ -2461,4 +2461,9 @@ UNKNOWN during that window.
   the conversation. At 18:18:51 `SourceFloor` moved the quiet FIFO back to the
   camera (`restarts` 13->14, listener status `device: plughw:CARD=Camera,DEV=0`,
   `captured_fifo_s` 2705 of 3600, coverage GREEN, `capture_error: null`); the bridge
-  restored `a2dp-sink` on that close and the FIFO is retried after its 600 s rest.
+  restored `a2dp-sink` on that close and the FIFO was retried 600 s later:
+  18:28:51 selected `headset-head-unit-cvsd`; after a two-row switch transient
+  (RMS 2147, 817) the next ten rows read RMS 54-234, crest 34-103, zero words, and
+  `SourceFloor` moved back to the camera at 18:30:17 (`restarts` 14->15, bridge
+  restored `a2dp-sink`) — 86 s of quiet FIFO hold, normal for the documented
+  rest/retry cycle.
