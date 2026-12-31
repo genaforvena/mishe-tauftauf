@@ -736,6 +736,29 @@ def device_ping_sample(rows, now):
     return devices, max(age, 0), None
 
 
+def device_last_on_wifi(rows, name, now):
+    """Timestamp of the last sample where the device was present on Wi-Fi, else None.
+
+    "Not listed by the router" (wifi ABSENT) means the device left the Wi-Fi; the
+    absence duration a reader cares about is since it was last seen on Wi-Fi, not
+    since the newest contiguous failed-ping run started after a log gap. A device
+    that was never seen on Wi-Fi in the retained rows returns None.
+    """
+    last = None
+    for row in rows:
+        if not isinstance(row, dict) or not _nonnegative_number(row.get("ts")):
+            continue
+        ts = row["ts"]
+        if ts > now:
+            continue
+        result = (row.get("devices") or {}).get(name) if isinstance(row.get("devices"), dict) else None
+        if not isinstance(result, dict):
+            continue
+        if result.get("wifi") != "ABSENT":
+            last = ts
+    return last
+
+
 def device_open_silence_start(rows, name, now):
     """Start ts of the still-open failed run for one device, else None.
 

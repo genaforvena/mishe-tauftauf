@@ -265,6 +265,20 @@ class DeviceHistory(unittest.TestCase):
         rows = [row(NOW - 5000, False), row(NOW - 3600, False), row(NOW - 300, False)]
         self.assertEqual(nb.device_open_silence_start(rows, NAME, NOW), NOW - 300)
 
+    def test_device_last_on_wifi_returns_last_non_absent_sample(self):
+        rows = [
+            {"ts": NOW - 7200, "devices": {NAME: {"loss_pct": 0.0, "avg_ms": 1.0, "wifi": "ASSOCIATED"}}},
+            {"ts": NOW - 3600, "devices": {NAME: {"loss_pct": 100.0, "avg_ms": None, "wifi": "ABSENT", "why": "no reply"}}},
+            {"ts": NOW - 300, "devices": {NAME: {"loss_pct": 100.0, "avg_ms": None, "wifi": "ABSENT", "why": "no reply"}}},
+        ]
+        self.assertEqual(nb.device_last_on_wifi(rows, NAME, NOW), NOW - 7200)
+
+    def test_device_last_on_wifi_none_when_never_seen_on_wifi(self):
+        rows = [
+            {"ts": NOW - 300, "devices": {NAME: {"loss_pct": 100.0, "avg_ms": None, "wifi": "ABSENT", "why": "no reply"}}},
+        ]
+        self.assertIsNone(nb.device_last_on_wifi(rows, NAME, NOW))
+
     def test_an_open_run_older_than_the_window_keeps_its_real_start(self):
         # Live 2026-12-25: Redmi-10 had not answered for 35 h, but the history tail named
         # the moving 24 h window edge as its start while the head showed the true one.

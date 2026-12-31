@@ -1947,7 +1947,14 @@ def devices_line(now=None):
                     problem += f" (associated but silent{silence_txt}; sleep or dead link unknown)"
             else:
                 # Not associated: the silence duration still belongs in the head clause.
-                silence_start = nb.device_open_silence_start(rows, name, now)
+                # "Left the Wi-Fi" means the absence started when the device was last
+                # seen on Wi-Fi; a measurement gap in the log can restart the failed-ping
+                # run later and would under-report how long it has been gone.
+                silence_start = (nb.device_last_on_wifi(rows, name, now)
+                                 if isinstance(result, dict) and result.get("wifi") == "ABSENT"
+                                 else None)
+                if silence_start is None:
+                    silence_start = nb.device_open_silence_start(rows, name, now)
                 if silence_start is not None:
                     problem += (f", not answering since "
                                 f"{nb.since_clock(silence_start, now)}"
