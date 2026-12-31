@@ -2057,7 +2057,16 @@ pre-registered decision rule for 2027-01-25: `SIGNAL` adopts the 60-minute
 window as the router-station consumer; `NO_SIGNAL` with fewer than 600 joined
 buckets continues prospectively to 600 with decision date 2027-02-15;
 `NO_SIGNAL` with at least 600 joined buckets retires the companion (power about
-0.9 or more against a true AUC of 0.65 or higher).
+0.9 or more against a true AUC of 0.65 or higher). Short-accrual branch (added
+2026-12-31 before any verdict, companion still UNKNOWN): the host was down
+2026-12-27T18:07Z–2026-12-31T07:58Z (journal boot boundary; router archive gap
+86.9 h), leaving 21 of 300 joined buckets on 2026-12-31 at the historical
+12–15 joined/day rate, so 300 arrives around 2027-01-19–23 with little margin.
+If fewer than 300 joined buckets exist on 2027-01-25 (companion `UNKNOWN`), no
+verdict is taken; the study continues prospectively on the same
+post-2026-12-27T00:00:00Z data until 300 joined exist (decision date moved to
+2027-02-15, or to the date of the first run with 300 joined if later), then the
+same rule applies.
 
 The same form covers a vantage whose study has no usable AUC: it reads
 `UNKNOWN (router-station) too few joined buckets`, not a bare reason that reads
