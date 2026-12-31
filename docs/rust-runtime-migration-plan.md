@@ -1511,8 +1511,9 @@ outside `feed.py:518,528`, so the seam is one call site.
 ### 10.15 Slice B's crate written and differentially checked (2026-11-10)
 
 B's code now exists: `rust/mishe-records/` (a fetched graph — `rusqlite` with
-bundled sqlite, `libc`, `serde_json`, `flate2`; SHA-256 is written out in the
-crate rather than fetched). It builds in 1.6 s incremental under
+bundled sqlite, `libc`, `serde_json`, `flate2`; SHA-256 was written out in the
+crate rather than fetched at this cutover; since 10.356 of the investigation
+plan it delegates to the fetched `sha2` crate). It builds in 1.6 s incremental under
 `systemd-run --user --scope -p MemoryMax=2G -p CPUQuota=100%` at `nice 19`,
 `-j2`, outside the checkout; the 6 deps plus `libc`/`serde_json`/`flate2` were
 downloaded once from `static.crates.io`. `Cargo.lock` is committed.
