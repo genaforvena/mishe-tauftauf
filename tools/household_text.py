@@ -56,6 +56,29 @@ def epoch_text(text: str) -> float | None:
         return None
 
 
+def front_verdict(out: str) -> tuple[str, str] | None:
+    """The System One front model's one line: (SAY|ASK|TASK, reply) or (SILENT, ""), else None."""
+    lines = nonblank_lines(out)
+    if len(lines) != 1:
+        return None
+    kind, _, reply = lines[0].strip().partition(":")
+    reply = reply.strip()
+    if kind == "SILENT" and not reply:
+        return kind, ""
+    return (kind, reply) if kind in ("SAY", "ASK", "TASK") and reply else None
+
+
+def reply_lang(text: str) -> str:
+    """"ru" when the reply holds any Cyrillic letter, else "en"."""
+    return "ru" if re.search("[а-яё]", text, re.IGNORECASE) else "en"
+
+
+def wake_epoch(name: str) -> float | None:
+    """The start time in a wake stream's file name (`wake-ROLE-<ns>.prompt.out.jsonl`), or None."""
+    stem = name.split(".", 1)[0].rsplit("-", 1)[-1]
+    return int(stem) / 1e9 if stem.isdigit() else None
+
+
 def doc_summary(doc: str) -> str:
     """Second line of a module docstring, used as the argparse description."""
     return doc.split("\n")[1]

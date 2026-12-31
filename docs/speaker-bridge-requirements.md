@@ -19,6 +19,17 @@ answered call as a DM that wakes the `speaker` mind like any other role), and th
 interactive omp session (`src/mishe_tauftauf/engine_omp_rpc.py`), which receives new room talk and
 addressed messages as text updates while it is awake and answers through the mouth.
 
+## Front reply and model record (trial since 2026-12-31, decide by 2027-01-07)
+
+A call wakes `speaker` as before. While `spatial/work/household/front.on` exists, the call watcher
+also asks a small model (`tools/household_front.py`, Claude Haiku, 9 s limit) for one line: an
+answer, a re-question, an acknowledgement of a task, or silence. It is spoken at once and named in
+the message to `speaker`. Any failure adds nothing. This reverses the 2026-12-19 choice of no
+separate model in the call path, on the owner's request. `tools/speaker_models.py --days N` shows
+per model how often it spoke, how long the room waited and how often it was called again.
+Keep it if front replies land in under 10 s and do not raise repeat calls; otherwise remove the
+module, its flag and this section.
+
 ## R1 — Volume is controllable and stays where it was set
 
 Observed: the bridge sets the speaker sink to 100% on every stream start/reconnect
