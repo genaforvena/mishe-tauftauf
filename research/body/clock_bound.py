@@ -1371,6 +1371,15 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
                 pending.append((offset, j, run_hi))
                 result = True
                 break
+            if before < 0:
+                # All earlier receipts own no rows, so there is no anchor
+                # receipt to align against: this lost-receipt placement path
+                # cannot validate the candidate (reading receipts[before] here
+                # would index receipts[-1], an unrelated receipt, and wrongly
+                # accept any byte-matching window).
+                pending.append((offset, j, run_hi))
+                result = False
+                break
             before_receipt = receipts[before]
             before_count = before_receipt.records
             before_want = before_receipt.byte_count

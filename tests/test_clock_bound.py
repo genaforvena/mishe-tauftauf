@@ -761,6 +761,23 @@ class ByteWitnessTests(unittest.TestCase):
         self.assertEqual(pairing.paired_rows + pairing.unpaired_rows,
                          len(rows))
 
+    def test_a_lost_receipt_with_no_earlier_row_owner_does_not_read_receipts_minus_one(self):
+        # receipt[0] owns no rows; receipt[1] mismatches its count window but
+        # its byte count matches an earlier window.  Every receipt before
+        # receipt[1] owns no rows, so ``before`` walks to -1.  The walk must
+        # not read receipts[-1] (an unrelated receipt) and wrongly accept
+        # the candidate.
+        rows = clock_bound.parse_rows(_rows([
+            (1, 1000, "x"),   # 7 bytes
+            (2, 1000, "xx"),  # 8 bytes
+        ]))
+        prefix = clock_bound.body_bytes_prefix(rows)
+        empty = clock_bound.Receipt(1005.1, 0, "redmi10", "observations", None)
+        mismatching = clock_bound.Receipt(1005.2, 1, "redmi10", "observations", 7)
+        unrelated = clock_bound.Receipt(1005.3, 0, "redmi10", "observations", None)
+        self.assertFalse(clock_bound._walk_is_consistent(
+            rows, [empty, mismatching, unrelated], receipt_index=2,
+            position=2, prefix=prefix))
 
     def test_an_adjacent_journal_swap_is_paired_by_its_byte_witness(self):
         # Two concurrent POSTs can land their journal lines in the opposite
