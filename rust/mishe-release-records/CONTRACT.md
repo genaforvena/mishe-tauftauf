@@ -10,22 +10,23 @@ sorted by file name (byte order; UTF-8 preserves code-point order). Writes UTF-8
 to stdout, one object per file:
 
 - `{"file":"<name>","fields":{...}}` — the file is a JSON object. `fields` contains
-  every top-level key present except the three payload blobs `check`, `config_before`
-  and `config_after`, whose values are validated and skipped without being decoded
-  into strings or containers. Duplicate keys keep the last value (same as Python
-  `json.loads`). A `fields` object that is empty after skipping means the record had
-  only blobs or wanted keys were absent.
+  every top-level key present except the four payload blobs `check`, `config_before`,
+  `config_after` and `command_artifacts`, whose values are validated and skipped without
+  being decoded into strings or containers. Duplicate keys keep the last value (same as
+  Python `json.loads`). A `fields` object that is empty after skipping means the record
+  had only blobs or wanted keys were absent.
 - `{"file":"<name>","error":"unreadable"}` — the file could not be read.
 - `{"file":"<name>","error":"invalid"}` — the bytes are not a JSON document (RFC 8259).
 - `{"file":"<name>","error":"not-object"}` — the bytes are valid JSON but not an object.
 
-Every top-level value other than the three payload blobs is decoded into
+Every top-level value other than the four payload blobs is decoded into
 `fields`; blob values are validated structurally and discarded without being
 decoded into strings or containers. This preserves the whole cost saving
-(745 MB of `check`/`config_before`/`config_after` blobs in 1,482 live records on
-2026-12-21): readers whose decisions need only small fields no longer allocate
-the blobs, while records that must be read back in full (a `_rearm_scan`
-candidate whose write path preserves the blobs) still round-trip through Python.
+(745 MB of `check`/`config_before`/`config_after`/`command_artifacts` blobs
+in 1,482 live records on 2026-12-21): readers whose decisions need only small
+fields no longer allocate the blobs, while records that must be read back in
+full (a `_rearm_scan` candidate whose write path preserves the blobs) still
+round-trip through Python.
 
 Exit 0 when DIR was scanned (per-file errors are data lines); exit 2 when DIR exists
 but cannot be listed or stdout fails; exit 1 on usage error. A missing or

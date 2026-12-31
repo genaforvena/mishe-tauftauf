@@ -9,7 +9,7 @@ import pytest
 
 from mishe_tauftauf import release_records
 
-SKIP = {"check", "config_before", "config_after"}
+SKIP = {"check", "config_before", "config_after", "command_artifacts"}
 
 
 def _reference(directory):

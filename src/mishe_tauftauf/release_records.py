@@ -2,9 +2,10 @@
 
 The binary ``rust/mishe-release-records`` prints every top-level field of each
 ``work/releases/*.json`` record except the large ``check``/``config_before``/
-``config_after`` blobs, which are validated and skipped without allocating. This
-module owns binary resolution and the stdout contract; callers apply the hold
-decision to the decoded fields and never interpret the record text themselves.
+``config_after``/``command_artifacts`` blobs, which are validated and skipped
+without allocating. This module owns binary resolution and the stdout contract;
+callers apply the hold decision to the decoded fields and never interpret the
+record text themselves.
 
 There is no quiet fallback: a missing, unverified or failing binary, or output
 outside the contract, raises ReleaseRecordsUnknown so callers treat the ledger
