@@ -429,7 +429,10 @@ The status file names the capture `device` and, while capture keeps failing, the
 run is readable from the status instead of replayed from the rows. A RESTARTING state with a
 rising restart count and `captured_s` 0 is a deaf listener, not a busy one: on 2026-12-11 the
 unit asked for `plughw:0,0`, no card 0 existed, and the suppressed arecord stderr hid the open
-error for hours. The default device is the stable card name `plughw:CARD=Camera,DEV=0` (the USB
+error for hours. The coverage reading's UNKNOWN reason for a RESTARTING listener carries the
+same restart count and last capture error when the status has them (`listener state RESTARTING
+(12 restarts since start; capture error: ...)`), so a brief arecord retry reads differently
+from a crash loop without opening the status file. The default device is the stable card name `plughw:CARD=Camera,DEV=0` (the USB
 camera that is the living-room microphone); a card *number* moves when another sound card
 appears. With `--capture-fifo PATH` and a fresh gbt bridge status, `device` names the FIFO
 path while it is the active source and the status `capture_gain` reads null (the Bose FIFO
