@@ -55,6 +55,24 @@ def test_records_drop_unused_delivery_payloads(tmp_path):
     for heavy in ('config_before', 'config_after', 'check', 'command_artifacts'):
         assert heavy not in kept[0]
 
+
+def test_failing_configured_binary_is_unknown_not_a_slow_fallback(tmp_path, monkeypatch):
+    """Once a binary is configured, its failure must not fall back to the ~1 GB Python scan."""
+    record(tmp_path, pending=False)
+    binary = tmp_path / 'failing-records'
+    binary.write_text('#!/bin/sh\nexit 1\n')
+    binary.chmod(0o755)
+    monkeypatch.setenv(backlog.release_records.ENV_OVERRIDE, str(binary))
+    try:
+        backlog._records(tmp_path)
+    except backlog.release_records.ReleaseRecordsUnknown:
+        pass
+    else:
+        raise AssertionError('_records fell back to the legacy read despite a configured binary')
+    code, lines = backlog.evaluate(tmp_path, NOW)
+    assert code == 3
+    assert lines[0].startswith('release ledger unreadable:'), lines
+
 def test_no_records_is_unknown_not_green(tmp_path):
     code, lines = backlog.evaluate(tmp_path, NOW)
     assert code == 3

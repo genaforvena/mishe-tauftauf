@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import time
@@ -103,6 +104,15 @@ def _records(site: Path) -> list[dict]:
     try:
         rows = release_records.records(site, site / RECORDS)
     except release_records.ReleaseRecordsUnknown:
+        # Only a site with no verified binary install (a fresh clone before
+        # tools/install-rust-binaries.sh) uses the field-filtering legacy read.
+        # When a binary is installed or MISHE_RELEASE_RECORDS_BIN is set, a
+        # failure is an unreadable ledger: falling back to the ~1 GB Python
+        # scan would reintroduce the slow path on the very sites that have the
+        # streaming reader, so let evaluate() report UNKNOWN instead.
+        if (os.environ.get(release_records.ENV_OVERRIDE)
+                or release_records.site_install(site) is not None):
+            raise
         return _records_legacy(site)
     found = []
     for row in rows:
@@ -427,7 +437,11 @@ def _missing_evidence(record: dict) -> str:
 def evaluate(site: Path, now: float, grace: float = GRACE_S) -> tuple[int, list[str]]:
     if not (site / RECORDS).is_dir():
         return 3, [f"no {RECORDS} directory under {site}; review state cannot be read"]
-    delivered = [r for r in _records(site) if r.get("phase") == "delivered"]
+    try:
+        records = _records(site)
+    except release_records.ReleaseRecordsUnknown as exc:
+        return 3, [f"release ledger unreadable: {exc}"]
+    delivered = [r for r in records if r.get("phase") == "delivered"]
     for record in delivered:
         record["_reviews"] = str(site / REVIEWS)
     if not delivered:
