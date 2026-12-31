@@ -784,7 +784,10 @@ speaker path read GREEN, and UNKNOWN otherwise. With no line in the
 Only a row whose text calls Mishe (the call watcher's wake-word rule) counts as talk: the
 listener transcribes every sound, so background speech and noise do not. If such a call was
 heard in the window, the reason says the room was heard at a UTC time and nothing was spoken
-back, and asks for the call path (listener to call watcher to mouth) to be checked. A quiet room
+back, and asks for the call path (listener to call watcher to mouth) to be checked. When the
+call watcher logged a `wake-speaker` entry for that heard call, the reason instead names that
+entry: the call reached the speaker mind, and no line following it is the mind's choice to
+answer, not a call-path fault (the verdict stays UNKNOWN). A quiet room
 with no call in the window is UNKNOWN because nothing was spoken for the check to judge; the
 check's reason says so (`quiet room, nothing to judge, not a fault`), so quiet is not shown as
 a broken speaker. A missing or

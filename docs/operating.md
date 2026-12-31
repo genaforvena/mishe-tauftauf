@@ -474,7 +474,10 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   debt, the rest as re-runnable now. The re-runnable line also names the
   scan's own state, read from the re-run ledger rather than restated as a
   rule: `the scan is paused until <time> after two consecutive unknown
-  answers`, or `the scan is not paused`, how many of the re-runnable
+  answers`, `the scan pause lifts on the next work poll` (an unknown-answer
+  pause recorded under an earlier builder fingerprint, which the next work poll
+  lifts; the recorded horizon stays in the line as evidence), or `the scan is
+  not paused`, how many of the re-runnable
   records have already used at least one re-run attempt, and how many are
   still re-armable versus at the attempt cap (a capped record is not armed
   again, except that a budget-named answer from an earlier builder
