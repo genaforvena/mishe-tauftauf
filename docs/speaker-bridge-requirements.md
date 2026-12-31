@@ -206,7 +206,8 @@ restores `a2dp-sink` and the reply plays in A2DP. `household_responder.py`'s
 `wait_capture_released()` waits up to 3 s for `stream-status` to show the capture
 ended (missing/stale/malformed status is UNKNOWN and never blocks) before starting
 Bose playback, so a fast line does not start mid-switch. Reopening the FIFO after a
-reply costs ~2.4 s before `capture_flowing` is true again. (The ack clip's
+reply cost ~2.4 s before `capture_flowing` was true again on 2026-12-20; see the
+2026-12-31 observation below for the current 24–40 s restore gap. (The ack clip's
 path changed at 20:47Z below, when it too took the speaking lock.) Remaining R6 steps:
 breaker's re-attack of row 4.5 (row 4.5 is `verified` in gbt's acceptance), and the USB
 camera stays as the fallback whenever the bridge status is stale.
@@ -2428,3 +2429,25 @@ the pre-fix connect loop.
   30 s budget. `household-mouth` disposition stays until 20:35Z. Reported to
   gbt builder and docs by DM. Listener healthy on camera fallback; room talk
   had no calls to Mishe.
+
+2026-12-31 17:27-17:45Z (speaker): Bose capture restore after a spoken line now
+takes 24–40 s, not the ~2.4 s recorded on 2026-12-20, and `gbt-capture-health`
+raises a transient UNKNOWN during that window.
+- Mouth releases the FIFO at speech end; the bridge restores `a2dp-sink`, the
+  listener reopens the FIFO once the bridge link is connected, and `gbt-audio`
+  selects `headset-head-unit-cvsd` 24–40 s later: journal
+  `17:27:55 -> 17:28:19`, `17:38:38 -> 17:39:08`, `17:40:57 -> 17:41:32`,
+  `17:42:18 -> 17:42:58` (all 2026-12-31 UTC; `journalctl --user -u
+  goluboytooth-audio.service`).
+- `checks/gbt-capture-health.py` sampled two of those switches while the listener
+  held the FIFO with `capture_flowing: false`: 17:28:11 UNKNOWN (first sample),
+  then GREEN at 17:33:15; 17:38:55 UNKNOWN, then GREEN at 17:45:02 on the camera
+  fallback. No `capture_error` and no strand; `~/.cache/gbt-capture-health.json`
+  cleared to `unhealthy_since: null` after each recovery.
+- Reading: the check is honest and the first-sample UNKNOWN is its designed
+  confirmation state, but the 24–40 s gap is a real capture blind spot after every
+  reply; it is not the documented 2.4 s. Resolver: gbt (bridge profile-switch
+  timing); speaker keeps camera fallback and the check as is.
+- The 17:44:31 listener FIFO->camera fallback was `SourceFloor` (restarts 12->13)
+  after the 17:42:58 HFP reopen carried room talk at low level; the camera is the
+  documented fallback and retries the FIFO after 600 s.
