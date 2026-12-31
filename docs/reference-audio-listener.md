@@ -57,9 +57,13 @@ edit away) plus the room's own forms "мускис", "муски" and "Муся"
 "муски" also sits inside "мускулы" (muscles) and "муся" inside "осуществляющемуся". The room
 was heard calling "эй мускис мускис" on 2026-12-23 04:27Z and addressing Mishe as "Муся" in
 dialogue, and neither woke it before. The full transcript stays in the day files. The watcher
-does no intent matching, reply templates, or model calls of its own, and its cursor
-(`spatial/work/household/speaker-calls.json`) sends a call once. While `quiet.flag` or
-`speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake.
+does no intent matching and no reply templates, but while
+`spatial/work/household/front.on` exists it also asks a small model
+(`tools/household_front.py`, Claude Haiku, 9 s limit) for one front-reply line — an answer, a
+re-question, a task acknowledgement, or silence — spoken at once and named in the message to
+`speaker`; any failure adds nothing and never blocks the wake. Its cursor
+(`spatial/work/household/speaker-calls.json`) sends a call once.
+While `quiet.flag` or `speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake.
 `no-ack.flag` in the same directory (touched 2026-12-31 after the household asked to remove
 the beep) refuses only the pre-recorded "Yes" clip: the call is still sent to the `speaker`
 mind, and spoken lines still play. Stop
