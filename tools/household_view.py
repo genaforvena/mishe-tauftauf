@@ -590,7 +590,14 @@ def phones_signal_lines():
         body_reason = None
         if isinstance(body_app, dict) and body_app.get("status") in ("silent", "unknown"):
             body_reason = str(body_app.get("reason") or "no receipt")
-            frags.append(f"body app {body_app.get('status')}: {body_reason}")
+            # The prefix already names the body and the fragment names the status;
+            # an echoed "Note3 body-app stream silent " lead spent the row cap on
+            # duplicate words and pushed the duration past the cut.
+            lead = re.sub(r"^Note3 body[- ]app stream silent ", "", body_reason, flags=re.I)
+            if lead != body_reason:
+                frags.append(f"body app {body_app.get('status')} {lead}")
+            else:
+                frags.append(f"body app {body_app.get('status')}: {body_reason}")
         status = part.get("status")
         if status == "ok":
             if part.get("note"):
@@ -610,7 +617,16 @@ def phones_signal_lines():
                     frags.append(f"ok, but {keep}")
         else:
             reason = str(part.get("reason") or "no reason recorded")
-            frags.append(f"{status or 'UNKNOWN'}: {reason}")
+            # "Note3 sampler row unknown: adb: adb rc=1: adb: device '<id>' not
+            # found" repeats unknown and spends the row cap on adb's own noise;
+            # name the sampler path and the fact once beside the body-app clause.
+            sampler = re.sub(r"^Note3 sampler row unknown:\s*", "", reason)
+            sampler = re.sub(r"^adb: adb rc=\d+: adb: device '[^']*' not found\s*",
+                             "adb device not found ", sampler)
+            if sampler != reason:
+                frags.append(f"sampler UNKNOWN: {sampler.strip()}")
+            else:
+                frags.append(f"{status or 'UNKNOWN'}: {reason}")
         if frags:
             base = prefix + "; ".join(frags)
             tail = ""
@@ -653,9 +669,19 @@ def _fit_phone_line(base, tail, limit=MAX_COLS):
     if budget <= 0:
         return tail[:limit]
     compact = re.sub(r"\s*\([^()]*\)", "", base)
-    for candidate in (base, compact):
-        if len(candidate) <= budget:
-            return candidate + tail
+    # A bracket hint can itself be longer than the space left: drop its
+    # parenthetical aside (USB product id) and the repeated "phone attached on"
+    # lead before giving up any base words, so the duration and both phone
+    # paths survive beside the actionable step.
+    tail_short = re.sub(r"\s*\([^()]*\)", "", tail)
+    tail_short = re.sub(r"\[\s*phone attached on ", "[", tail_short)
+    for candidate, tail_c in ((base, tail), (compact, tail), (base, tail_short), (compact, tail_short)):
+        budget = limit - len(tail_c)
+        if budget > 0 and len(candidate) <= budget:
+            return candidate + tail_c
+    budget = limit - len(tail_short)
+    if budget <= 0:
+        return tail_short[:limit]
     source = compact if len(compact) < len(base) else base
     cut = source[:budget]
     if len(source) > budget:
@@ -663,7 +689,7 @@ def _fit_phone_line(base, tail, limit=MAX_COLS):
     if cut.count("(") > cut.count(")"):
         cut = cut[:cut.rfind("(")].rstrip()
     cut = cut.rstrip(" ;,:")
-    return cut + tail
+    return cut + tail_short
 
 
 def note3_body_app_status():

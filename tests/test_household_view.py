@@ -2035,8 +2035,7 @@ def test_phones_signal_lines_name_a_silent_body_app_beside_ok_sampler(tmp_path, 
     detail.write_text(json.dumps({"note3": {"status": "ok", "body_app": body_app},
                                   "redmi10": {"status": "ok"}}))
     lines = hv.phones_signal_lines()
-    assert lines == ["  signal   note3 body app silent: "
-                     "Note3 body-app stream silent 43.5 days (light and RSSI)"]
+    assert lines == ["  signal   note3 body app silent 43.5 days (light and RSSI)"]
 
 
 def test_phones_signal_lines_live_body_app_adds_nothing(tmp_path, monkeypatch):
@@ -2074,7 +2073,7 @@ def test_phones_signal_lines_one_line_per_phone_so_pane_cut_keeps_both(tmp_path,
                     "reason": "Redmi10 phone last sent a row at 19:37:52Z (74.3 h ago)"}}))
     lines = hv.phones_signal_lines()
     assert len(lines) == 2
-    assert lines[0].startswith("  signal   note3 body app silent:")
+    assert lines[0].startswith("  signal   note3 body app silent 59.7 days")
     assert "ok, but sampler fresh" in lines[0]
     assert lines[1].startswith("  signal   redmi10 stale: Redmi10 phone last sent")
 
@@ -2096,7 +2095,8 @@ def test_phones_signal_lines_do_not_repeat_the_body_app_reason_inside_the_ok_not
                     "reason": "Redmi10 phone last sent a row at 19:37:52Z (74.4 h ago)"}}))
     lines = hv.phones_signal_lines()
     assert len(lines) == 2
-    assert lines[0].count("body-app stream silent") == 1
+    assert lines[0].count("body app silent") == 1
+    assert "59.7 days" in lines[0]
     assert lines[0].endswith("the raw light above comes from the sampler only")
     assert len(lines[0]) <= hv.MAX_COLS
     assert lines[1].startswith("  signal   redmi10 stale:")
@@ -2124,6 +2124,10 @@ def test_phones_signal_lines_keep_actionable_bracket_hint_when_capped(tmp_path, 
     assert len(lines[0]) <= hv.MAX_COLS
     assert "enable USB debugging on the phone]" in lines[0]
     assert lines[0].endswith("]")
+    # The duration and the two separate paths (body app vs adb sampler) must
+    # survive beside the hint, not be replaced by duplicate wording.
+    assert "body app silent 3.6 days" in lines[0], lines[0]
+    assert "sampler UNKNOWN: adb device not found" in lines[0], lines[0]
     assert lines[1].startswith("  signal   redmi10 stale:")
 
 
