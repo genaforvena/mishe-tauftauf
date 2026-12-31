@@ -1116,7 +1116,9 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
 
 def _windows_by_bytes(rows: list[Row], position: int, count: int,
                       want: int, claimed_end: int | None = None,
-                      prefix: Sequence[int] | None = None) -> list[tuple[int, int]]:
+                      prefix: Sequence[int] | None = None,
+                      accept: tuple[int, int, int | None] | None = None,
+                      ) -> list[tuple[int, int]]:
     """Every window of ``count`` rows whose bytes are the ones a receipt claims.
 
     The search is bounded to the neighbourhood of the window the receipt's own
@@ -1147,6 +1149,16 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
     first_limit = min(len(rows), position + limit)
     if claimed_end is not None:
         first_limit = min(first_limit, claimed_end - count + 1)
+    # A caller that only needs the first window whose start leaves an earlier
+    # receipt aligned (``accept = (min_start, anchor_count, anchor_want)``)
+    # passes that bound here: starts below either limit can never qualify, so
+    # they are cut out of the span, and the search returns on the first hit
+    # instead of building the whole list.  This is the lost-receipt branch of
+    # the consistency walk; on redmi10 it ran ~52 matching windows per call
+    # and threw away all but the first anchored one.
+    if accept is not None:
+        min_start, anchor_count, _anchor_want = accept
+        low = max(low, min_start, anchor_count)
     if prefix is None:
         prefix = body_bytes_prefix(rows)
     matches: list[tuple[int, int]] = []
@@ -1183,6 +1195,14 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
         stop = min(rows_len, first + count)
         last = bisect.bisect_left(prefix, target, first + 1, stop + 1)
         if last <= stop and prefix[last] == target:
+            if accept is not None:
+                anchor_want = accept[2]
+                anchor_count = accept[1]
+                if (anchor_want is not None
+                        and prefix[first] - prefix[first - anchor_count]
+                        != anchor_want):
+                    continue
+                return [(first, last - 1)]
             matches.append((first, last - 1))
     return matches
 
@@ -1414,25 +1434,15 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
             before_receipt = receipts[before]
             before_count = before_receipt.records
             before_want = before_receipt.byte_count
-            placed = False
-            for start, _last in _windows_by_bytes(rows, pos - count, count,
-                                                  want, pos, prefix=prefix):
-                if start < counts[j]:
-                    continue
-                if before_want is None:
-                    if start - before_count >= 0:
-                        placed = True
-                        break
-                    continue
-                if (start - before_count >= 0
-                        and prefix[start] - prefix[start - before_count]
-                        == before_want):
-                    placed = True
-                    break
-            if not placed:
+            found = _windows_by_bytes(rows, pos - count, count,
+                                      want, pos, prefix=prefix,
+                                      accept=(counts[j], before_count,
+                                              before_want))
+            if not found:
                 pending.append((offset, j, run_hi))
                 result = False
                 break
+            start = found[0][0]
             # The chosen window ends at `start`; the loop next checks the
             # receipt before this one at `start` (and will match by the
             # test just made).
