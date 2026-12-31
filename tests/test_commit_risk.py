@@ -132,6 +132,18 @@ class CommitRiskTests(unittest.TestCase):
         self.assertIsNone(cr.system0(["src/mishe_tauftauf/novice.py",
                                       "src/mishe_tauftauf/owed.py"]))
 
+    def test_snapshot_reader_main_decides_without_a_model(self):
+        # Whole-ledger replay 2026-12-31: 2 escalations settled (offers 0.46/0.49 and
+        # finals both `ordinary`), 5 system1 rows re-derived `ordinary`, 0 new
+        # disagreements, 0 System 0 flips, 0 stale rows, 0 missing commits.
+        path = "rust/mishe-snapshot/src/main.rs"
+        self.assertEqual(cr.system0([path]), "ordinary")
+        self.assertEqual(cr.system0([path, "tests/test_snapshot.py"]), "ordinary")
+        # Exact file, not a mishe-snapshot* family: a sibling stays residual.
+        self.assertIsNone(cr.system0([path, "rust/mishe-snapshot/src/project.rs"]))
+        # A snapshot change that also moves dispatch code still goes to the model.
+        self.assertIsNone(cr.system0([path, "src/mishe_tauftauf/owed.py"]))
+
     def test_ledger_backed_exact_lookups_decide_without_a_model(self):
         checks = (
             ("tools/house_view.py", "ordinary"),

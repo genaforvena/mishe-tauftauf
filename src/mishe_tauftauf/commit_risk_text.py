@@ -342,10 +342,15 @@ RULES = (
     ("ordinary", re.compile(r"^src/mishe_tauftauf/tool_ledger_text\.py\Z")),
     # rust/mishe-snapshot is the read-only snapshot reader beside the already-ruled
     # rust/mishe-role-view crate; its caller (`mishe snapshot`) names what it reads. Every
-    # model offer on src/main.rs is `ordinary` (5 system1 rows, 0.81-0.99, no escape). Held
-    # from a rule: the 2 row-level disagreements are among sources whose extracted-path
-    # sets no longer replay exactly, so a rule's effect here cannot be measured cleanly.
-    # Revisit when sourced paths replay exactly; until then it stays with the model.
+    # one of the 7 ledger rows touching src/main.rs carries the model offer `ordinary`, no
+    # escape: 5 decided system1 rows (0.81-0.99) and 2 escalations (0.46/0.49) whose mind
+    # final_label is `ordinary`. Re-checked 2026-12-31 over the whole 6 477-row ledger using
+    # the production path extraction: all 7 rows replay with exact path sets (recorded
+    # n_paths matches), and adding this exact file settles the 2 escalations with 0 new
+    # disagreements, 0 System 0 flips, 0 stale rows and 0 missing commits. Exact file, not a
+    # mishe-snapshot* family: a sibling stays with the model, and a mixed path set with
+    # dispatch or delivery code still escalates.
+    ("ordinary", re.compile(r"^rust/mishe-snapshot/src/main\.rs\Z")),
     ("routine", re.compile(r"^(docs/|tests/|checks/|.*\.md\Z)")),
 )
 
