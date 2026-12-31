@@ -178,3 +178,19 @@ def test_a_fall_through_times_each_lane_separately(site):
     rows = {r["provider"]: r for r in wake_rows(site, since=0.0) if r["wake"] == "k6"}
     assert rows["routerai"]["wake_seconds"] == 10.0
     assert rows["claude"]["wake_seconds"] == 45.0
+
+
+def test_a_stream_older_than_the_window_is_never_opened(site):
+    # The body would raise a decode error if read; the mtime filter must skip it
+    # before opening (the live wakes dir holds 94k streams / 19 GB).
+    import os
+    import time
+
+    now = time.time()
+    old = site / "wake-k-bad.prompt.out.jsonl"
+    old.write_bytes(b"\xff\xfe not utf-8\n")
+    os.utime(old, (now - 7200, now - 7200))
+    recent = _stream(site, "k-new", [_assistant("routerai", "inclusionai/ling-3.1-flash", now, (1, 1, 1, 0), 1.0)])
+    os.utime(recent, (now, now))
+    rows = wake_rows(site, since=now - 3600.0)
+    assert [r["wake"] for r in rows] == ["k-new"]

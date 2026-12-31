@@ -29,7 +29,6 @@ Output is one JSON object per line with ``--json``; the default is a table.
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import sys
@@ -50,11 +49,30 @@ def wake_rows(wake_dir: Path, since: float = 0.0):
 
     Returns rows in wake-completion order. A wake whose stream decodes to no
     usage turn at all is skipped (the collector's Unparsed lane covers
-    undecodable files).
+    undecodable files). Only streams whose mtime is at or after ``since`` are
+    opened: the wake streams directory holds tens of thousands of files and
+    gigabytes, so reading the whole history to return the last hour made
+    ``--hours 1`` take minutes (2026-12-31: >120 s on 94,698 files / 19 GB).
     """
     rows = []
-    stream_paths = sorted(glob.glob(str(wake_dir / ("wake-*" + STREAM_SUFFIX))), key=os.path.getmtime)
-    for stream in stream_paths:
+    streams = []
+    try:
+        with os.scandir(wake_dir) as entries:
+            for entry in entries:
+                name = entry.name
+                if not name.startswith("wake-") or not name.endswith(STREAM_SUFFIX):
+                    continue
+                try:
+                    mtime = entry.stat().st_mtime
+                except OSError:
+                    continue
+                if mtime < since:
+                    continue
+                streams.append((mtime, entry.path))
+    except OSError:
+        return []
+    streams.sort(key=lambda item: item[0])
+    for stream_mtime, stream in streams:
         base = os.path.basename(stream)
         wake_key = base[: -len(STREAM_SUFFIX)].removeprefix("wake-")
         if not wake_key:
@@ -119,10 +137,10 @@ def wake_rows(wake_dir: Path, since: float = 0.0):
                     "measured": (unpriced == 0 and vals["turns"] > 0) if len(per_model) == 1 else None,
                     "wake_seconds": round(seconds, 1) if seconds is not None else None,
                     "cache_share": (vals["cache_read"] / usage_total) if usage_total > 0 else None,
-                    "stream_mtime": os.path.getmtime(stream),
+                    "stream_mtime": stream_mtime,
                 }
             )
-    return [r for r in rows if r["stream_mtime"] >= since]
+    return rows
 
 
 def main(argv=None):
