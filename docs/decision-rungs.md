@@ -1245,6 +1245,11 @@ decision provider's config and ledger. The view computes no budget: a missing, s
 live numbers, and it never reads or prints the provider key. `spend` is reserved decision cost from the ledger, not the shared RouterAI key balance;
 no rubles conversion is claimed.
 
+The 50-credit decision budget was superseded on 2026-12-31: the owner directed that Mishe may spend the whole RouterAI balance
+(pay-as-you-go). The LLM line's `spend_limit` is `null` (no cap below the key balance) and the decision provider config's
+`spend_limit` is raised to the whole-balance ceiling (1,000,000) from 50; the daily call cap (2000, sized from the per-token price)
+still paces calls so a day's spend is bounded. The `decision-budget-50-rub` initiative is retired as superseded by that instruction.
+
 
 ## Measured saving
 
