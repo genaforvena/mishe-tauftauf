@@ -2612,9 +2612,28 @@ def _fit_lines(lines, max_rows):
                 if real_above > s:
                     tail = max(tail, e - real_above)
         end_keep = e - tail if tail else e
+        # Transcript header rows are status, not transcript text: DIGEST and the
+        # no-transcript/UNKNOWN status are never dropped, and LISTENER (which
+        # repeats SOUND above) is the only header row the shrink may drop. Kept
+        # as a boundary so the cut cannot hide them behind a note claiming
+        # transcript lines were cut (2026-12-31 live pane: "2 more transcript
+        # line(s) cut" beside "no transcript yet", DIGEST line gone).
+        if label == "transcript line(s)":
+            protected = next((i for i in range(s + keep_head, end_keep)
+                              if rows[i].startswith(("  DIGEST", "  today:",
+                                                     "  no transcript yet", "  transcript UNKNOWN"))),
+                             None)
+            if protected is not None:
+                end_keep = protected
         dropped = max(0, end_keep - (s + keep_head))
         if dropped <= 0:
             return False
+        if label == "transcript line(s)":
+            dropped_rows = rows[s + keep_head:end_keep]
+            if dropped_rows and all(
+                    r.startswith(("  LISTENER", "  DIGEST", "  today:")) or not r.strip()
+                    for r in dropped_rows):
+                label = "transcript header line(s)"
         note = ("  ... %d more %s cut to fit the pane" % (dropped, label))[:MAX_COLS]
         rows = rows[:s + keep_head] + [note] + rows[end_keep:e] + rows[e:]
         return True
@@ -2660,39 +2679,15 @@ def _fit_lines(lines, max_rows):
     if tail_at is not None:
         tail = rows[tail_at:]
         note_at = next((i for i, r in enumerate(rows)
-                        if "transcript line(s) cut" in r), None)
-        # Keep the transcript section's header, shrink omission note, the newest
-        # real transcript line, and the budget's "not shown" note together, so
-        # trimming older head rows cannot drop the transcript the passes kept.
-        keep_from = note_at
-        if note_at is not None and note_at > 0 and rows[note_at - 1].startswith("TEXT AROUND US"):
-            keep_from = note_at - 1
+                        if "transcript line(s) cut" in r or "transcript header line(s) cut" in r), None)
+        # Keep the already-shrunk transcript section whole (its header, omission
+        # note, DIGEST/status rows and newest line), so trimming older head rows
+        # cannot drop any of them.
         if note_at is not None:
-            # extend to include the budget "not shown" note and the real line above it
-            end = note_at + 1
-            budget_note = next((i for i in range(note_at + 1, min(tail_at, note_at + 6))
-                                if "not shown to fit the pane" in rows[i]), None)
-            if budget_note is not None:
-                end = budget_note + 1
-                # also keep the real transcript line just before budget_note
-                real_above = budget_note - 1
-                while real_above > note_at and not rows[real_above].strip():
-                    real_above -= 1
-                if real_above > note_at and not rows[real_above].startswith("  ..."):
-                    keep_from = min(keep_from, real_above)
-            else:
-                # No budget note: keep the newest real transcript line after the
-                # shrink note (and its trailing blank) so the preserved line survives.
-                j = note_at + 1
-                while j < tail_at and (rows[j].startswith("  ...") or not rows[j].strip()):
-                    j += 1
-                if j < tail_at and rows[j].startswith("  "):
-                    end = j + 1
-                    # include trailing blank if present
-                    if end < tail_at and not rows[end].strip():
-                        end += 1
-            transcript = rows[keep_from:end]
+            keep_from = note_at - 1 if note_at > 0 and rows[note_at - 1].startswith("TEXT AROUND US") else note_at
+            transcript = rows[keep_from:tail_at]
         else:
+            keep_from = None
             transcript = []
         head = rows[:keep_from] if note_at is not None else rows[:tail_at]
         def _protected(r):
@@ -2745,7 +2740,8 @@ def _fit_lines(lines, max_rows):
             for i, r in enumerate(rows_head):
                 if r.startswith(("PHONES", "  signal", "  phone bodies",
                                  "SIGNAL VALIDITY", "SOUND, VOICE", "  MOUTH",
-                                 "TEXT AROUND US")):
+                                 "TEXT AROUND US", "  DIGEST", "  no transcript yet",
+                                 "  transcript UNKNOWN")):
                     core.add(i)
                 if r.startswith("SIGNAL VALIDITY") and i + 1 < len(rows_head):
                     core.add(i + 1)

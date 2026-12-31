@@ -2643,6 +2643,46 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
     assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
 
 
+def test_fit_no_transcript_keeps_digest_and_names_header_cut():
+    # 2026-12-31 live 41-row pane: with no transcript yet, the deeper shrink
+    # dropped the section's LISTENER and DIGEST header rows and labelled them
+    # "2 more transcript line(s) cut to fit the pane" right above
+    # "no transcript yet", hiding the digest delivery line.
+    lines = (
+        ["MISHE SENSES 00:00:00Z header", ""]
+        + [f"box row {i}" for i in range(10)]
+        + ["PHONES", "  signal   note3 body app silent", "  signal   redmi10 stale",
+           "  phone bodies: 0 of 2 current", "  note3    UNKNOWN (sampler row 56s old)",
+           "  redmi10  last known battery=80% charging=no", "",
+           "SIGNAL VALIDITY (one verdict is a reading, not a stable state)",
+           "  budget-claude: 6 verdict flips in 7d, GREEN in 37% of 8 verdicts",
+           "  budget-claude 7d forecast: UNKNOWN (no fresh 7d budget row)",
+           "  budget-codex 7d forecast: UNKNOWN (no fresh 7d budget row)",
+           "SOUND, VOICE, SENSOR FEEDS",
+           "  LISTENER: LISTENING, coverage GREEN",
+           "  MOUTH: UNKNOWN — quiet room, nothing to judge, not a fault",
+           "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+           "  LISTENER: LISTENING, coverage GREEN",
+           "  DIGEST: delivered (delivered, 91 min ago)",
+           "  no transcript yet",
+           "",
+           "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+           "  DAYLIGHT bedroom  ▃▃▃",
+           "  DAYLIGHT living room  ▁▁▁",
+           "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess.",
+           "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing",
+           "PATTERNS: stale (pattern scores older than 48 h)  BRUNO: UNKNOWN."]
+    )
+    out = hv._fit_lines(lines, 24)
+    assert len(out) <= 24, out
+    joined = "\n".join(out)
+    assert "no transcript yet" in joined, joined
+    assert "DIGEST: delivered (delivered, 91 min ago)" in joined, joined
+    assert "transcript line(s) cut" not in joined, joined
+    assert "1 more transcript header line(s) cut to fit the pane" in joined, joined
+    assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
+
+
 def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
     # 2026-12-25 live 41-row frame: the closing fallback dropped both DAYLIGHT
     # curve rows (unprotected) while keeping the "hours 00Z..23Z" legend and
