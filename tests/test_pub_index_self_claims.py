@@ -456,3 +456,34 @@ def test_a_page_fallback_short_of_the_claimed_count_stays_unknown(monkeypatch):
             "https://dev.to", "key",
             [{"id": 42, "comments_count": 3, "url": "https://dev.to/u/a-post"}],
             {"owner"})
+
+
+def test_bodies_from_listing_makes_no_per_article_requests(monkeypatch):
+    """Every row's listing body is used as-is; no per-article GET is made.
+
+    Measured 2026-12-31: the account listing carries body_markdown identical to
+    the per-article endpoint for every row; hundreds of extra reads tripped
+    DEV's 429 limit and left the index checks UNKNOWN.
+    """
+    def fail(*args, **kwargs):
+        raise AssertionError("read_article called for a row carrying a body")
+    monkeypatch.setattr(check, "read_article", fail)
+    articles = [{"id": 1, "body_markdown": "one"},
+                {"id": 2, "body_markdown": ""}]
+    assert check.bodies_from_listing(articles, "https://dev.to", "key") == {
+        "1": "one", "2": ""}
+
+
+def test_bodies_from_listing_reads_only_rows_without_a_body(monkeypatch):
+    """A listing row missing its body still falls back to the article read."""
+    calls = []
+
+    def fake(base, key, article_id, row=None):
+        calls.append(article_id)
+        return {"body_markdown": "fetched"}
+
+    monkeypatch.setattr(check, "read_article", fake)
+    articles = [{"id": 1, "body_markdown": "one"}, {"id": 2}]
+    assert check.bodies_from_listing(articles, "https://dev.to", "key") == {
+        "1": "one", "2": "fetched"}
+    assert calls == [2]

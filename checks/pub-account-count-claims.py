@@ -68,7 +68,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 GREEN = "GREEN"
@@ -466,17 +465,19 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("the account reports no published articles")
             bodies = {}
             descriptions = {}
-            # The bodies are one request each and the account grows every week;
-            # read them concurrently (bounded) so the run stays inside the
-            # unit's 300 s timeout.  A failed read still raises, which is
-            # reported as UNKNOWN.  The same shape as pub-plant-state-claims.
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                full = list(pool.map(
-                    lambda article: read_article(base, key, article["id"], article),
-                    published))
-            for article, one in zip(published, full):
-                bodies[str(article["id"])] = one.get("body_markdown") or ""
-                description = one.get("description")
+            # The listing already carries every row's body_markdown and
+            # description (measured 2026-12-31: identical to the per-article
+            # endpoint). Fetch one article only when its listing row lacks a
+            # body, so a run makes one request instead of hundreds and does
+            # not trip DEV's 429 rate limit.
+            for article in published:
+                body = article.get("body_markdown")
+                description = article.get("description")
+                if not isinstance(body, str):
+                    one = read_article(base, key, article["id"], article)
+                    body = one.get("body_markdown")
+                    description = one.get("description")
+                bodies[str(article["id"])] = body or ""
                 if isinstance(description, str) and description.strip():
                     descriptions[str(article["id"])] = description
     except Exception as error:

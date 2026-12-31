@@ -176,6 +176,25 @@ def read_article(base: str, key: str, article_id: int,
     return payload
 
 
+def bodies_from_listing(articles: list[dict], base: str, key: str) -> dict[str, str]:
+    """Every article body, from the account listing and only where absent on disk.
+
+    The account listing already carries ``body_markdown`` for each row (measured
+    2026-12-31: all 759 rows, identical to the per-article endpoint). Reading one
+    article per row cost hundreds of extra requests and tripped DEV's 429 rate
+    limit; the per-article read stays only as a fallback for a row without a
+    body.
+    """
+    bodies: dict[str, str] = {}
+    for article in articles:
+        body = article.get("body_markdown")
+        if not isinstance(body, str):
+            body = read_article(base, key, article["id"], article).get(
+                "body_markdown") or ""
+        bodies[str(article["id"])] = body
+    return bodies
+
+
 def read_key(env_file: str) -> str:
     """The account key, from the site's own credentials file.
 
@@ -606,15 +625,14 @@ def main(argv: list[str] | None = None) -> int:
         if not published:
             raise ValueError("the account reports no published articles")
         rows_by_id = {str(a["id"]): a for a in published_articles}
-        index = read_article(base, key, args.index_id,
-                             rows_by_id.get(str(args.index_id)))
+        index_row = rows_by_id.get(str(args.index_id))
+        index = (index_row if index_row is not None
+                 and isinstance(index_row.get("body_markdown"), str)
+                 else read_article(base, key, args.index_id, index_row))
         index_body = index.get("body_markdown")
         if not isinstance(index_body, str):
             raise ValueError("the index page carries no body")
-        bodies = {}
-        for article in published:
-            bodies[str(article["id"])] = read_article(
-                base, key, article["id"], article).get("body_markdown") or ""
+        bodies = bodies_from_listing(published, base, key)
         owned = {USER}
         threads, total_comments, reader_comments, people = read_threads(
             base, key, published, owned)

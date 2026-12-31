@@ -367,20 +367,25 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("the account reports no published articles")
         rows = {str(a["id"]): a for a in articles}
         if args.page_id is not None:
-            page = m.read_article(base, key, args.page_id, rows.get(str(args.page_id)))
+            row = rows.get(str(args.page_id))
+            page = (row if row is not None
+                    and isinstance(row.get("body_markdown"), str)
+                    else m.read_article(base, key, args.page_id, row))
             body = page.get("body_markdown")
             if not isinstance(body, str) or not body:
                 raise ValueError("page %d carries no body" % args.page_id)
             text, added = refresh_page(body, articles, args.stamp), 0
         else:
-            page = m.read_article(base, key, args.index_id, rows.get(str(args.index_id)))
+            row = rows.get(str(args.index_id))
+            page = (row if row is not None
+                    and isinstance(row.get("body_markdown"), str)
+                    else m.read_article(base, key, args.index_id, row))
             body = page.get("body_markdown")
             if not isinstance(body, str):
                 raise ValueError("the index page carries no body")
             threads, total, reader, people = m.read_threads(
                 base, key, published, {m.USER})
-            bodies = {str(a["id"]): m.read_article(base, key, a["id"], a).get(
-                "body_markdown") or "" for a in published}
+            bodies = m.bodies_from_listing(published, base, key)
             counts = {"threads": len(threads), "total": total, "reader": reader,
                       "people": people,
                       "first": m.count_notices(bodies, 1),
