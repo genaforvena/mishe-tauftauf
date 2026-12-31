@@ -706,7 +706,10 @@ reoffer is removed — and a signal that reads clear again has the leftover reof
 too. A reoffer is a level check: if its signal reads clear when the owed check evaluates
 the due intention, the intention is retired without starting a wake. Resolve or
 disposition the standing fault, or acknowledge its incident wait, instead of re-yielding
-on the same condition.
+on the same condition. The reoffer note names the exact `mishe disposition set NAME known
+--owner ROLE --evidence ... --ttl-hours ...` command so an expected or blocked reading can
+be answered from the wake itself (a wall sentence saying "dispositioned" is not a record
+and does not clear the coverage cause; 2026-12-31).
 
 The disposition's `owner` names the person or role accountable for the finding. The
 subscriber arms the recheck at settlement while the known disposition is still active.

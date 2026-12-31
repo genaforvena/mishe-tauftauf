@@ -485,6 +485,22 @@ def test_a_cooled_free_route_is_no_evidence_for_the_short_idle_pace(tmp_path):
     assert yielding.idle_delay(home, "genome", 1000, yielding.DEFAULT_IDLE_SECONDS) == yielding.DEFAULT_IDLE_SECONDS
 
 
+def test_reoffer_note_carries_the_exact_disposition_command(tmp_path):
+    # A generic "investigate or disposition it" note left a resolver writing its answer in
+    # wall prose while signal-coverage stayed RED; after a DM with the literal command three
+    # owners recorded dispositions within 20 min (2026-12-31 wake-health). The re-offer note
+    # now names the owner and the command so the wake is executable on its own.
+    home = tmp_path / "site"; home.mkdir()
+    signal_store.register(home, "household-mouth", max_age=900, subscribers=["senses"], reoffer=3600, now=10)
+    signal_store.observe_unknown(home, "household-mouth", now=10,
+                                 reason="quiet room, nothing to judge, not a fault", source="test")
+    _open(home, "senses", "wake-s-1"); _settle(home, "senses", "wake-s-1", 20)
+    rows = {e["id"]: e for e in intentions.list_(home, "senses")}
+    note = rows["reoffer-household-mouth"]["note"]
+    assert "mishe disposition set household-mouth known --owner senses" in note
+    assert "--evidence" in note and "--ttl-hours" in note
+
+
 def test_a_free_route_without_provider_credential_is_no_capacity(tmp_path, monkeypatch):
     # openrouter free routes stayed in the roster with OPENROUTER_API_KEY unset: the ledger
     # called them FREE and has_free_route counted them as capacity, while admission refused

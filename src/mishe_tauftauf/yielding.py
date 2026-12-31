@@ -329,7 +329,10 @@ def settle(home, role: str, key: str, *, text: str, result: str, now: float,
                 scheduled = _existing_due.get(f"reoffer-{name}")
                 intentions.add(home, role, f"reoffer-{name}",
                                due=scheduled if scheduled is not None else now + entry["reoffer"],
-                               note=f"signal {name} is still not clear; investigate or disposition it")
+                               note=f"signal {name} is still not clear; if the reading is expected or "
+                                    f"blocked, record the answer with `mishe disposition set {name} known "
+                                    f"--owner {role} --evidence '<why it is expected/blocked>' "
+                                    f"--ttl-hours <hours>`; otherwise investigate the cause")
         else:                                             # clear again: the re-offer is residue, not a standing fault
             intentions.remove(home, role, f"reoffer-{name}")
             intentions.remove(home, role, f"disposition-{name}")
