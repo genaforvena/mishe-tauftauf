@@ -73,10 +73,14 @@ producer), so a 600 s period keeps it fresh. A role whose candidate reads an acc
 therefore never routes on stale evidence. Roles whose candidates are all free models or the
 Claude safety net read no window and are unaffected. When a fresh window's `reset_at` falls
 inside the timer period, the wrapper invalidates opencode-go's ~5-minute OMP usage cache
-near the reset and schedules one transient start of the budget service shortly after it, so
-the reading lands on the refilled window instead of leaving the account STALE until the next
-regular tick (2026-12-20 01:48-01:57Z: 10 go-a selects spilled while the 5h window reset
-passed between ticks; 11:48-11:54Z: 2 more).
+near the reset and schedules a transient start of the budget service shortly after every
+such reset (not only the earliest one), so the reading lands on the refilled window instead
+of leaving the account STALE until the next regular tick (2026-12-20 01:48-01:57Z: 10 go-a
+selects spilled while the 5h window reset passed between ticks; 11:48-11:54Z: 2 more). When
+a tick straddles a reset and the published window is still non-FRESH with its reset just
+passed (the provider still described the expired window at 2026-12-31 13:03:01Z, 8 s after
+the 13:02:53Z reset), the wrapper schedules one short retry (+60 s) to re-read the refilled
+window in the same period instead of waiting for the next tick.
 
 Each account row carries `source_observed_at`: when that account's source last spoke (the
 native tap's own `observed_at` for claude, the engine row's `observed_at` otherwise), never
