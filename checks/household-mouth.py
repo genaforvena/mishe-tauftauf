@@ -46,6 +46,10 @@ SPEAKER = "gbt-speaker-usage"
 WINDOW_S = 900.0
 #: A speaker reading older than this cannot say what the bridge was doing when a line played.
 READING_MAX_AGE_S = 900.0
+#: How long a call may sit with no line before "no line yet" is not yet evidence of silence.
+#: Measured 2026-12-31: spoken answer latency after a wake-speaker call ranged 4-585 s; four
+#: answered calls replied at 354-361 s, longer than an earlier 300 s pairing window assumed.
+REPLY_GRACE_S = 660.0
 
 
 def _rows(path: Path, since: float, key: str = "t") -> list[dict] | None:
@@ -184,10 +188,16 @@ def _last_line_note(last: dict | None, now: float, window_s: float,
     if heard is None:
         return f"{tail} — quiet room, nothing to judge, not a fault"
     if reached is not None:
+        age = now - heard["t"]
+        if age < REPLY_GRACE_S:
+            return (f"{tail} but the room was heard at {_when_text(heard['t'], now)} "
+                    f"({_age_text(age)}) and the call reached the speaker mind "
+                    f"(wake-speaker entry {reached}); no line yet — a reply can take several "
+                    "minutes (observed up to ~10 min after a call), so not a fault yet")
         return (f"{tail} but the room was heard at {_when_text(heard['t'], now)} "
-                f"({_age_text(now - heard['t'])}) and the call reached the speaker mind "
-                f"(wake-speaker entry {reached}); no line followed, which is the mind's choice "
-                "to answer, not a call-path fault")
+                f"({_age_text(age)}) and the call reached the speaker mind "
+                f"(wake-speaker entry {reached}); no line followed after the reply window, "
+                "not a call-path fault")
     return (f"{tail} but the room was heard at {_when_text(heard['t'], now)} "
             f"({_age_text(now - heard['t'])}) and nothing was spoken back: check the call "
             "path (listener to call watcher to mouth), not the room")

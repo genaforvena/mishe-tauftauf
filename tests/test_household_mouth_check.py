@@ -315,7 +315,23 @@ def test_heard_call_that_reached_the_speaker_mind_is_not_a_call_path_fault(tmp_p
     r = hm.measure(site, now=NOW)
     assert r["verdict"] == hm.UNKNOWN
     assert "reached the speaker mind" in r["why"] and "318641" in r["why"], r["why"]
+    assert "no line yet" in r["why"], r["why"]
     assert "check the call path" not in r["why"]
+
+
+def test_recent_woken_call_is_not_yet_a_silence_choice(tmp_path):
+    """A reply takes minutes: 2026-12-31 four answered calls replied at 354-361 s after the
+    call. Inside REPLY_GRACE_S the note must say 'no line yet', not claim a chosen silence."""
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 120)])
+    _talk(site, [(NOW - 90, "это миша")])
+    log = site / "spatial" / "work" / "household" / "call-watcher.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({"t": NOW - 90, "action": "wake-speaker", "ack": False,
+                               "entry": "318654", "rows": 14}) + "\n", encoding="utf-8")
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN
+    assert "no line yet" in r["why"] and "not a fault yet" in r["why"], r["why"]
+    assert "mind's choice" not in r["why"], r["why"]
 
 
 def test_heard_call_without_a_wake_still_points_at_the_call_path(tmp_path):
