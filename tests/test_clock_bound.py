@@ -762,6 +762,67 @@ class ByteWitnessTests(unittest.TestCase):
                          len(rows))
 
 
+    def test_an_adjacent_journal_swap_is_paired_by_its_byte_witness(self):
+        # Two concurrent POSTs can land their journal lines in the opposite
+        # order to their lane rows.  Journal order is [late, early], lane
+        # order is [early, late]; both witnesses match only that assignment,
+        # so the pairing places both without reporting either as ambiguous.
+        rows = clock_bound.parse_rows(_rows([
+            (seq, 1000, "x" * seq) for seq in range(1, 7)
+        ]))
+        early = clock_bound.Receipt(1005.1, 3, "redmi10", "observations",
+                                    sum(clock_bound.post_body_bytes(row)
+                                        for row in rows[0:3]))
+        late = clock_bound.Receipt(1005.2, 3, "redmi10", "observations",
+                                   sum(clock_bound.post_body_bytes(row)
+                                       for row in rows[3:6]))
+        pairing = clock_bound.pair_lane(rows, [late, early])
+        self.assertEqual(pairing.unpaired_rows, 0)
+        self.assertEqual(pairing.interior_rows, 0)
+        self.assertEqual(len(pairing.repairs), 1)
+        self.assertEqual(pairing.repairs[0]["resolution"], "reordered")
+        self.assertEqual([row.seq for row in pairing.chunks[0].rows],
+                         [1, 2, 3])
+        self.assertEqual(pairing.chunks[0].receipt.host_epoch, 1005.1)
+        self.assertEqual([row.seq for row in pairing.chunks[1].rows],
+                         [4, 5, 6])
+        self.assertEqual(pairing.chunks[1].receipt.host_epoch, 1005.2)
+        self.assertEqual(clock_bound.verify_pairing(pairing.chunks)["status"],
+                         "verified")
+
+    def test_repairs_survive_more_than_one_lost_receipt_in_the_lane(self):
+        # A candidate window for one gap must be judged against earlier
+        # receipts that may themselves sit beside another lost receipt.
+        # Receipts own rows 1-3, 6-8 and 11-14; rows 4-5 and 9-10 are the
+        # two gaps no receipt sums to.  Both repairs must be proven, not
+        # rejected because the strict walk hits the older gap.
+        rows = clock_bound.parse_rows(_rows([
+            (seq, 1000, "x" * seq) for seq in range(1, 15)
+        ]))
+
+        def receipt(moment, start, stop):
+            return clock_bound.Receipt(
+                moment, stop - start, "redmi10", "observations",
+                sum(clock_bound.post_body_bytes(row)
+                    for row in rows[start:stop]))
+
+        receipts = [receipt(1005.1, 0, 3), receipt(1005.2, 5, 8),
+                    receipt(1005.3, 10, 14)]
+        pairing = clock_bound.pair_lane(rows, receipts)
+        self.assertEqual([row.seq for row in pairing.chunks[0].rows],
+                         [1, 2, 3])
+        self.assertEqual([row.seq for row in pairing.chunks[1].rows],
+                         [6, 7, 8])
+        self.assertEqual([row.seq for row in pairing.chunks[2].rows],
+                         [11, 12, 13, 14])
+        self.assertEqual(pairing.head_rows, 0)
+        self.assertEqual(pairing.interior_rows, 4)
+        self.assertEqual(pairing.unpaired_rows, 4)
+        self.assertEqual([r["resolution"] for r in pairing.repairs],
+                         ["realigned", "realigned"])
+        self.assertEqual(clock_bound.verify_pairing(pairing.chunks)["status"],
+                         "verified")
+
     def test_a_matching_window_is_found_even_when_the_full_window_is_too_big(self):
         # Rows grow by one byte each, so at the search's low edge the full
         # two-row window is already larger than the wanted sum - but a match

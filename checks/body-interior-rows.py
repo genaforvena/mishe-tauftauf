@@ -65,6 +65,10 @@ def resolve_body_home(home: Path) -> tuple[Path | None, str]:
 
 
 ATTEMPTS = 3
+# A repair the byte witness proved: rows placed where the bytes say they
+# belong (a lost receipt's rows left unpaired, or two concurrent POSTs whose
+# journal lines landed in the opposite order to their lane rows).
+RESOLVED_REPAIRS = {"realigned", "reordered"}
 
 
 def read_pairing(rows_path: Path, writes_path: Path,
@@ -94,7 +98,7 @@ def evaluate(home: Path, node: str) -> tuple[int, str]:
         if pairing is None:
             return 3, f"UNKNOWN: {error}"
         unresolved = [r for r in pairing.repairs
-                      if r.get("resolution") != "realigned"]
+                      if r.get("resolution") not in RESOLVED_REPAIRS]
         if not unresolved and pairing.interior_rows > 0:
             return 2, (f"RED: {pairing.interior_rows} interior rows unpaired in "
                        f"lane for {node} ({pairing.head_rows} host-written head "
@@ -106,7 +110,8 @@ def evaluate(home: Path, node: str) -> tuple[int, str]:
         # The two files did not describe one snapshot (or the witness could
         # not place a receipt): re-read before deciding anything.
 
-    unresolved = [r for r in pairing.repairs if r.get("resolution") != "realigned"]
+    unresolved = [r for r in pairing.repairs
+                  if r.get("resolution") not in RESOLVED_REPAIRS]
     return 3, (f"UNKNOWN: lane snapshot still contradicts its journal after "
                f"{ATTEMPTS} reads for {node} ({len(unresolved)} unresolved and "
                f"{len(pairing.repairs) - len(unresolved)} realigned repairs, "

@@ -969,10 +969,12 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
     # The tail of the queue is the anchor: the last receipt owns the last
     # rows.  `end` is the exclusive end of the rows still unclaimed.
     end = len(rows)
-    for receipt_index in range(len(receipts) - 1, -1, -1):
-        receipt = receipts[receipt_index]
+    index = len(receipts) - 1
+    while index >= 0:
+        receipt = receipts[index]
         count = receipt.records
         if count <= 0:
+            index -= 1
             continue
         if end - count < 0:
             break
@@ -982,12 +984,53 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
             # No witness: the count is all there is.
             chunks.append(Chunk(receipt, tuple(owned)))
             end -= count
+            index -= 1
             continue
         got = prefix[end] - prefix[end - count]
         if got == want:
             chunks.append(Chunk(receipt, tuple(owned)))
             end -= count
+            index -= 1
             continue
+        # Two POSTs that finished out of order: the host appends a batch's
+        # rows under the queue lock and journals its receipt under a separate
+        # lock, so concurrent POSTs can land their journal lines in the
+        # opposite order to their lane rows (redmi10, 2026-12-21 11:26:22Z).
+        # Walking backward, the last journal line of the pair then holds the
+        # earlier rows' window.  When both byte witnesses agree with the
+        # swapped assignment - ``previous`` owns the last rows, ``receipt``
+        # the rows just before them - the swap is provable, so place both as
+        # the lane order says instead of reporting an ambiguous witness.
+        if index >= 1:
+            previous = receipts[index - 1]
+            previous_count = previous.records
+            previous_want = previous.byte_count
+            if (previous_count > 0 and previous_want is not None
+                    and end - count - previous_count >= 0
+                    and prefix[end] - prefix[end - previous_count]
+                    == previous_want
+                    and prefix[end - previous_count]
+                    - prefix[end - previous_count - count] == want):
+                chunks.append(Chunk(previous, tuple(
+                    rows[end - previous_count: end])))
+                chunks.append(Chunk(receipt, tuple(
+                    rows[end - previous_count - count: end - previous_count])))
+                repairs.append({
+                    "host_epoch": receipt.host_epoch,
+                    "records": count,
+                    "byte_count": want,
+                    "rows_bytes": got,
+                    "resolution": "reordered",
+                    "swapped_with_host_epoch": previous.host_epoch,
+                    "swapped_records": previous_count,
+                    "swapped_byte_count": previous_want,
+                    "first_seq": rows[end - previous_count - count].seq,
+                    "last_seq": rows[end - 1].seq,
+                    "unpaired_rows": 0,
+                })
+                end -= count + previous_count
+                index -= 2
+                continue
         # The receipt contradicts the witness.  Its rows may be further back:
         # a lost receipt leaves its delivered rows in the queue, and the walk
         # would then hand those rows to the receipt behind it.
@@ -1003,8 +1046,9 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
             })
             chunks.append(Chunk(receipt, tuple(owned)))
             end -= count
+            index -= 1
             continue
-        chosen = _unique_consistent_window(rows, receipts, receipt_index,
+        chosen = _unique_consistent_window(rows, receipts, index,
                                             candidates, prefix=prefix,
                                             memo=memo, counts=counts)
         if chosen is None:
@@ -1018,6 +1062,7 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
             })
             chunks.append(Chunk(receipt, tuple(owned)))
             end -= count
+            index -= 1
             continue
         start, last = chosen
         # The rows this receipt does not own are the ones between the end of
@@ -1053,6 +1098,7 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
         unpaired_rows += lost
         chunks.append(Chunk(receipt, tuple(rows[start: last + 1])))
         end = start
+        index -= 1
     chunks.reverse()
     # Rows before the first receipt are the ones the host wrote itself: they
     # are unpaired, and they are reported rather than absorbed.
@@ -1182,19 +1228,31 @@ def _receipt_counts(receipts: list[Receipt]) -> list[int]:
 def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
                         receipt_index: int, position: int,
                         prefix: Sequence[int] | None = None,
-                        memo: dict[int, tuple[int | None, int]] | None = None,
+                        memo: dict | None = None,
                         counts: list[int] | None = None) -> bool:
-    """Whether the receipts *before* ``receipt_index`` still match their witnesses.
+    """Whether the receipts *before* ``receipt_index`` can still be paired.
 
     The walk is backward, like the pairing itself: from the candidate
-    window's start, each earlier receipt must own exactly the rows its own
-    count names, and those rows must sum to its byte count.  A receipt
-    without a witness is accepted on its count alone.
+    window's start, each earlier receipt must own a window of rows that sums
+    to its byte count.  A receipt without a witness is accepted on its count
+    alone.
 
-    The walk stops at the first receipt that disagrees.  It does not need to
-    check the whole journal to decide a candidate: a receipt that no longer
-    matches its witness means the candidate is wrong, whatever the rest of the
-    journal says.
+    The difference from a strict count walk is that an earlier mismatch is
+    not a verdict on its own: a receipt whose count window disagrees may be
+    the neighbour of a *lost* receipt (its real window sits further back),
+    and the same is true of a receipt before it.  A candidate for the
+    receipt under repair is only wrong when no assignment of the earlier
+    receipts' byte-matching windows exists at all.  The walk therefore
+    follows the count window where it matches, and at a mismatch tries the
+    byte-matching windows (and an adjacent swapped-receipt pair) before
+    giving up.  Redmi10 carries several lost-receipt gaps before the
+    damaged receipt; a strict walk rejected every candidate because a
+    much older gap broke it, which turned one repair into an ambiguous
+    cascade over 266k receipts.
+
+    ``memo`` caches verdicts by ``(receipt_index, position)``; the search
+    only enters a branch at a mismatch, so its depth is bounded by the
+    number of gaps in the journal.
 
     ``prefix`` is the cumulative byte sum of ``rows`` (see
     :func:`body_bytes_prefix`); without it one is built here.  A window's sum
@@ -1205,49 +1263,102 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
     receipts) that copy - not the walk - was the whole cost of pairing: 4,161
     walks of one or two steps took 24.6 s, 0.5 s by index, with identical
     chunks, repairs and unpaired count.
-
-    **The memo.**  A walk is described entirely by the offset ``position -
-    counts[receipt_index]``: stepping back over receipt ``i`` lands on
-    ``counts[i] + offset`` whatever the starting point was, so whether the
-    window at receipt ``i`` matches its witness is a function of ``(i,
-    offset)`` alone, and a walk from ``receipt_index`` fails exactly when
-    some earlier index does.  On the live lane 1.82 M candidate walks use
-    only 256 distinct offsets, so one ``{offset: (lowest failing index,
-    highest index fully passed)}`` entry per offset answers almost every
-    walk in O(1): the tail slice of the redmi10 lane paired in 8.1 s instead
-    of 127.6 s, with identical chunks, repairs and unpaired count.
     """
     if prefix is None:
         prefix = body_bytes_prefix(rows)
     if counts is None:
         counts = _receipt_counts(receipts)
-    offset = position - counts[receipt_index]
-    record = memo.get(offset) if memo is not None else None
-    bad, passed = record if record is not None else (None, 0)
-    if receipt_index <= passed:
-        return True
-    if bad is not None and bad < receipt_index:
-        return False
-    for index in range(receipt_index - 1, passed - 1, -1):
-        receipt = receipts[index]
-        count = receipt.records
-        if count <= 0:
+
+    def feasible(index: int, upper: int) -> bool:
+        # Scan backward over the receipts before the repaired one.  A receipt
+        # that matches its count window needs no branch.  At a mismatch the
+        # gap must be an isolated lost receipt: its replacement window is
+        # accepted only when the receipt before it then matches its count
+        # window again (or there is no receipt before it).  That keeps the
+        # walk linear - a wrong candidate fails at the very next receipt -
+        # while still allowing older gaps in the journal.
+        if index <= 0:
+            return True
+        key = (index, upper)
+        if memo is not None and key in memo:
+            return bool(memo[key])
+        j = index - 1
+        pos = upper
+        result = True
+        while j >= 0:
+            receipt = receipts[j]
+            count = receipt.records
+            if count <= 0:
+                j -= 1
+                continue
+            if pos - count < 0:
+                result = False
+                break
+            want = receipt.byte_count
+            if want is None:
+                pos -= count
+                j -= 1
+                continue
+            if prefix[pos] - prefix[pos - count] == want:
+                pos -= count
+                j -= 1
+                continue
+            # Adjacent swapped pair: journal order [previous, receipt] but
+            # lane order [receipt, previous].
+            if j >= 1:
+                previous = receipts[j - 1]
+                previous_count = previous.records
+                previous_want = previous.byte_count
+                if (previous_count > 0 and previous_want is not None
+                        and pos - count - previous_count >= 0
+                        and prefix[pos] - prefix[pos - previous_count]
+                        == previous_want
+                        and prefix[pos - previous_count]
+                        - prefix[pos - previous_count - count] == want):
+                    pos -= previous_count + count
+                    j -= 2
+                    continue
+            # An earlier lost receipt: pick the byte-matching window that
+            # leaves the receipt before it aligned.
+            before = j - 1
+            while before >= 0 and receipts[before].records <= 0:
+                before -= 1
+            placed = False
+            if j == 0:
+                result = True
+                placed = True
+                break
+            before_receipt = receipts[before]
+            before_count = before_receipt.records
+            before_want = before_receipt.byte_count
+            for start, _last in _windows_by_bytes(rows, pos - count, count,
+                                                  want, pos, prefix=prefix):
+                if start < counts[j]:
+                    continue
+                if before_want is None:
+                    if start - before_count >= 0:
+                        placed = True
+                        break
+                    continue
+                if (start - before_count >= 0
+                        and prefix[start] - prefix[start - before_count]
+                        == before_want):
+                    placed = True
+                    break
+            if not placed:
+                result = False
+                break
+            # The chosen window ends at `start`; the loop next checks the
+            # receipt before this one at `start` (and will match by the
+            # test just made).
+            pos = start
+            j = before
             continue
-        end = counts[index + 1] + offset
-        if end - count < 0:
-            if memo is not None:
-                memo[offset] = (index if bad is None else min(bad, index),
-                                passed)
-            return False
-        want = receipt.byte_count
-        if want is not None and prefix[end] - prefix[end - count] != want:
-            if memo is not None:
-                memo[offset] = (index if bad is None else min(bad, index),
-                                passed)
-            return False
-    if memo is not None:
-        memo[offset] = (bad, receipt_index)
-    return True
+        if memo is not None:
+            memo[key] = result
+        return result
+
+    return feasible(receipt_index, position)
 
 
 def verify_pairing(chunks: list[Chunk]) -> dict:
