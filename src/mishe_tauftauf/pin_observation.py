@@ -34,7 +34,7 @@ from . import consumer_fence as fence
 from . import release_promotion as rp
 from . import release_boundary as boundary
 from . import wall_patch
-from .work_boundary import check_deadline, deadline_left
+from .work_boundary import ObserverDeadlineExceeded, check_deadline, deadline_left  # noqa: F401  # re-exported for callers
 
 DRAIN_TIMEOUT_S = fence.DRAIN_TIMEOUT_S
 # The observer enforces this budget itself with one monotonic deadline; wall_patch's kill is a
