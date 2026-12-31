@@ -399,6 +399,10 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
     if starts is None and overdue:
         problems.append("wake start ledger unavailable, so overdue intentions cannot be shown as served")
     worked, worked_problem = _worked_starts(home) if overdue else ({}, None)
+    # Hold state is global: evaluate it once. Per-item evaluation re-scanned
+    # work/releases (1798 files, ~1s each) and made the 45s producer timeout.
+    stale_hold = _stale_writer_hold(home) if overdue else None
+    blocked = _hold_reason(home, now) if overdue and not stale_hold else None
     red, held, unknown, served = [], [], [], []
     for role, item in overdue:
         due = item["due"]
@@ -430,12 +434,10 @@ def evaluate(home: Path, now: float, grace: float = GRACE_S):
         if isinstance(worked_at, (int, float)) and worked_at >= due:
             served.append(f"{role}/{item['id']} served by a wake {int((worked_at - due) // 60)} min after due")
             continue
-        stale_hold = _stale_writer_hold(home)
         if stale_hold:
             red.append(f"{role}/{item['id']} overdue {late} min, wakes blocked: {stale_hold}"
                        + _charter_note(home, role))
             continue
-        blocked = _hold_reason(home, now)
         if blocked:
             held.append(f"{role}/{item['id']} overdue {late} min, wakes held: {blocked}")
             continue
