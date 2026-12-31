@@ -610,3 +610,12 @@ rate after at least 15 tokenrouter outcomes or by 03:20Z. The same measurement
 shows the dead-claude login had already caused 127 spill selects before the
 router dead-login block reached the pin, which is why `budget-claude` stays
 UNKNOWN rather than a working safety net.
+
+## Kado free candidate (added 2026-12-31)
+
+`omp` model `kado/kado` (provider in `~/.omp/agent/models.yml`, key `KADO_API_KEY` in the route env)
+sits in tier 2 with `max_parallel` 1 in every role. Its limits are 1000 requests and 2M effective
+tokens a day, so expect 429 cool-offs. The service is ad-funded (it may put sponsored offers into model
+context), says it may retain prompts, and runs DeepSeek V4.1 Flash. Keep or retire by 2027-01-07 on the
+routing ledger's yield share for `omp:kado/kado:-`; retiring means removing the route rows, the key,
+the provider block and the `engine_omp._API_KEY_ENV` entry.
