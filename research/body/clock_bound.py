@@ -962,10 +962,10 @@ def pair_lane(rows: list[Row], receipts: list[Receipt]) -> Pairing:
     # Cumulative positive receipt counts.  A walk's position is fully
     # described by the *offset* between the rows it starts from and the
     # counts of the receipts before it, so this table and the memo below
-    # make each candidate walk an O(1) lookup after the first (see
+    # make each candidate walk a cached lookup after the first (see
     # :func:`_walk_is_consistent`).
     counts = _receipt_counts(receipts)
-    memo: dict[int, tuple[int | None, int]] = {}
+    memo: dict = {}
     # The tail of the queue is the anchor: the last receipt owns the last
     # rows.  `end` is the exclusive end of the rows still unclaimed.
     end = len(rows)
@@ -1175,7 +1175,7 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
 def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
                               receipt_index: int, candidates: list[tuple[int, int]],
                               prefix: Sequence[int] | None = None,
-                              memo: dict[int, tuple[int | None, int]] | None = None,
+                              memo: dict | None = None,
                               counts: list[int] | None = None
                               ) -> tuple[int, int] | None:
     """The one candidate window the rest of the journal agrees with.
@@ -1250,9 +1250,9 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
     much older gap broke it, which turned one repair into an ambiguous
     cascade over 266k receipts.
 
-    ``memo`` caches verdicts by ``(receipt_index, position)``; the search
-    only enters a branch at a mismatch, so its depth is bounded by the
-    number of gaps in the journal.
+    ``memo`` caches verdicts by offset as index intervals; the search only
+    enters a branch at a mismatch, and every state it visits is recorded so
+    other candidate walks reuse it.
 
     ``prefix`` is the cumulative byte sum of ``rows`` (see
     :func:`body_bytes_prefix`); without it one is built here.  A window's sum
@@ -1269,6 +1269,41 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
     if counts is None:
         counts = _receipt_counts(receipts)
 
+    # Verdicts are a pure function of the state ``(receipt, offset)`` where
+    # ``offset = position - counts[receipt + 1]``: stepping backward over a
+    # receipt that aligns with its count window keeps the offset constant and
+    # only decrements the receipt index (a swap keeps it too; only a lost-
+    # receipt gap changes it).  A candidate walk therefore traverses a chain
+    # of ``(j, offset)`` states that other candidate walks reuse.  Each
+    # offset's known verdicts are kept as merged index intervals, so a walk
+    # that reaches a cached state stops at once instead of rescanning the
+    # lane: on redmi10, the earlier per-walk linear scan pegged the pairing
+    # past 230 s while the old memoized walk took 54.7 s.
+    if memo is None:
+        memo = {}
+    runs: dict[int, list[tuple[int, int, bool]]] = memo.setdefault("runs", {})
+
+    def lookup(offset: int, j: int) -> bool | None:
+        for lo, hi, value in runs.get(offset, ()):
+            if lo <= j <= hi:
+                return value
+        return None
+
+    def record(offset: int, lo: int, hi: int, value: bool) -> None:
+        if lo > hi:
+            return
+        intervals = runs.setdefault(offset, [])
+        merged = []
+        for a, b, v in intervals:
+            if v == value and a <= hi + 1 and lo <= b + 1:
+                lo = min(lo, a)
+                hi = max(hi, b)
+            else:
+                merged.append((a, b, v))
+        merged.append((lo, hi, value))
+        merged.sort()
+        runs[offset] = merged
+
     def feasible(index: int, upper: int) -> bool:
         # Scan backward over the receipts before the repaired one.  A receipt
         # that matches its count window needs no branch.  At a mismatch the
@@ -1279,19 +1314,25 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
         # while still allowing older gaps in the journal.
         if index <= 0:
             return True
-        key = (index, upper)
-        if memo is not None and key in memo:
-            return bool(memo[key])
+        pending: list[tuple[int, int, int]] = []
         j = index - 1
         pos = upper
-        result = True
+        offset = pos - counts[index]
+        run_hi = j
+        result = None
         while j >= 0:
+            cached = lookup(offset, j)
+            if cached is not None:
+                pending.append((offset, j, run_hi))
+                result = cached
+                break
             receipt = receipts[j]
             count = receipt.records
             if count <= 0:
                 j -= 1
                 continue
             if pos - count < 0:
+                pending.append((offset, j, run_hi))
                 result = False
                 break
             want = receipt.byte_count
@@ -1315,22 +1356,25 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
                         == previous_want
                         and prefix[pos - previous_count]
                         - prefix[pos - previous_count - count] == want):
+                    pending.append((offset, j, run_hi))
                     pos -= previous_count + count
                     j -= 2
+                    run_hi = j
+                    offset = pos - counts[j + 1]
                     continue
             # An earlier lost receipt: pick the byte-matching window that
             # leaves the receipt before it aligned.
             before = j - 1
             while before >= 0 and receipts[before].records <= 0:
                 before -= 1
-            placed = False
             if j == 0:
+                pending.append((offset, j, run_hi))
                 result = True
-                placed = True
                 break
             before_receipt = receipts[before]
             before_count = before_receipt.records
             before_want = before_receipt.byte_count
+            placed = False
             for start, _last in _windows_by_bytes(rows, pos - count, count,
                                                   want, pos, prefix=prefix):
                 if start < counts[j]:
@@ -1346,16 +1390,24 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
                     placed = True
                     break
             if not placed:
+                pending.append((offset, j, run_hi))
                 result = False
                 break
             # The chosen window ends at `start`; the loop next checks the
             # receipt before this one at `start` (and will match by the
             # test just made).
+            pending.append((offset, j, run_hi))
             pos = start
             j = before
+            run_hi = j
+            offset = pos - counts[j + 1]
             continue
-        if memo is not None:
-            memo[key] = result
+        if result is None:
+            if run_hi >= 0:
+                pending.append((offset, 0, run_hi))
+            result = True
+        for run_offset, lo, hi in pending:
+            record(run_offset, lo, hi, result)
         return result
 
     return feasible(receipt_index, position)
