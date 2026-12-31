@@ -326,8 +326,11 @@ def advisory_duty(repo: pathlib.Path, home: pathlib.Path, *, now: float | None =
             shown = "; ".join(f"{sha[:12]} {reason}" for sha, reason in list(failures.items())[:3])
             why = f" ({shown})"
         return 3, f"UNKNOWN: {len(pending)} residual commits unanswered with {calls} of {provider.daily_cap} calls used{why}"
-    held = f", {len(pending)} held by the daily cap" if pending else ""
-    return 0, f"GREEN: {len(rows)} classified this pass{held}"
+    # With the cap spent, the remaining commits are ones the service did not answer
+    # (refused or failed; `record_new` leaves those unrecorded). Not a fault, but the
+    # line must not read "0 classified this pass" as if the residual were settled.
+    unanswered_note = f", {len(pending)} unanswered by the service" if pending else ""
+    return 0, f"GREEN: {len(rows)} classified this pass{unanswered_note}"
 
 
 def main(argv=None) -> int:

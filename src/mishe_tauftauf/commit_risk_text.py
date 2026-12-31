@@ -13,6 +13,11 @@ import pathlib
 import re
 import subprocess
 
+# Subject area tokens that settle the residual as dispatch-path by an exact match on the
+# word before the colon (the engine and its router decide wake dispatch). See
+# ``subject_label`` for the ledger evidence.
+ENGINE_AREAS = frozenset({"engine", "engines", "engine-boundary"})
+
 RULES = (
     # delivery_requests.py is delivery work (enqueue/consume, patch/revert phases,
     # release_promotion), not dispatch. Listing it in the dispatch pattern below used to
@@ -330,10 +335,21 @@ def subject_label(subject: str) -> str | None:
     path rules: three ledger rows with such subjects were settled ``routine`` by the
     byte-exact path rules ("delivery-cadence: ...", "delivery: the pin-delivery
     check ..."), so paths decide first.
+
+    ``engine``, ``engines`` and ``engine-boundary`` are an exact-token rule for the
+    same reason, read off the 60 ledger rows carrying those tokens (2026-12-31): 44
+    dispatch-path System 0 hits from the path rules, 12 dispatch-path model answers at
+    0.79-0.99, one mind final label dispatch-path, no settled row with any other
+    label. Additive only: no existing row changes label, and a model offering anything
+    else on such a commit stays a below-threshold conflict, never a flip.
     """
     head, sep, _ = subject.strip().partition(":")
-    if sep and head.startswith(("delivery", "release")):
+    if not sep:
+        return None
+    if head.startswith(("delivery", "release")):
         return "delivery-path"
+    if head.split("(")[0].strip().lower() in ENGINE_AREAS:
+        return "dispatch-path"
     return None
 
 

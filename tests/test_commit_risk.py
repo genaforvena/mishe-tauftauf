@@ -355,6 +355,40 @@ class CommitRiskTests(unittest.TestCase):
                                  post=_post("ordinary", 0.9))
         self.assertEqual((other_area["label"], other_area["source"]), ("ordinary", "system1"))
 
+    def test_engine_area_token_settles_the_residual_as_dispatch(self):
+        # Ledger 2026-12-31: 56 rows with engine/engines/engine-boundary tokens, every
+        # settled one dispatch-path. 92058b930 (engine_omp+engine_router+unruled
+        # budget_producer) stayed residual for lack of this rule and the pointer is now
+        # spent, so a settled case is the only one the gate can still observe.
+        calls = []
+
+        def post(*args):
+            calls.append(args)
+            raise AssertionError("model must not run for an exact engine-area token")
+
+        for subject in ("engine: cool a spent account and fall through",
+                        "engines: cap subagents through a per-run overlay",
+                        "engine-boundary: decode a balance reading",
+                        "engine(boundary): decode a balance reading"):
+            with self.subTest(subject=subject):
+                result = cr.classify(subject, ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root), post=post)
+                self.assertEqual((result["label"], result["source"], result["reason"]),
+                                 ("dispatch-path", "system0", "subject rule"))
+        self.assertEqual(calls, [])
+
+    def test_engine_subject_rule_is_exact_not_a_prefix(self):
+        # engine_boundary.py is rule-ordinary by path and the undone boot attempt
+        # (a945ec4b, never committed) was titled "engine_boundary: ...": a prefix rule
+        # naming the engine would have settled that ordinary work dispatch-path.
+        provider = _provider(self.root)
+        for subject in ("engine_boundary: accept a negative balance as a reading",
+                        "engineers: tidy the router note"):
+            with self.subTest(subject=subject):
+                result = cr.classify(subject, ["src/mishe_tauftauf/budget_producer.py"], provider,
+                                     post=_post("ordinary", 0.9))
+                self.assertEqual(result["source"], "system1")
+                self.assertEqual(result["label"], "ordinary")
+
     def test_residual_takes_a_confident_model_label(self):
         result = cr.classify("feed refactor", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
                              post=_post("dispatch-path", 0.9))
@@ -593,11 +627,21 @@ class AdvisoryDutyTest(unittest.TestCase):
         self.assertIn("HTTP 429: slow down", reason)
         self.assertIn("abcdef012345", reason)
 
-    def test_unanswered_with_cap_spent_is_green_held(self):
+    def test_unanswered_with_cap_spent_is_green_and_states_the_no_answer(self):
+        # The duty cannot tell "held by the cap" from "refused": record_new leaves both
+        # unrecorded. 2026-12-31 the detail said "6 held by the daily cap" while all six
+        # were HTTP 402 refusals, so the clause claims only what is known.
         self._with_provider(calls=10, pending=["abc"])
         code, reason = cr.advisory_duty(self.repo, self.home)
         self.assertEqual(code, 0)
-        self.assertIn("held by the daily cap", reason)
+        self.assertIn("1 unanswered by the service", reason)
+
+    def test_fully_classified_pass_is_green_without_a_service_clause(self):
+        self._with_provider(calls=10, pending=[])
+        code, reason = cr.advisory_duty(self.repo, self.home)
+        self.assertEqual(code, 0)
+        self.assertNotIn("unanswered", reason)
+
 
 
 class OutcomePairingDutyTest(unittest.TestCase):
