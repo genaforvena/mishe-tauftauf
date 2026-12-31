@@ -20,7 +20,8 @@ LINE = re.compile(r"(?P<label>Current session|Current week \(all models\)): "
                   # "· 1h 7m of 5h" too; "· day 7 of 7" in the week line.
                   r"(?: · (?:\d+h(?: \d+m)?|\d+m) of 5h| · day \d of 7)?"
                   r"(?: · resets (?P<month>[A-Z][a-z]{2}) "
-                  r"(?P<day>\d{1,2}), (?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?"
+                  r"(?P<day>\d{1,2}), (?:(?P<year>\d{4}), )?(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?"
+                  # Year appeared in the week line 2026-12-31: "resets Jan 6, 2027, 3am (UTC)".
                   r"(?P<period>am|pm) \(UTC\))?")
 RESET_PRECISION_S = 60  # native /usage reports reset times rounded to the minute
 CLAUDE_HISTORY = "claude-native-rate-history.jsonl"
@@ -97,7 +98,7 @@ def read_usage(raw, *, now):
             raise ValueError("invalid quota reset time")
         hour = hour % 12 + (12 if v["period"] == "pm" else 0)
         candidates = []
-        for y in (year, year + 1):
+        for y in ((int(v["year"]),) if v["year"] else (year, year + 1)):
             try:
                 reset = datetime(y, MONTHS[v["month"]], int(v["day"]), hour, minute,
                                  tzinfo=timezone.utc).timestamp()

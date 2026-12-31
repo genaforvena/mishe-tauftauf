@@ -40,6 +40,21 @@ def test_elapsed_time_and_day_annotations_are_accepted():
     assert row["seven_day"]["used_percentage"] == 87
 
 
+def test_week_reset_with_explicit_year_is_accepted():
+    # Exact native text observed 2026-12-31T09:30Z, which the strict regex rejected.
+    from mishe_tauftauf.claude_quota_text import read_usage
+    r = report()
+    r["result"] = ("You are currently using your subscription to power your Claude Code usage\n\n"
+                   "Current session: 8% used · 1h 25m of 5h · resets Dec 31, 1pm (UTC)\n"
+                   "Current week (all models): 1% used · day 2 of 7 · resets Jan 6, 2027, 3am (UTC)\n")
+    now = datetime(2026, 12, 31, 9, 30, tzinfo=timezone.utc).timestamp()
+    row = read_usage(json.dumps(r), now=now)
+    assert row["state"] == "FRESH"
+    assert row["five_hour"]["used_percentage"] == 8
+    assert row["seven_day"]["used_percentage"] == 1
+    assert row["seven_day"]["resets_at"] == datetime(2027, 1, 6, 3, tzinfo=timezone.utc).timestamp()
+
+
 @pytest.mark.parametrize("session", ["1h of 5h", "1h 7m of 5h", "59m of 5h"])
 def test_session_elapsed_without_minutes_is_accepted(session):
     # Exact native line observed 2026-12-11T01:17Z ("1h of 5h"), which the regex rejected:
