@@ -1520,8 +1520,8 @@ The obvious narrower case is a commit that System 0 already settles in the commi
 (`system0(paths)` or `subject_label`). Measured 2026-12-31 20:05Z over the 30 `repo-change-system1`
 wakes started in the trailing 24 h, joined to their start reading and end result: 20 saw a
 System 0-settled commit and still changed 7 or blocked 4 (9 verified); the 9 residual-commit wakes
-changed 2 and blocked 2 (5 verified). Filtering to residual commits would skip 20 of 30 wakes and
-lose 11 of the 13 non-verified ones, so the wake set stays as it is.
+changed 2 and blocked 2 (5 verified). Filtering to residual commits would skip 20 of 29 wakes and
+lose 15 of the 15 non-verified ones, so the wake set stays as it is.
 
 A cheaper answer from a decision model was measured the same day and does not carry the gate either. Read
 2026-12-19 14:37Z (script `SITE_HOME/work/system1-20261219-rung-wake/measure.py`, answers in its
