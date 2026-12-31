@@ -10850,3 +10850,11 @@ sha256 `3f5205035668a73dc9605fa6bcf8dc73aa68d2c52a8721b8280cc215959843d7`
 (no `--home`, so no records/store verification); 16/16 `mishe-role-view` tests
 pass. No CPU speedup is claimed for this unpaired-with-store stream; the
 instruction cut is measured.
+
+Delivered: commit `3ff697fce`; `tools/install-rust-binaries.sh` installed
+`SITE_HOME/bin/mishe-role-view` sha256 `5a45a2d9…` (install record
+`source_commit=3ff697fce`, `source_dirty=false`, built 22:41Z). Live
+observation through the installed binary on the real site home
+(`--view --home .mishe-tauftauf`): `fold entries=318689 view=2183
+verified=198883 decisions=185663/13220/119806 view_digest=bfb7a1f52c0e9d4e`,
+2.19 CPU-s (1.25 user + 0.94 sys), peak 44,520 KB, wall 6.43 s.
