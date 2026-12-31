@@ -2131,6 +2131,13 @@ to now), and appends `unheard N min of the last 24 h` when that total is nonzero
 on the map status line the clause sits immediately after the listener-row
 age (before the slow-cycle, dropped-gate, sparse-analysed and hint
 clauses) so the reserved pane row carries the day's blind time.
+When gaps over 15 minutes (the notable ones) happened, the clause also names
+how many, the longest and when the latest ended, plus any containment trip
+record retained inside a gap, as `a containment trip record falls inside each
+gap` or `a containment trip record falls inside 1 of 2 gaps`. The wording
+states only where the record sits, never that the trip caused the whole gap:
+one brief trip inside a 19-hour host-downtime gap is recorded there and says
+nothing about the rest of the silence.
 A fully heard day adds nothing; a readable log with no row in the window reports
 the whole day unheard, and an unreadable log prints `unheard UNKNOWN (audio log
 unreadable)` rather than zero. The stale-row `UNKNOWN` line carries the same
