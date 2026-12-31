@@ -587,6 +587,62 @@ fn number_col(value: ValueRef<'_>) -> Option<f64> {
 /// string. Anything else is not a digest the store can match, exactly as a
 /// non-TEXT key never matched the `digest=?1` query.
 fn key(text: &[u8]) -> Result<[u8; 32], ()> {
+    if text.len() != 64 {
+        return Err(());
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::is_x86_feature_detected!("avx2") {
+            return unsafe { key_avx2(text) };
+        }
+    }
+    key_scalar(text)
+}
+
+/// 32 hexadecimal characters decoded in a register: validate `[0-9A-Fa-f]`,
+/// turn each into its nibble, then `maddubs` pairs `(hi, lo)` into
+/// `hi * 16 + lo` and pack 16-bit lanes back to bytes. Same accept/reject set
+/// and output as the scalar PAIR table below.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn key_avx2(text: &[u8]) -> Result<[u8; 32], ()> {
+    use std::arch::x86_64::*;
+    let mut out = [0u8; 32];
+    let ptr = text.as_ptr();
+    let coeff = _mm256_set1_epi16(0x0110);
+    for block in 0..2usize {
+        let v = _mm256_loadu_si256(ptr.add(block * 32) as *const __m256i);
+        let digit = _mm256_and_si256(
+            _mm256_cmpgt_epi8(v, _mm256_set1_epi8(0x2f)),
+            _mm256_cmpgt_epi8(_mm256_set1_epi8(0x3a), v),
+        );
+        let lower = _mm256_and_si256(
+            _mm256_cmpgt_epi8(v, _mm256_set1_epi8(0x60)),
+            _mm256_cmpgt_epi8(_mm256_set1_epi8(0x67), v),
+        );
+        let upper = _mm256_and_si256(
+            _mm256_cmpgt_epi8(v, _mm256_set1_epi8(0x40)),
+            _mm256_cmpgt_epi8(_mm256_set1_epi8(0x47), v),
+        );
+        let valid = _mm256_or_si256(digit, _mm256_or_si256(lower, upper));
+        if _mm256_movemask_epi8(valid) != -1 {
+            return Err(());
+        }
+        let digit_nib = _mm256_sub_epi8(v, _mm256_set1_epi8(0x30));
+        let alpha = _mm256_cmpgt_epi8(v, _mm256_set1_epi8(0x39));
+        let lower_v = _mm256_or_si256(v, _mm256_set1_epi8(0x20));
+        let alpha_nib = _mm256_sub_epi8(lower_v, _mm256_set1_epi8(0x57));
+        let nib = _mm256_blendv_epi8(digit_nib, alpha_nib, alpha);
+        let pairs = _mm256_maddubs_epi16(nib, coeff);
+        let lo = _mm256_castsi256_si128(pairs);
+        let hi = _mm256_extracti128_si256(pairs, 1);
+        let packed = _mm_packus_epi16(lo, hi);
+        _mm_storeu_si128(out.as_mut_ptr().add(block * 16) as *mut __m128i, packed);
+    }
+    Ok(out)
+}
+
+fn key_scalar(text: &[u8]) -> Result<[u8; 32], ()> {
     let text: &[u8; 64] = text.try_into().map_err(|_| ())?;
     let mut out = [0u8; 32];
     // One load per character pair: PAIR gives the byte, or 0x100 for a pair

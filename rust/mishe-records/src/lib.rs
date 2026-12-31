@@ -328,10 +328,14 @@ pub fn under_home(home: &str, name: &str) -> String {
     }
 }
 
-/// A NUL-terminated buffer as a `CStr`: the pass's name buffer always ends in
-/// the NUL it appended, so the first terminator is the end.
+/// A NUL-terminated buffer as a `CStr`. The only caller builds
+/// `digest.json\0` from a validated 64-character hex digest, so the trailing
+/// NUL is the first terminator and scanning for it is dead work (22.3M Ir on
+/// the 2026-12-31 profile).
 fn cstr(bytes: &[u8]) -> &std::ffi::CStr {
-    std::ffi::CStr::from_bytes_until_nul(bytes).expect("name buffer ends in NUL")
+    debug_assert_eq!(bytes.last(), Some(&0));
+    debug_assert!(!bytes[..bytes.len() - 1].contains(&0));
+    unsafe { std::ffi::CStr::from_bytes_with_nul_unchecked(bytes) }
 }
 
 /// `time.time()`.

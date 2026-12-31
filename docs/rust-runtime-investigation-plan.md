@@ -10734,3 +10734,42 @@ pick the next seam from measured top costs rather than from earlier profiles.
 Safe trigger: host available memory at least 8 GB and pressure near zero, run
 under a cgroup limit outside the checkout. Golden contract unchanged (view
 digest `836412e4e9b21970`).
+
+### 10.353 Fresh profile: AVX2 `key()` decode and known-terminated `cstr`; -96.1M Ir (-4.83%) (2026-12-31)
+
+This is 10.352's deferred fresh profile on the current installed
+`mishe-role-view` (sha256 `28cc2b28…`, source `7d2fe282e`), over the immutable
+tape snapshot `/var/tmp/rp-ab-20261225/home`, argv `chat.log rust-plan --view
+--home ...`, 2G/1.5G cgroup, `CPUQuota=200%`, nice 19: **1,989,563,286 Ir**
+(`/var/tmp/rp-profile-20261231/cg.out`). Inclusive top: `Pass::entry` 46.0%,
+`Store::lookup` 27.4% (scan/row 24.1%, `sqlite3_step` 12.2%, `VdbeExec` 11.6%),
+`FastLines::next_line` 11.9%, `record_refs` 9.1%, `__memcpy` 6.2%. `main` self
+is 18.2%, `parse_framed_stamp` 3.6% (already closed at 10.340/10.341).
+
+Two cuts found in that profile, both in `mishe-records`:
+
+- `key()` hex decode was called 198,851 times on lookups plus 174,513 times
+  classifying the one-shot store scan (373,364 decodes), inlined into
+  `Store::lookup` self (66.6M) and `Store::row` self (94.2M). Replaced the
+  64-lookup PAIR table loop with an AVX2 32-char block decode (validate
+  `[0-9A-Fa-f]`, nibble, `maddubs` pairs, pack); the PAIR table stays as the
+  scalar fallback. Golden test
+  `store::tests::key_decodes_valid_hex_and_rejects_every_other_byte` passes,
+  19/19 crate tests.
+- `cstr()` scanned the 71-byte `digest.json\0` name buffer for its NUL on
+  every entry (`CStr::from_bytes_until_nul`, 22.3M Ir over 198,851 calls). The
+  call site always constructs that exact terminated buffer; it now uses
+  `from_bytes_with_nul_unchecked` with debug assertions on the invariant.
+
+Paired callgrind on the same snapshot and argv:
+**1,989,563,286 -> 1,893,500,498 Ir = -96,062,788 (-4.83%)**; `key_avx2`
+remains 21.4M (57 Ir per call, down from ~396). Full `--view` stdout
+byte-identical sha256
+`0c1ae9924819be3d86ebb05124aadcfb6cb971013ab74da4328049dfbaccef2c`,
+`view_digest=0f53bd4b0ab056d0`, entries 317,957 / view 2,183, decisions
+`198851/0/119106`. No CPU speedup claimed yet; the instruction cut is measured.
+Standing question: remaining top costs are `main` self 361M (inlined fold),
+SQLite `VdbeExec` 176.8M + `sqlite3_column_value` 48.9M, `next_line` 132M +
+`find_newline_avx2` 102M, `find_record_avx2` 116M, `memcpy` 122.9M, and
+`parse_framed_stamp` 72.5M. Next candidate: SQLite scan row access or the
+`CharSearcher::next_match` 26.8M / `main` self region.
