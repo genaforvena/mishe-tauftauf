@@ -56,16 +56,6 @@ def epoch_text(text: str) -> float | None:
         return None
 
 
-def front_verdict(out: str) -> tuple[str, str] | None:
-    """The System One front model's one line: (SAY|ASK|TASK, reply) or (SILENT, ""), else None."""
-    lines = nonblank_lines(out)
-    if len(lines) != 1:
-        return None
-    kind, _, reply = lines[0].strip().partition(":")
-    reply = reply.strip()
-    if kind == "SILENT" and not reply:
-        return kind, ""
-    return (kind, reply) if kind in ("SAY", "ASK", "TASK") and reply else None
 
 
 def reply_lang(text: str) -> str:

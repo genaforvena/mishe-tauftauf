@@ -48,13 +48,6 @@ else:
     sys.modules["household_responder"] = hr
     _spec.loader.exec_module(hr)
 ht = hr.ht
-if "household_front" in sys.modules:
-    hf = sys.modules["household_front"]
-else:
-    _spec = importlib.util.spec_from_file_location("household_front", _HERE / "household_front.py")
-    hf = importlib.util.module_from_spec(_spec)
-    sys.modules["household_front"] = hf
-    _spec.loader.exec_module(hf)
 sys.path.insert(0, str(_HERE.parent / "src"))
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
@@ -90,7 +83,7 @@ LOADED_BYTES: bytes | None = _read(LOADED_FILE)
 #: loaded through household_responder): a pin that changes one of them supersedes this process
 #: even when the watcher file itself is byte-identical. Their import-time bytes are compared the
 #: same way, from the release this process was loaded from.
-HELPER_FILES = ("household_responder.py", "household_text.py", "household_front.py")
+HELPER_FILES = ("household_responder.py", "household_text.py")
 LOADED_HELPERS: dict[str, bytes | None] = {
     name: _read(LOADED_FILE.parent / name) for name in HELPER_FILES}
 
@@ -346,13 +339,6 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                               "message": message})
             continue
         ack = hr.ack(site, call_t, now)
-        # The front reply answers only the newest call of a pass, so a backlog is not spoken
-        # over itself. It never replaces the wake below, and nothing it raises may stop it.
-        if last_call:
-            try:
-                message += hf.respond(site, call_t, context, now)
-            except Exception as exc:  # noqa: BLE001 - the speaker wake must still happen
-                print(f"front reply failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         sent, detail = send_to_speaker(site, message)
         if not sent:
             # leave the cursor before the failed call so the next pass retries it, while
