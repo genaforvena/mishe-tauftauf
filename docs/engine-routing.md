@@ -624,7 +624,8 @@ the provider block and the `engine_omp._API_KEY_ENV` entry.
 
 `routerai/tencent/hy4.1-flash` is a tier-2 candidate with no account. The router admits it only while
 `budget.json` holds a fresh RouterAI balance of at least 0.1 credits; otherwise the trail says why.
-The owner lets Mishe spend the whole balance. A negative balance reads as unreadable, so the budget
-line shows UNKNOWN and the candidate is skipped. The model had not answered a request here when it was
-added (the account was empty): after the first top-up, check its first routing-ledger outcomes and
-keep or retire it by 2027-01-31.
+The owner lets Mishe spend the whole balance. A negative balance is a real overdrawn reading (the
+budget line stays FRESH with that balance), so the router skips the candidate as below the minimum;
+only a missing or non-finite balance is unreadable (UNKNOWN) and skipped. The model had not
+answered a request here when it was added (the account was empty): after the first top-up, check its
+first routing-ledger outcomes and keep or retire it by 2027-01-31.
