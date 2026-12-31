@@ -625,6 +625,12 @@ cannot make an old phone sample current. A verified reading may also carry its o
 a recent scan (the Note3 body-app `sense.space.light` reading is valid for 30 s inside the
 ~10-minute scan cadence; the adb sampler is the separate `sense.space.light.adb-sampler`
 reading and reports verified lux only inside its calibrated 0-14 lux band).
+An UNKNOWN `sense.space.light` with `light-not-current-or-delayed` still prints the
+receipt age and names the producer condition that failed: `producer: status=<value>`
+when the sample's status is not `fresh-clock-conditional`, and
+`delayed_at_receipt (receipt span N s)` when the producer flagged the receipt as
+delayed (usually phone/host clock offset), so a fresh receipt age beside UNKNOWN
+does not read as a contradiction.
 The scan notification re-renders that light at send time, so its alert matches `discover show`.
 A sustained absence of the body-app light is named, not left as a bare gap: when the light
 channel stays absent across reads with the same session and sequence for at least a minute,
