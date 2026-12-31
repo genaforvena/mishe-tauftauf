@@ -1298,26 +1298,42 @@ def _walk_is_consistent(rows: list[Row], receipts: list[Receipt],
         memo = {}
     runs: dict[int, list[tuple[int, int, bool]]] = memo.setdefault("runs", {})
 
+    # Each offset's list is sorted by ``lo`` and holds disjoint intervals, so
+    # a lookup is one bisect and a record touches only the neighbours it
+    # overlaps.  The linear scan and full rebuild grew with every recorded
+    # interval (about 1,400 per offset after 150k walks on redmi10) and were
+    # the top cost once the window search was vectorised.
     def lookup(offset: int, j: int) -> bool | None:
-        for lo, hi, value in runs.get(offset, ()):
-            if lo <= j <= hi:
-                return value
+        intervals = runs.get(offset)
+        if not intervals:
+            return None
+        k = bisect.bisect_right(intervals, (j, sys.maxsize)) - 1
+        if k >= 0 and intervals[k][1] >= j:
+            return intervals[k][2]
         return None
 
     def record(offset: int, lo: int, hi: int, value: bool) -> None:
         if lo > hi:
             return
         intervals = runs.setdefault(offset, [])
-        merged = []
-        for a, b, v in intervals:
-            if v == value and a <= hi + 1 and lo <= b + 1:
+        start = bisect.bisect_right(intervals, (lo, sys.maxsize)) - 1
+        if start < 0 or intervals[start][1] < lo - 1:
+            start += 1
+        while start > 0 and intervals[start - 1][1] >= lo - 1:
+            start -= 1
+        end = start
+        while end < len(intervals) and intervals[end][0] <= hi + 1:
+            end += 1
+        touching = []
+        for a, b, v in intervals[start:end]:
+            if v == value:
                 lo = min(lo, a)
                 hi = max(hi, b)
             else:
-                merged.append((a, b, v))
-        merged.append((lo, hi, value))
-        merged.sort()
-        runs[offset] = merged
+                touching.append((a, b, v))
+        touching.append((lo, hi, value))
+        touching.sort()
+        intervals[start:end] = touching
 
     def feasible(index: int, upper: int) -> bool:
         # Scan backward over the receipts before the repaired one.  A receipt
