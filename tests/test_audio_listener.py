@@ -110,6 +110,10 @@ def test_heartbeat_reading_is_green_red_or_unknown_never_green_when_stale():
     assert al.reading(dict(fresh, t=now - 500), now)[0] == "UNKNOWN"  # stale
     assert al.reading(None, now)[0] == "UNKNOWN"  # missing
     assert al.reading(dict(fresh, state="RESTARTING"), now)[0] == "UNKNOWN"
+    assert al.reading(dict(fresh, state="RESTARTING"), now)[1] == "listener state RESTARTING"
+    # The restart count and arecord error are what tell a 2 s retry from a crash loop.
+    assert al.reading(dict(fresh, state="RESTARTING", restarts=12, capture_error="arecord: device busy"), now) == (
+        "UNKNOWN", "listener state RESTARTING (12 restarts since start; capture error: arecord: device busy)")
     assert al.reading(dict(fresh, state="SUSPENDED"), now)[0] == "UNKNOWN"
     assert al.reading(dict(fresh, state="SUSPENDED", suspend_cause="household_stop"), now) == (
         "UNKNOWN", "suspended by a household stop: not observed")

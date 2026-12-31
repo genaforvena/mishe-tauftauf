@@ -1516,7 +1516,20 @@ def reading(doc: dict | None, now: float) -> tuple[str, str]:
             return "UNKNOWN", ("suspended by a household stop: not observed"
                                if cause == "household_stop" else "suspended: not observed")
     elif state != "LISTENING":
-        return "UNKNOWN", f"listener state {state}"
+        why = f"listener state {state}"
+        if state == "RESTARTING":
+            # capture_error is the arecord/FIFO failure that caused the restart; expose it
+            # (and the restart count) so a reader can tell a two-second retry from a loop.
+            restarts = doc.get("restarts")
+            err = doc.get("capture_error")
+            parts = []
+            if isinstance(restarts, (int, float)) and not isinstance(restarts, bool):
+                parts.append(f"{int(restarts)} restarts since start")
+            if isinstance(err, str) and err:
+                parts.append(f"capture error: {err}")
+            if parts:
+                why += " (" + "; ".join(parts) + ")"
+        return "UNKNOWN", why
     cov_state = doc.get("coverage_state")
     # A stop or speaking pause explains the missing share; without it, coverage reads like an
     # unexplained gap (2026-12-10: 9 h of the day suspended, GREEN 0.992 covered 16 min).
