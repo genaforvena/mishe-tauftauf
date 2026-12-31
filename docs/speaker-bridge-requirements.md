@@ -2468,3 +2468,15 @@ UNKNOWN during that window.
   `SourceFloor` moved back to the camera at 18:30:17 (`restarts` 14->15, bridge
   restored `a2dp-sink`) — 86 s of quiet FIFO hold, normal for the documented
   rest/retry cycle.
+- Later sample, 19:06-19:15Z: the next FIFO retries after the 18:30:17 camera
+  fallback came 600 s later each time (listener-journal source changes at 18:40:26,
+  18:51:40, 19:06:49); the first two fell back to the camera after 73 s and 308 s of
+  floor-level FIFO rows with zero words (`SourceFloor` level share, then the 300 s
+  content-window minimum). The 19:06:49 retry did not fall back: floor rows
+  (RMS 180-350) were followed by real speech at 19:09:16-19:09:30 (RMS 2142-2647,
+  5/10/13 words) that the FIFO transcribed into three rows (19:09:16-19:09:51, no
+  call to Mishe), and the listener stayed on the FIFO with `restarts` 17,
+  `coverage_state: GREEN`, `capture_error: null`; the bridge stayed
+  `headset-head-unit-cvsd` with `capture_flowing: true`. So the 600 s rest/retry
+  cycle does not lose a conversation when the room is awake: a quiet FIFO falls
+  back, a FIFO that hears speech keeps the room.
