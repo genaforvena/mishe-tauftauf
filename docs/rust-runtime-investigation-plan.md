@@ -10826,3 +10826,27 @@ Standing question unchanged: next candidate is the remaining SQLite scan
 `CharSearcher::next_match` 26.8M / `main` self region, paired callgrind first.
 Golden contract unchanged (`view_digest=0f53bd4b0ab056d0` on the frozen
 snapshot).
+
+### 10.355 Byte-space/byte-newline control scan: -27.7M Ir (-2.62%) on the pure fold (2026-12-31)
+
+The 10.353 profile left `CharSearcher::next_match` at 26.8M Ir (1.4% of the
+`--home` fold). Its callers are the per-seed-entry control paths:
+`obs_match`'s `rest.find(' ')` (191,575 `seed observation` entries on the
+frozen snapshot) and `decode_lifecycle`'s `body.split('\n').next()` plus
+`split(' ')` over the 40,918 wake/yield/clear entries. ASCII `0x20` and `0x0a`
+never occur inside a multi-byte UTF-8 sequence, so those splits reduce to byte
+scans with the same slices and empties: `obs_match` uses the existing
+`find_space`, `decode_lifecycle` takes its first line via `find_newline` and
+tokens via a `SplitSpace` iterator matching `str::split(' ')` exactly. The
+reserved-line check also drops its per-keyword `format!("{kw} ")` allocation
+for an exact prefix-plus-space test.
+
+Paired callgrind, installed `mishe-role-view` (source `7668778bd`) versus the
+rebuilt binary, both `chat.log rust-plan --view` (no `--home`) on the frozen
+snapshot: **1,056,445,904 -> 1,028,727,188 Ir = -27,718,716 (-2.62%)**;
+`CharSearcher::next_match` 26,820,964 -> 0, `main` self 352,090,278 ->
+357,550,217 (the byte scans inlined). Full `--view` stdout is byte-identical
+sha256 `3f5205035668a73dc9605fa6bcf8dc73aa68d2c52a8721b8280cc215959843d7`
+(no `--home`, so no records/store verification); 16/16 `mishe-role-view` tests
+pass. No CPU speedup is claimed for this unpaired-with-store stream; the
+instruction cut is measured.

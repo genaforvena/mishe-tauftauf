@@ -377,10 +377,47 @@ fn parse_canonical_stamp(s: &str) -> Option<Stamp> {
     Some(Stamp { year: year as i32, month, day, hour, minute, second, micro })
 }
 
+// Exact byte equivalent of `str::split(' ')`: ASCII 0x20 never occurs inside
+// a multi-byte UTF-8 sequence, so segmenting bytes on it yields the same
+// slices, including leading/trailing empties. Avoids `CharSearcher` overhead
+// on the per-entry control paths (26.8M Ir in the 10.353 profile).
+struct SplitSpace<'a> {
+    s: &'a str,
+    pos: usize,
+    done: bool,
+}
+
+impl<'a> SplitSpace<'a> {
+    fn new(s: &'a str) -> Self {
+        SplitSpace { s, pos: 0, done: false }
+    }
+}
+
+impl<'a> Iterator for SplitSpace<'a> {
+    type Item = &'a str;
+    fn next(&mut self) -> Option<&'a str> {
+        if self.done {
+            return None;
+        }
+        let bytes = self.s.as_bytes();
+        match bytes[self.pos..].iter().position(|&b| b == b' ') {
+            Some(i) => {
+                let seg = &self.s[self.pos..self.pos + i];
+                self.pos += i + 1;
+                Some(seg)
+            }
+            None => {
+                self.done = true;
+                Some(&self.s[self.pos..])
+            }
+        }
+    }
+}
+
 // OBS_RE.fullmatch("seed observation <role>( sha256=<64 hex>)?")
 fn obs_match(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("seed observation ")?;
-    let (role, tail) = match rest.find(' ') {
+    let (role, tail) = match find_space(rest.as_bytes()) {
         Some(i) => (&rest[..i], &rest[i + 1..]),
         None => (rest, ""),
     };
@@ -404,13 +441,13 @@ fn decode_lifecycle(body: &str) -> Result<Option<(&'static str, String)>, ()> {
     // matters go through `first_line` (line 101), whose break set is pinned to
     // Python by `natural_prose_matches_python` and
     // `unicode_addressing_matches_python`.
-    let header = match body.split('\n').next() {
-        Some(h) => h,
-        None => return Ok(None),
+    let header = match find_newline(body.as_bytes()) {
+        Some(nl) => &body[..nl],
+        None => body,
     };
     if let Some(rest) = header.strip_prefix("seed wake ") {
         // seed wake <role> observation=N( event=M)?( task=S)?
-        let mut it = rest.split(' ');
+        let mut it = SplitSpace::new(rest);
         let role = it.next().unwrap_or("");
         let obs = it.next().unwrap_or("");
         let mut ok = valid_role(role) && obs.strip_prefix("observation=").map(is_pos_int).unwrap_or(false);
@@ -430,7 +467,7 @@ fn decode_lifecycle(body: &str) -> Result<Option<(&'static str, String)>, ()> {
         }
     } else if let Some(rest) = header.strip_prefix("seed yield ") {
         // seed yield <role> wake=N( continue=1)?
-        let mut it = rest.split(' ');
+        let mut it = SplitSpace::new(rest);
         let role = it.next().unwrap_or("");
         let wake = it.next().unwrap_or("");
         let mut ok = valid_role(role) && wake.strip_prefix("wake=").map(is_pos_int).unwrap_or(false);
@@ -442,7 +479,7 @@ fn decode_lifecycle(body: &str) -> Result<Option<(&'static str, String)>, ()> {
         }
     } else if let Some(rest) = header.strip_prefix("seed clear ") {
         // seed clear <role> after=N
-        let mut it = rest.split(' ');
+        let mut it = SplitSpace::new(rest);
         let role = it.next().unwrap_or("");
         let after = it.next().unwrap_or("");
         let ok = valid_role(role) && after.strip_prefix("after=").map(is_pos_int).unwrap_or(false) && it.next().is_none();
@@ -454,7 +491,7 @@ fn decode_lifecycle(body: &str) -> Result<Option<(&'static str, String)>, ()> {
     let trimmed = header.trim_start();
     if let Some(rest) = trimmed.strip_prefix("seed ") {
         for kw in ["wake", "yield", "clear"] {
-            if rest == kw || rest.starts_with(&format!("{kw} ")) {
+            if rest == kw || rest.strip_prefix(kw).map_or(false, |t| t.starts_with(' ')) {
                 return Err(());
             }
         }
