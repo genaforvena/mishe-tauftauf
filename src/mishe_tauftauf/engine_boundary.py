@@ -760,12 +760,13 @@ ROUTERAI_TURN_PREFIX = 'omp:routerai/'
 def decode_routerai_credits(body):
     """The `credits` balance from a RouterAI GET /api/v1/credits body (raw bytes).
 
-    Raises ValueError when the field is missing or is not a finite non-negative number, so
-    the caller records UNKNOWN rather than a zero balance."""
+    Raises ValueError only when the field is missing or not a finite number. A negative
+    balance is a real reading (overdrawn/empty), not a decode error: callers treat it as
+    unfunded."""
     value = json.loads(body.decode('utf-8'))
     credits = value['data']['credits']
-    if type(credits) not in (int, float) or not math.isfinite(credits) or credits < 0:
-        raise ValueError('credits field missing or not a non-negative number')
+    if type(credits) not in (int, float) or not math.isfinite(credits):
+        raise ValueError('credits field missing or not a finite number')
     return float(credits)
 
 
