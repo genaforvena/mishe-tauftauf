@@ -10773,3 +10773,11 @@ SQLite `VdbeExec` 176.8M + `sqlite3_column_value` 48.9M, `next_line` 132M +
 `find_newline_avx2` 102M, `find_record_avx2` 116M, `memcpy` 122.9M, and
 `parse_framed_stamp` 72.5M. Next candidate: SQLite scan row access or the
 `CharSearcher::next_match` 26.8M / `main` self region.
+
+Delivered: commit `7668778bd`; rebuilt `mishe-role-view` installed at 20:31Z
+(sha256 `a5ae8655…`, source commit `7668778bd`, clean) replacing `28cc2b28…`.
+Live on the real site home: `Feed(home).role_entries("rust-plan",
+_force_full=True)` returned 2,182 entries, child 1.604 CPU-s, peak 44,668 KB,
+view sha256 `0bb79db662ba7979…`. `mishe-records` is component-managed; its
+promoted binary still predates this source change and needs a component
+promotion to pick up the same `key`/`cstr` cut on the incremental child path.
