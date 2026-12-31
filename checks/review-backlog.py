@@ -66,14 +66,13 @@ import argparse
 import json
 import re
 import subprocess
-import sys
 import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-
+import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from mishe_tauftauf import release_promotion
+from mishe_tauftauf import release_promotion, release_records
 from mishe_tauftauf.claude_error_text import is_oversize_review_error, is_payment_error, reset_at  # noqa: E402
 
 RECORDS = Path("work/releases")
@@ -89,15 +88,34 @@ _RECORD_FIELDS = frozenset((
     "review", "review_rerun", "review_rerun_builder", "paths",
 ))
 
-
 def _records(site: Path) -> list[dict]:
     # A delivered record carries config_before and config_after (~0.5 MB each:
     # 860 MB of the 902 MB work/releases). Keeping every field for all 1380
     # records held 1.1 GB resident; during a delivery's full check (2.8 GB
     # memory peak) memory PSI reached 30%, the producer stalled 49 s on 4 s of
     # CPU with 62 MB swapped and hit its 45 s EngineTimeout (2026-12-24
-    # 22:18Z). Keep only fields evaluate() and its helpers read: peak drops
-    # to ~26 MB. Add a field here when evaluate() starts reading a new one.
+    # 22:18Z). The streaming mishe-release-records binary validates and skips
+    # the four large blobs (check, config_before, config_after, command_artifacts)
+    # without allocating them, so this producer no longer traverses ~1GB of
+    # payload per scan; fall back to the field-filtering json.loads read for
+    # sites without a verified binary install. Add a field here when evaluate()
+    # starts reading a new one.
+    try:
+        rows = release_records.records(site, site / RECORDS)
+    except release_records.ReleaseRecordsUnknown:
+        return _records_legacy(site)
+    found = []
+    for row in rows:
+        if "error" in row or not isinstance(row.get("fields"), dict):
+            continue
+        fields = row["fields"]
+        if isinstance(fields.get("sha"), str):
+            found.append({key: fields[key] for key in _RECORD_FIELDS if key in fields})
+    return found
+
+
+def _records_legacy(site: Path) -> list[dict]:
+    """Field-filtering json.loads read for sites without a verified binary."""
     found = []
     for path in sorted((site / RECORDS).glob("*.json")):
         try:
