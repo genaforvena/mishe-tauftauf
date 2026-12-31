@@ -937,7 +937,7 @@ def known_terminal_no_yield(home, ev):
     return False
 
 
-def fleet_day_note(events, now, home=None):
+def fleet_day_note(events, now, home=None, run=None, wakes=None):
     """Every timeout and no-yield outcome in 24 h across all candidates, or empty.
 
     The RED line is per candidate: ``recurrence_note`` names a key only when it has two
@@ -953,9 +953,17 @@ def fleet_day_note(events, now, home=None):
     retried and settled, so it counts apart from the lost ones (see ``retried_timeouts``).
     No-yield rows are split into known terminal provider/model/quota stops and the rest,
     so the class total no longer reads as an unexplained loss count.
+
+    A timeout cut with no receipt can still have had its unknown effect established by
+    the next wake of the same role under ``## RECONCILE FIRST`` (journal ``reconciled
+    by <key>`` naming the later wake whose prompt names this key). Those are counted
+    apart from unreceipted cuts no later wake reconciled (2026-12-31 09:23Z genome
+    hard cap, reconciled 09:41Z by wake-genome-1798709053582137306): the hand-back
+    was lost, but nothing was left unknown. Without ``home`` the journal check cannot
+    run and the cut stays in the stricter ``not`` count.
     """
     cuts = defaultdict(int)
-    receipted = unreceipted = resettled = 0
+    receipted = unreceipted = resettled = reconciled = 0
     terminal_no_yield = other_no_yield = 0
     retried = retried_timeouts(events)
     for ev in events:
@@ -973,6 +981,10 @@ def fleet_day_note(events, now, home=None):
                 receipted += 1
             elif (ev["wake"], ev["at"]) in retried:
                 resettled += 1
+            elif home is not None and reconciled_after(
+                    ev.get("role"), ev["wake"], ev["at"], now, run=run,
+                    wakes=wakes if wakes is not None else Path(home) / "wakes"):
+                reconciled += 1
             else:
                 unreceipted += 1
         elif ev["outcome"].startswith("no yield"):
@@ -987,10 +999,12 @@ def fleet_day_note(events, now, home=None):
     if cuts.get("no-yield"):
         parts += f"; no-yield: {terminal_no_yield} known terminal, {other_no_yield} other"
     handback = ""
-    if receipted or unreceipted or resettled:
+    if receipted or unreceipted or resettled or reconciled:
         handback = f"; hand-back: {receipted} receipted, {unreceipted} not"
         if resettled:
             handback += f", {resettled} retried and settled"
+        if reconciled:
+            handback += f", {reconciled} reconciled by a later wake"
     return (f"; fleet 24 h: {sum(cuts.values())} timeout/no-yield row(s) across all candidates "
             f"({parts}{handback})")
 

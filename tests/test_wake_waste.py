@@ -1024,6 +1024,26 @@ def test_fleet_day_line_counts_a_retried_and_settled_timeout_apart():
     assert "retried and settled" not in mod.fleet_day_note(earlier, NOW)
 
 
+def test_fleet_day_line_counts_a_reconciled_timeout_apart_from_unreceipted(tmp_path, monkeypatch):
+    # 2026-12-31 genome hard cap at 09:23Z (wake-genome-1798706879153008082): no yield
+    # receipt was written, but the next genome wake carried RECONCILE FIRST for that key
+    # and the journal records "wake genome: reconciled (reconciled by ...)" at 09:41Z.
+    # The fleet line must name it apart from a timeout no later wake reconciled.
+    wake, reconciler = "wake-genome-1798706879153008082", "wake-genome-1798709053582137306"
+    root = tmp_path / "wakes"
+    root.mkdir()
+    (root / f"{reconciler}.prompt.md").write_text(
+        f"## RECONCILE FIRST\n\nAn earlier wake ({wake}, attempt 3398) ended unknown.\n")
+    lines = [f"{int(NOW - 3400)} host python[1]: wake genome: reconciled (reconciled by {reconciler})"]
+    monkeypatch.setattr(mod, "run_journal", lambda args: _Journal(lines))
+    rows = [ev(wake=wake, role="genome", cut="hard_cap", at=NOW - 3600),
+            ev(wake="lost", role="pub", cut="hard_cap", at=NOW - 4 * 3600)]
+    note = mod.fleet_day_note(rows, NOW, tmp_path)
+    assert "hand-back: 0 receipted, 1 not, 1 reconciled by a later wake" in note
+    # Without home there is no journal/prompt evidence; the cut stays counted as not receipted.
+    assert "reconciled by a later wake" not in mod.fleet_day_note(rows, NOW)
+
+
 def sel(wake="wake-pub-1000", role="pub", at=NOW - 3000, ceiling_s=None):
     row = {"event": "select", "outcome": "", "reason": "", "cut": None, "role": role,
            "key": HARD, "wake": wake, "at": at, "scope": None, "cool_off_s": None,
