@@ -351,7 +351,9 @@ it with delivery and activation, and every hold and delivery admission
 stops it. That pressure mode
 also stays in effect for 180 s after the latest of the reading's own turn to GREEN, a
 start made while the reading was itself non-GREEN, or the release of a wake admitted
-under pressure that outlived the window. A wake that merely ran across the pressure
+under pressure that outlived the window. Admission is the dispatch-slot grant, not the
+unit's process entry: a unit that entered while pressure held, queued, and took its slot
+after the reading was GREEN does not extend recovery. A wake that merely ran across the pressure
 episode does not reopen the window when it releases, and a start made only inside the
 recovery window does not refresh the window. A release that extends the window is not
 itself treated as a pressure-mode start, so a wake that began on a GREEN host before that

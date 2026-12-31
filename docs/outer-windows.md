@@ -480,8 +480,10 @@ held: `wake.py` caps shared concurrency at 1 while `plant-cpu-throttle` or
 `host-pressure cap overlap` line derives merged pressure windows from
 `signals/edges.jsonl` (a non-GREEN edge through the next GREEN edge plus the 180 s
 recovery) plus the latest start-ledger recovery marker (wake.py also anchors recovery at
-the last pressure-mode start and reopens it for 180 s when a wake that entered under
-pressure finishes after the window lapsed; earlier reopenings are not retained). Edge
+the last pressure-mode start and reopens it for 180 s when a wake admitted to its slot
+under pressure finishes after the window lapsed; a unit that entered while pressure held
+but waited for its slot until the host cleared is admitted healthy and does not extend
+recovery; earlier reopenings are not retained). Edge
 rows are a lower bound because a stale or missing reading emits no edge, and an
 unreadable edge log reads UNKNOWN. The line reports how many outside-hold long waits
 overlap a pressure window and whether a shared slot was held during the overlap, and
