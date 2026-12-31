@@ -90,6 +90,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import itertools
 import json
 import os
 import re
@@ -1161,9 +1162,23 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
     # This loop is where the live lane spends its pairing time: 100k
     # receipts, ~70k with no window at all, each searched 256 starts deep.
     rows_len = len(rows)
-    for first in range(low, max(low, first_limit)):
-        if prefix[min(first + count, rows_len)] - prefix[first] < want:
-            continue
+    span = range(low, max(low, first_limit))
+    if not span:
+        return matches
+    # A start can only match when its target, ``prefix[first] + want``, is a
+    # prefix value inside its window, so the candidate starts are found by
+    # C-level set membership over the prefix values the whole search can
+    # reach.  Most starts pass a byte-sum test but do not match exactly, so
+    # the per-start bisect below ran about 150 times per call on redmi10 (the
+    # Python loop was ~120 us per call); membership keeps it to the real hits.
+    # The bisect still decides each candidate, so a false candidate from the
+    # wider set can never become a match.
+    reach = min(rows_len, span.stop - 1 + count)
+    values = set(prefix[low + 1:reach + 1])
+    starts = prefix[low:span.stop]
+    candidates = itertools.compress(
+        span, map(values.__contains__, map(want.__add__, starts)))
+    for first in candidates:
         target = prefix[first] + want
         stop = min(rows_len, first + count)
         last = bisect.bisect_left(prefix, target, first + 1, stop + 1)
