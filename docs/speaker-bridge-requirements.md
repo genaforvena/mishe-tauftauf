@@ -2479,4 +2479,8 @@ UNKNOWN during that window.
   `coverage_state: GREEN`, `capture_error: null`; the bridge stayed
   `headset-head-unit-cvsd` with `capture_flowing: true`. So the 600 s rest/retry
   cycle does not lose a conversation when the room is awake: a quiet FIFO falls
-  back, a FIFO that hears speech keeps the room.
+  back, a FIFO that hears speech keeps the room. The 19:06:49 hold ended at
+  19:16:38 (589 s) once the 19:09 speech aged out of the 60 s recent-word window
+  and the rows went quiet again: `SourceFloor` moved back to the camera
+  (`restarts` 17->18), the bridge restored `a2dp-sink`, and the camera caught the
+  next two short words at 19:18:15 and 19:18:29 (no call to Mishe).
