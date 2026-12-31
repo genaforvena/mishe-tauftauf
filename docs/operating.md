@@ -404,7 +404,11 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   attempts at most) and the newest reviewer failure reason (a spent reviewer quota
   shows there, verbatim, instead of hiding behind the ladder), and names the
   records that cannot recover on their own: ladder exhausted, no rung recorded
-  past the grace, or a rung that never fired. The work poll's re-arm scan also
+  past the grace, or a rung that never fired. When a verified
+  `mishe-release-records` install exists (or `MISHE_RELEASE_RECORDS_BIN` is
+  set) and that reader fails, the check reports UNKNOWN with the reason rather
+  than falling back to the slow Python ledger scan; only a fresh clone without
+  a verified binary uses that legacy scan. The work poll's re-arm scan also
   arms a record that was never armed once its delivery is older than
   `REVIEW_FIRST_STRAND_S` (2 h) and no review unit for its sha is live: the
   first review's transient unit can be collected without writing a result, and

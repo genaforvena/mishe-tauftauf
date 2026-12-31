@@ -118,7 +118,12 @@ text calls Mishe (the call watcher's wake-word rule) counts as talk; the listene
 every sound, so ordinary room speech and noise do not. If such a call was heard in the window,
 the reason says the room was heard at a UTC time with nothing spoken back and points at the call
 path (listener to call watcher to mouth), because a call watcher that stopped reading the
-transcript would otherwise look like a quiet room. With no such call in the window (or an
+transcript would otherwise look like a quiet room. When the call watcher logged a
+`wake-speaker` entry for that heard call, the reason names that entry instead and does not
+point at the call path: inside the 660-second reply grace window it says no line yet (a
+spoken answer can take several minutes, observed up to about 10 minutes after a call), and
+after the window it says no line followed after the reply window, not a fault of the call
+path. With no such call in the window (or an
 unreadable transcript) the reason names when and where the last line in
 the retained log played (UTC time, dated when not today, target and age), or says there is no
 line in the retained log, and ends "quiet room, nothing to judge, not a fault" so a quiet evening
