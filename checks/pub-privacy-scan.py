@@ -755,6 +755,19 @@ def read_item(item: dict, key: str, owner: str = "") -> dict:
             expected = art["comments_count"]
     except (urllib.error.URLError, ValueError, KeyError, TypeError) as err:
         fields["_read_error"] = type(err).__name__
+    if expected == 0:
+        # The article snapshot (the listing row) reports no comments, so there
+        # is no thread to read (measured 2026-12-31: 712 of 758 items carry
+        # comments_count 0, and a 20-item zero-count sample answered from
+        # empty threads).  The listing row is the same snapshot the article
+        # fields are read from, so this reads no older state.  The ~712 fewer
+        # GETs cut the run from ~425 s to ~40 s and take the scan out of the
+        # DEV shared-key 429 contention whose 2/5/30/65 s backoffs pushed the
+        # hourly run past the producer's 900 s timeout on 2026-12-31 (timeouts
+        # at 09:00Z and 10:01Z).
+        fields["replies"] = []
+        fields["foreign_replies"] = []
+        return fields
     own: list[str] = []
     foreign: list[str] = []
     try:

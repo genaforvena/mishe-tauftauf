@@ -549,6 +549,48 @@ def test_a_thread_still_short_of_its_own_count_is_unknown():
     assert verdict == "UNKNOWN" and not violations
 
 
+def test_a_zero_comment_snapshot_skips_the_thread_request():
+    """An article whose snapshot carries no comments makes no thread GET.
+
+    Measured 2026-12-31: 712 of 758 items have comments_count 0, and the
+    scan's 758 paced requests collided on DEV's shared key, whose 429
+    backoffs pushed the hourly run past the 900 s producer timeout.
+    """
+    scan = load_scan()
+    row = {"id": 7, "title": "t", "body_markdown": "b", "tag_list": [],
+           "description": "", "canonical_url": "", "cover_image": None,
+           "comments_count": 0, "url": "https://dev.to/x"}
+    calls = []
+
+    def fake_get(path, key=None):
+        calls.append(path)
+        raise AssertionError("zero-count item must not fetch " + path)
+
+    scan.get = fake_get
+    fields = scan.read_item({"id": 7, "state": "live", "listing_row": row}, "key", "owner")
+    assert calls == []
+    assert fields["replies"] == [] and fields["foreign_replies"] == []
+    assert not any(k.startswith("_") for k in fields)
+
+
+def test_a_claimed_comment_still_reads_the_thread():
+    """A non-zero comment count still fetches the thread and flags a shortfall."""
+    scan = load_scan()
+    row = {"id": 8, "title": "t", "body_markdown": "b", "tag_list": [],
+           "description": "", "canonical_url": "", "cover_image": None,
+           "comments_count": 1, "url": None}
+    calls = []
+
+    def fake_get(path, key=None):
+        calls.append(path)
+        return []
+
+    scan.get = fake_get
+    fields = scan.read_item({"id": 8, "state": "live", "listing_row": row}, "key", "owner")
+    assert calls == ["/comments?a_id=8"]
+    assert fields.get("_reply_shortfall") == 1
+
+
 def test_the_withheld_tail_is_recovered_and_scanned():
     """The comments the list endpoint withholds are fetched and read.
 
