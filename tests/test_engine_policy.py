@@ -221,6 +221,30 @@ def test_queue_binding_reset_uses_future_reset():
     assert r["binding_reset"] == iso(RESET_FUTURE)
 
 
+def test_binding_reset_ignores_healthy_window_of_gated_account():
+    # 2026-12-31 15:42Z: go-a gated by its monthly window (4% left, far reset) while its 5h window
+    # was healthy (95% left, reset in an hour). The queue reason named the 5h reset as "earliest
+    # reset", telling a reader go-a would free at 18:02Z when its monthly gate lifts days later.
+    allow = {"default": [route("go-a", "opencode-go")]}
+    monthly = window(remaining=0.04, reset_ms=RESET_FUTURE_B, limit="monthly", window_id="monthly")
+    rolling = window(remaining=0.95, reset_ms=RESET_FUTURE, limit="rolling-5h", window_id="5h")
+    st = status({"go-a": account("go-a", "opencode-go", windows=[rolling, monthly])})
+    r = policy.decide(role="default", status=st, allowlist=allow, current_route=None, now_ms=NOW, reserve_pct=0.15)
+    assert r["decision"] == "queue"
+    assert r["binding_reset"] == iso(RESET_FUTURE_B)
+
+
+def test_binding_reset_is_latest_gating_window_within_account():
+    # Two gating windows on one account: it becomes selectable only when both have cleared.
+    allow = {"default": [route("go-a", "opencode-go")]}
+    depleted_5h = window(remaining=0.0, reset_ms=RESET_FUTURE, limit="rolling-5h", window_id="5h")
+    monthly = window(remaining=0.04, reset_ms=RESET_FUTURE_B, limit="monthly", window_id="monthly")
+    st = status({"go-a": account("go-a", "opencode-go", windows=[depleted_5h, monthly])})
+    r = policy.decide(role="default", status=st, allowlist=allow, current_route=None, now_ms=NOW, reserve_pct=0.15)
+    assert r["decision"] == "queue"
+    assert r["binding_reset"] == iso(RESET_FUTURE_B)
+
+
 # ---------------------------------------------------------------------------
 # external usage reconciliation
 # ---------------------------------------------------------------------------

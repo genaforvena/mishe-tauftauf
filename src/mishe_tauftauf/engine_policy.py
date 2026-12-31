@@ -38,7 +38,8 @@ preference, the dashboard ``status`` as returned by
   before ``go-b`` before other providers).  No headroom percentage decides
   model suitability — the allowlist decides.
 - Exhausted/gated pools produce ``queue`` with ``binding_reset`` as the
-  earliest ``reset_at`` among gated accounts.
+  earliest reset_at at which a gated account's own gating windows all clear
+  (a healthy window's reset does not name when the gate lifts).
 
 Pure function :func:`decide` returns ``{decision, selected, reason,
 evidence_ids, next_reconsider_ms, binding_reset?}``.  :func:`explain`
@@ -205,16 +206,46 @@ def _is_route_in_allowlist(route: dict, candidates: list[dict]) -> bool:
             return True
     return False
 
-def _binding_reset_ms(accounts: dict, gated_aliases: list[str], now_ms: int) -> int | None:
+def _account_binding_reset_ms(account: dict, alias: str, reservations: dict, reserve_pct: float,
+                              now_ms: int) -> int | None:
+    """When a gated account's own gates clear: the latest reset among its gating windows.
+
+    ``_classify_account`` gates an account on every window that is depleted or below reserve.
+    The account becomes selectable again only after the last of those windows resets, so a
+    healthy window's reset is not a binding reset: on 2026-12-31 15:42Z go-a was gated by its
+    monthly window (4% remaining, reset 2027-01-16T09:39Z) while its 5h window was healthy (95%
+    remaining, reset 18:02Z), and the queue reason named 18:02Z as the earliest reset.
+    """
+    resets: list[int] = []
+    for w in account.get("windows") or []:
+        remaining = w.get("remaining_fraction")
+        if remaining is None:
+            continue
+        reset_ms = _parse_reset(w.get("reset_at"))
+        if reset_ms is not None and reset_ms <= now_ms:
+            continue
+        provider_status = w.get("provider_status")
+        gated = isinstance(provider_status, str) and provider_status.lower() == "depleted"
+        if not gated:
+            reserved = _effective_reserved(alias, w, reservations or {})
+            try:
+                eff = float(remaining) - float(reserved)
+            except Exception:
+                eff = float(remaining)
+            gated = eff <= 0 or (0 < eff < reserve_pct)
+        if gated and reset_ms is not None:
+            resets.append(reset_ms)
+    return max(resets) if resets else None
+
+
+def _binding_reset_ms(accounts: dict, gated_aliases: list[str], now_ms: int,
+                      reservations: dict | None = None, reserve_pct: float = 0.15) -> int | None:
     earliest = None
     for alias in gated_aliases:
         acc = accounts.get(alias) or {}
-        for w in acc.get("windows") or []:
-            ms = _parse_reset(w.get("reset_at"))
-            if ms is None or ms <= now_ms:
-                continue
-            if earliest is None or ms < earliest:
-                earliest = ms
+        ms = _account_binding_reset_ms(acc, alias, reservations or {}, reserve_pct, now_ms)
+        if ms is not None and (earliest is None or ms < earliest):
+            earliest = ms
     return earliest
 
 def _iso_from_ms(ms: int | None) -> str | None:
@@ -514,7 +545,7 @@ def decide(*args, **kwargs) -> dict:
     # With no alternative healthy, both become queue (binding reset). For hold case, UNKNOWN takes precedence over queue if no gated pools.
     if gated_aliases:
         # queue
-        earliest = _binding_reset_ms(accounts, gated_aliases, now_ms)
+        earliest = _binding_reset_ms(accounts, gated_aliases, now_ms, reservations, reserve_pct)
         binding_iso = _iso_from_ms(earliest)
         # next reconsider is min(reset, now+hold)
         if earliest is not None:
