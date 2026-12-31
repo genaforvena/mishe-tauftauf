@@ -59,7 +59,10 @@ was heard calling "эй мускис мускис" on 2026-12-23 04:27Z and addr
 dialogue, and neither woke it before. The full transcript stays in the day files. The watcher
 does no intent matching, reply templates, or model calls of its own, and its cursor
 (`spatial/work/household/speaker-calls.json`) sends a call once. While `quiet.flag` or
-`speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake. Stop
+`speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake.
+`no-ack.flag` in the same directory (touched 2026-12-31 after the household asked to remove
+the beep) refuses only the pre-recorded "Yes" clip: the call is still sent to the `speaker`
+mind, and spoken lines still play. Stop
 phrases suspend the microphone in `text_around_us`. The speaking lock keeps the listener deaf
 only while a line plays and is released when the line ends, so the next sentence of a
 conversation is still heard.
@@ -217,8 +220,10 @@ question and breaker re-attack.
 A call is acknowledged first: `household_responder.ack()` plays the pre-recorded clip
 `SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same routing as a line:
 the Note3 only when the speaker is down or the send fails), with no model or synthesis
-involved. There is no ack for a stop word, while quiet is set, with no clip present, or while
-Mishe is speaking. A call counts when the recognizer heard the name in a segment; the ack
+involved. There is no ack for a stop word, while quiet is set, while `no-ack.flag` is present
+(`spatial/work/household/no-ack.flag`; it silences only this clip, not spoken lines), with no
+clip present, or while Mishe is speaking. A call counts when the recognizer heard the name in
+a segment; the ack
 arrives after the 8 s window closes and is transcribed, not the instant the name is said.
 Replace the clip to change the word.
 
