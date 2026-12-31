@@ -264,6 +264,61 @@ def test_wake_run_under_pressure_records_recovery_at_slot_release(home, monkeypa
     assert wake.PRESSURE_LAST_KEY not in ledger
 
 
+def test_queued_wake_admitted_after_pressure_clears_does_not_extend_recovery(home, monkeypatch):
+    """A unit that entered under pressure but was admitted on a GREEN host is not pressure-run.
+
+    Reproduces 2026-12-31 08:39-08:48Z home-boot window: units entered while a pressure
+    signal was non-GREEN, queued 10-20 min, were admitted after the host cleared, and each
+    of their finishes re-opened the 180 s recovery window because overlap used the process
+    entry time/reading, chaining pressure mode and firing wake-pressure-stuck RED.
+    """
+    store.register(home, "plant-cpu-throttle", max_age=6000, subscribers=["genome"], now=1000)
+    store.observe(home, "plant-cpu-throttle", "RED", now=1000, source="test")
+    candidate = {"engine": "omp", "model": "fixture/free", "account": None, "free": True}
+    write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
+    owed.touch_inbox(home, "genome")
+    clock = {"t": 1000.0}
+
+    class FakeTime:
+        def time(self):
+            return clock["t"]
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    monkeypatch.setattr(wake, "time", FakeTime())
+
+    class Delegate:
+        def run(self, prompt_file, *, env, cwd, timeout, on_start=None, hard_timeout=None):
+            clock["t"] = 1500.0
+            return do_yield(Path(prompt_file).read_text(), env)
+
+    engine = engines.for_role(home, "genome")
+    monkeypatch.setattr(engine, "_build", lambda _cand: Delegate())
+    monkeypatch.setattr(wake.wake_memory, "memory_high_path", lambda _unit: None)
+
+    original_running = wake.Supervisor.running
+    admissions = {"n": 0}
+
+    def queued_running(self, role, *, replay=False):
+        # The unit waits 400 s for its slot; the host clears at 1100 and recovery lapses at 1280.
+        if admissions["n"] == 0:
+            admissions["n"] += 1
+            store.observe(home, "plant-cpu-throttle", "GREEN", now=1100, source="test")
+            clock["t"] = 1400.0
+        return original_running(self, role, replay=replay)
+
+    monkeypatch.setattr(wake.Supervisor, "running", queued_running)
+
+    result = wake.run_wake(home, "genome", roles=["genome"], engine=engine, now=NOW,
+                           mail_reader=lambda *_: [], starter=lambda *_: None)
+    assert result.outcome == "completed"
+    ledger = json.loads((home / wake.START_LEDGER).read_text())
+    assert wake.PRESSURE_LAST_KEY not in ledger
+    assert wake.PRESSURE_HOLD_KEY not in ledger
+    assert wake._pressure_in_effect(home, 1500) is False
+
+
 def test_wake_started_only_in_recovery_does_not_extend_the_pressure_window(home, monkeypatch):
     """A chained wake that starts inside recovery and outlives 180 s must not pin the cap."""
     store.register(home, "plant-cpu-throttle", max_age=6000, subscribers=["genome"], now=900)

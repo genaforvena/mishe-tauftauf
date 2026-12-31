@@ -811,14 +811,17 @@ def _finish_pressure_hold(home, *, started: float, finished: float,
                           under_pressure: bool) -> bool:
     """Mark the recovery window from ``finished`` when this wake's run overlapped pressure.
 
-    Called after the wake released its dispatch slot. A wake started under pressure can hold
-    the single pressure-mode slot past the 180 s window; anchoring only to its start lets the
+    Called after the wake released its dispatch slot. A wake admitted under pressure
+    (``started`` is the slot-admission time, not the unit process entry) can hold
+    the single pressure-mode slot past the 180 s window; anchoring only to its admission lets the
     queued roles burst as soon as the slot frees. Only a release with the recovery window
     already lapsed is extended: starts inside recovery do not refresh it (so a steady
     stream of role starts cannot pin pressure mode on a healthy host), and extending on
     every short wake (including skipped ones) would hold pressure mode forever. Overlap
-    is true when the reading was itself non-GREEN at entry (not merely
-    recovery-in-effect) or a pressure-mode start was recorded during the run. A wake that
+    is true when the reading was itself non-GREEN at admission (``under_pressure``, not merely
+    recovery-in-effect) or a pressure-mode start was recorded during the run.
+    A unit that entered while pressure was non-GREEN but waited for its slot until the
+    host was GREEN is admitted on a healthy host and must not extend recovery. A wake that
     merely ran across the pressure episode was not admitted under the pressure cap; its
     release must not reopen a new recovery window 10 minutes after the host cleared
     (measured 2026-12-20: field-review, started 23:59, released 00:17:50, extended the
@@ -1578,7 +1581,6 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     # that gap (2026-11-19 03:03:48Z senses RED).
     wake_memory.ensure_wake_memory_high(unit, floor=units.wake_memory_high_bytes(role))
     guard = wake_memory.MemoryFloorGuard(unit, floor=units.wake_memory_high_bytes(role)).start()
-    entered_at = time.time()
     entered_mono = time.monotonic()
     # systemd's TimeoutStartSec runs from unit start, including any wait for a slot or out
     # a promotion hold. Waiting can chain holds indefinitely (2026-12-23 pub: 76 min before
@@ -1590,10 +1592,6 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
     except (OSError, ValueError):
         engine_budget = float(timeout)
     wait_deadline = entered_mono + max(0.0, units.WAKE_START_TIMEOUT - WAKE_TEARDOWN_MARGIN_S - engine_budget)
-    # Raw non-GREEN reading at entry, not recovery-in-effect: a wake that merely starts inside
-    # the 180 s recovery window must not extend it on release (chained wakes otherwise pin the
-    # single-slot cap forever on a healthy host).
-    entered_pressure = _load_pressure(home, entered_at)
     try:
         # Recorded before the held return: a start that only returns "held" still spends the host's
         # start-limit budget, so resume_owed must see it (DM 300359).
@@ -1670,6 +1668,16 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                                 lock_timeout=lock_wait,
                                 limit_cap=limit_cap,
                                 priority_roles=INTERACTIVE_ROLES)
+        # Slot-admission time and raw pressure reading (not recovery-in-effect), captured
+        # when the dispatch slot is actually held, not when the unit process entered: a
+        # unit that queued 10-20 min during a pressure episode is admitted on a healthy
+        # host and must not extend recovery on release (2026-12-31 08:39-08:48Z: queued
+        # units admitted on GREEN re-opened 180 s windows at every finish, chaining
+        # pressure mode and firing wake-pressure-stuck RED). A wake admitted under pressure
+        # that outlives the window still extends it, and a pressure-mode start recorded
+        # during the run still counts (started=admitted_at below).
+        admitted_at: float | None = None
+        admitted_pressure = False
         try:
             # One acquisition covers waiting for this role's own live wake, the
             # free slot, the reconcile/dispatch decision and the dispatch run.
@@ -1697,6 +1705,9 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
                              else supervisor.running(role))
                 try:
                     with admission as release_claim:      # role lock and a free slot
+                        if admitted_at is None:
+                            admitted_at = time.time()
+                            admitted_pressure = _load_pressure(home, admitted_at)
                         # ``now`` was read when the start was requested; a start that queued for
                         # the slot (2026-12-23 health wake: 17 min) would otherwise build its
                         # dossier, evaluate owed work and stamp the engine run with the queue
@@ -1752,8 +1763,9 @@ def run_wake(home, role: str, *, roles, engine, now: float, mail_reader=default_
         # The slot is released now (dispatch/reconcile returned): if this wake ran under
         # pressure, start the recovery window here so queued roles drain spaced instead of
         # bursting when a wake longer than PRESSURE_RECOVERY_SECONDS frees the slot.
-        _finish_pressure_hold(home, started=entered_at, finished=time.time(),
-                              under_pressure=entered_pressure)
+        if admitted_at is not None:
+            _finish_pressure_hold(home, started=admitted_at, finished=time.time(),
+                                  under_pressure=admitted_pressure)
         if result.outcome == "skipped" and result.detail == MODEL_WAIT_DETAIL:
             result = WakeResult("waiting", result.detail)
         # The engine has exited and the supervisor has persisted settlement and
