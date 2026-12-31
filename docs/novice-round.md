@@ -6,7 +6,8 @@ The `novice` role asks a deliberately weak model to use Mishe the way a person m
 the first time would: from `README.md` and `docs/` alone, through the `mishe` command. Every
 place it gets stuck is meant to become a change in the book or in the program, so that less
 model is needed next time. This page is the reference for how a round is run, what it records
-and what the two signals mean.
+and what the two signals mean. (New to Mishe's words? See the
+[README's word table](../README.md#the-few-words-you-need).)
 
 ## What a round is
 

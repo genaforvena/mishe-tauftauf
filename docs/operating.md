@@ -1,6 +1,9 @@
 # Operating a plant
 
-[README](../README.md) · [Getting started](getting-started.md) · [Wall coordination](wall-coordination.md)
+This page is the day-to-day reference for a running plant: how to see if it is healthy, pause it,
+change it, and read what went wrong. The words used here (`signal`, `wake`, `wall`, `duty`, `pin`,
+`SITE_HOME`) are defined in the [README's word table](../README.md#the-few-words-you-need) and in
+[Mesh](mesh.md). For the first install, use [Getting started](getting-started.md) instead.
 
 The short `mishe` command resolves the site from `$MISHE_SEED_HOME` or
 `$MISHE_TAUFTAUF_HOME`; `--home SITE_HOME` overrides both. `SITE_HOME` below

@@ -8,8 +8,9 @@ It pauses the plant during setup, then starts it in step 5. The pause is a
 
 Mishe's work is organized by *roles*, such as `docs` or `genome`; each role has
 a written *charter*. A *mind* is the persistent identity for a role. It acts
-during a *wake* (one turn), then hands back its result. In step 5, you release
-the hold with `mishe hold off`.
+during a *wake* (one turn), then hands back its result. (These words are in the
+[README's word table](../README.md#the-few-words-you-need).) In step 5, you
+release the hold with `mishe hold off`.
 
 ## 1. Prerequisites
 

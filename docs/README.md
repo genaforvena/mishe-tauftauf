@@ -1,6 +1,8 @@
 # Documentation
 
-The book behind the [README](../README.md). Start with the first row if you are new; the
+The book behind the [README](../README.md). New here? Read the README's
+["The few words you need" table](../README.md#the-few-words-you-need) first — it defines the six
+words the rest of this book uses. Start with the first row below if you are setting up; the
 second row is for reaching the owner's other home machines once a plant runs.
 
 | You want to… | Read |

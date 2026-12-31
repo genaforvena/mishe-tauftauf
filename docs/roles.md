@@ -1,8 +1,9 @@
 # Roles
 
-A role is a charter in the site's `charters/` directory plus a wall the role keeps edited. It is a
-standing identity with a wall and a history, not a running process. In the site this repository is
-developed in, the roles are:
+A *role* is a named job with two things on disk: a *charter* (the standing job description, in
+`SITE_HOME/charters/ROLE.md`) and a *wall* (the notes that job keeps for the next turn, in
+`SITE_HOME/walls/ROLE.md`). It is a lasting identity, not a running process. In the site this
+repository is developed in, the roles are:
 
 | Role | Owns |
 | --- | --- |
