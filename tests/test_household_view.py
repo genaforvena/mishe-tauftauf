@@ -1922,10 +1922,10 @@ def test_sound_lines_names_when_unheard_gaps_happened_and_containment_trips(tmp_
         (trips / ("tripped-%d.json" % i)).write_text(json.dumps({"at": at, "reason": "probe"}))
     listener = hv.sound_lines(now)[0]
     assert ("unheard 9 min of the last 24 h (2 gaps, longest 6 min, "
-            "latest ended 27 min ago; all containment trips)") in listener
+            "latest ended 27 min ago; a containment trip record falls inside each gap)") in listener
     # Without the second trip record, the line states the partial attribution, not all.
     (trips / "tripped-1.json").unlink()
-    assert "1 of 2 containment trips" in hv.sound_lines(now)[0]
+    assert "a containment trip record falls inside 1 of 2 gaps" in hv.sound_lines(now)[0]
     # A short counted gap (90 s) is totalled but not named as a blind outage.
     short = [t for t in range(ws, int(now) + 1, 30)
              if not (now - 3600 <= t <= now - 3570)]
@@ -1934,7 +1934,7 @@ def test_sound_lines_names_when_unheard_gaps_happened_and_containment_trips(tmp_
         for t in short) + "\n")
     short_listener = hv.sound_lines(now)[0]
     assert "unheard 1 min of the last 24 h" in short_listener
-    assert "containment trips" not in short_listener
+    assert "containment trip" not in short_listener
 
 
 def test_mouth_line_quiet_unknown_reads_as_quiet_not_broken(tmp_path, monkeypatch):

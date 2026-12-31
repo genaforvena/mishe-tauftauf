@@ -1901,8 +1901,10 @@ def containment_trip_times():
 def _unheard_gap_clause(now, gaps):
     """Name notable blind gaps' count, worst length and latest end, and containment trips inside them.
 
-    Never infers a cause from silence alone: a gap is called a containment trip only when a
-    retained trip record's own timestamp falls inside that gap interval.
+    Never infers a cause from silence alone: a containment trip is named only when a
+    retained trip record's own timestamp falls inside the gap interval; the wording says a
+    trip record falls inside the gap, not that the trip caused the whole gap (one record can
+    sit inside a much longer host-downtime gap).
     """
     notable = [g for g in gaps if g[1] - g[0] >= AUDIO_UNHEARD_NOTABLE_GAP_S]
     if not notable:
@@ -1920,9 +1922,9 @@ def _unheard_gap_clause(now, gaps):
         matched = sum(1 for start, end in notable
                       if any(start <= at <= end for at in times))
         if matched == len(notable):
-            text += "; all containment trips"
+            text += "; a containment trip record falls inside each gap"
         elif matched:
-            text += "; %d of %d containment trips" % (matched, len(notable))
+            text += "; a containment trip record falls inside %d of %d gaps" % (matched, len(notable))
     return text + ")"
 
 
