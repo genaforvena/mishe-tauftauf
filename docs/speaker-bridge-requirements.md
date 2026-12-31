@@ -2430,15 +2430,16 @@ the pre-fix connect loop.
   gbt builder and docs by DM. Listener healthy on camera fallback; room talk
   had no calls to Mishe.
 
-2026-12-31 17:27-17:45Z (speaker): Bose capture restore after a spoken line now
-takes 24–40 s, not the ~2.4 s recorded on 2026-12-20, and `gbt-capture-health`
-raises a transient UNKNOWN during that window.
+2026-12-31 17:27-18:22Z (speaker): Bose capture restore after a spoken line now
+takes 9–40 s (five samples; 24–40 s on the first four, 9 s on the fifth), not the
+~2.4 s recorded on 2026-12-19/20, and `gbt-capture-health` raises a transient
+UNKNOWN during that window.
 - Mouth releases the FIFO at speech end; the bridge restores `a2dp-sink`, the
   listener reopens the FIFO once the bridge link is connected, and `gbt-audio`
-  selects `headset-head-unit-cvsd` 24–40 s later: journal
+  selects `headset-head-unit-cvsd` 9–40 s later: journal
   `17:27:55 -> 17:28:19`, `17:38:38 -> 17:39:08`, `17:40:57 -> 17:41:32`,
-  `17:42:18 -> 17:42:58` (all 2026-12-31 UTC; `journalctl --user -u
-  goluboytooth-audio.service`).
+  `17:42:18 -> 17:42:58`, `17:54:41 -> 17:54:50` (all 2026-12-31 UTC;
+  `journalctl --user -u goluboytooth-audio.service`).
 - `checks/gbt-capture-health.py` sampled two of those switches while the listener
   held the FIFO with `capture_flowing: false`: 17:28:11 UNKNOWN (first sample),
   then GREEN at 17:33:15; 17:38:55 UNKNOWN, then GREEN at 17:45:02 on the camera
@@ -2451,3 +2452,13 @@ raises a transient UNKNOWN during that window.
 - The 17:44:31 listener FIFO->camera fallback was `SourceFloor` (restarts 12->13)
   after the 17:42:58 HFP reopen carried room talk at low level; the camera is the
   documented fallback and retries the FIFO after 600 s.
+- Later sample, 17:54-18:22Z: the 17:54:39.9-17:54:45.7 spoken line («Да, это Миша,
+  я слышу вас.») wrote `speaking.lock`, the listener closed the FIFO at 17:54:41, the
+  bridge restored `a2dp-sink` at 17:54:41 and selected `headset-head-unit-cvsd` at
+  17:54:50 — 9 s restore-to-select, the fastest of the five samples (so the observed
+  range is 9-40 s, not a fixed 24-40 s). Room talk resumed in the transcript at
+  17:57:21 and was captured continuously through 18:11:18, so the gap did not lose
+  the conversation. At 18:18:51 `SourceFloor` moved the quiet FIFO back to the
+  camera (`restarts` 13->14, listener status `device: plughw:CARD=Camera,DEV=0`,
+  `captured_fifo_s` 2705 of 3600, coverage GREEN, `capture_error: null`); the bridge
+  restored `a2dp-sink` on that close and the FIFO is retried after its 600 s rest.
