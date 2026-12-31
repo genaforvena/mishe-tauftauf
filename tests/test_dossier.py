@@ -49,6 +49,16 @@ def test_dossier_states_the_wake_time_budget(tmp_path):
     assert "by minute 25" in out
 
 
+def test_dossier_time_budget_names_the_absolute_yield_and_cut_times(tmp_path):
+    """The budget gives UTC wall-clock times so a mind can compare `date -u` without arithmetic."""
+    import time
+    out = dossier.build(tmp_path, "docs", owed.Snapshot(), key="budget", now=100, mail=[], timeout=1800)
+    yield_by = time.strftime("%H:%M:%SZ", time.gmtime(100 + 25 * 60))
+    cut_at = time.strftime("%H:%M:%SZ", time.gmtime(100 + 30 * 60))
+    assert f"yield by minute 25 at the latest ({yield_by} UTC)" in out
+    assert f"the engine cut is at {cut_at} UTC" in out
+
+
 def test_dossier_states_the_default_hard_cap_for_a_routed_site(tmp_path):
     """A routed site with no explicit cap still gets the engine's default cap (3600 s)."""
     (tmp_path / "engine").mkdir()

@@ -183,14 +183,17 @@ def build(home, role: str, snap, *, key: str, now: float, mail: list, reconcile_
         minutes = max(1, int(ceiling // 60))
         soft_minutes = max(1, int(timeout // 60))
         started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        yield_by = time.strftime("%H:%M:%SZ", time.gmtime(now + max(1, minutes - 5) * 60))
+        cut_at = time.strftime("%H:%M:%SZ", time.gmtime(now + ceiling))
         out += ["## Time budget", "",
                 f"This wake is cut at {minutes} minutes of engine time, and a cut wake loses everything it learned "
                 "that is not in its wall or yield. So: write your wall checkpoint (plate, evidence so far, next "
                 f"command) within the first {max(1, minutes // 3)} minutes, keep to one incident or one bounded "
-                f"change per wake, and yield by minute {max(1, minutes - 5)} at the latest.", "",
-                f"Your clock: this wake started at {started} UTC. Read it with `date -u` and count from {started}. "
-                "A wake that reads no clock cannot tell which minute it is on, and it is cut with its work "
-                "unfinished."]
+                f"change per wake, and yield by minute {max(1, minutes - 5)} at the latest "
+                f"({yield_by} UTC); the engine cut is at {cut_at} UTC.", "",
+                f"Your clock: this wake started at {started} UTC. Read it with `date -u` and count from {started} "
+                "or compare it with the absolute times above. A wake that reads no clock cannot tell which minute "
+                "it is on, and it is cut with its work unfinished."]
         if minutes > soft_minutes:
             out += [f"The engine's soft deadline is minute {soft_minutes}, but a run that keeps producing output "
                     f"is carried to minute {minutes} (the hard cap): plan against {minutes}, not {soft_minutes}."]
