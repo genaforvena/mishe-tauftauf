@@ -1008,9 +1008,11 @@ or the `health/linked-sites.json` registry naming the linked `android-body` site
 be read, or the row snapshot and journal snapshot contradict each other after a bounded
 retry (the host appends a batch's rows and its receipt as two writes, so a reader can catch
 the journal one receipt ahead of the rows; GREEN requires the byte witness to agree, and a
-contradictory read is re-read rather than reported as clean). It reads the `android-body`
-home from this site's linked-site registry, the same
-place the body perception reader resolves it.
+contradictory read is re-read rather than reported as clean). Two concurrent POSTs can also
+land their journal lines in the opposite order to their lane rows; when the byte witness
+proves that swap, both receipts are placed as a `reordered` repair and count as owned, the
+same as a `realigned` one, not as a loss. It reads the `android-body` home from this site's
+linked-site registry, the same place the body perception reader resolves it.
 A standing RED is not necessarily a live loss. Inspected 2026-12-21: with one consistent
 snapshot of the lane and journal, every receipt's rows summed to its byte witness except one
 6-row sensor batch (lane rows 284013-284018, device epoch 2026-12-16 03:02:05Z) whose receipt
