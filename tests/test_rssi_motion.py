@@ -456,9 +456,35 @@ def test_companion_judges_only_post_start_data(tmp_path):
     res = rm.companion(str(site), str(archive), now)
     assert res["state"] == "UNKNOWN"
     assert res["house"]["joined"] == 3 and res["rssi_buckets"] == 3
+    assert res["rssi_hours"] == 3 and res["rssi_largest_gap_s"] == 0
     assert res["protocol_start_utc"] == rm.COMPANION_START_UTC
     assert res["bucket_s"] == rm.COMPANION_BUCKET_S
     assert res["min_rssi_rows_per_bucket"] == rm.COMPANION_MIN_RSSI
+
+
+def test_companion_reports_router_coverage_and_largest_gap(tmp_path):
+    # Two post-start hours separated by 5 empty hours: a reader must see that the
+    # elapsed "prospective since" span is not the observed span.
+    site = tmp_path / "site"
+    (site / "spatial/work/household").mkdir(parents=True)
+    (site / "senses/map").mkdir(parents=True)
+    buckets, rows = [], []
+    for h in (0, 6):
+        t = START + h * 3600
+        for k in range(4):
+            buckets.append(_camera_bucket(t + k * 900, 0.2))
+        for k in range(12):
+            rows.append(json.dumps({"ts": t + k * 300,
+                                    "clients": [{"name": "Redmi-10", "dbm": -60 + (k % 3)}]}))
+    doc = {"rooms": {"hall": {"activity_quantiles": {"p90": 0.2}, "buckets": buckets}}}
+    (site / "spatial/work/household/activity.json").write_text(json.dumps(doc))
+    archive = site / "senses/map/router-station-redmi10.jsonl"
+    archive.write_text("\n".join(rows) + "\n")
+    now = rm.rt.datetime.datetime.fromtimestamp(START + 7 * 3600, rm.rt.datetime.timezone.utc)
+    res = rm.companion(str(site), str(archive), now)
+    assert res["rssi_hours"] == 2 and res["rssi_largest_gap_s"] == 5 * 3600
+    line = rm.companion_line(res)
+    assert "; 2 h with router rows, largest gap 5 h)" in line
 
 
 def test_companion_is_signal_with_planted_post_start_jitter_and_noise_is_not(tmp_path):

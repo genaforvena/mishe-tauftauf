@@ -444,9 +444,13 @@ def companion(site, log=None, now=None):
         return dict(out, state="UNKNOWN", reason=f"router log unreadable: {exc}")
     if newest is None:
         return dict(out, state="UNKNOWN", reason="no RSSI rows in the log since protocol start")
+    bucket_starts = sorted(buckets)
+    largest_gap = max((b - a - COMPANION_BUCKET_S
+                       for a, b in zip(bucket_starts, bucket_starts[1:])), default=0)
     age = now.timestamp() - newest
     feats, median = features(buckets, COMPANION_MIN_RSSI)
     out.update(log=log, rssi_median_dbm=median, rssi_buckets=len(feats),
+               rssi_hours=len(bucket_starts), rssi_largest_gap_s=max(0, largest_gap),
                newest_rssi_age_s=round(age), camera_buckets={r: len(v) for r, v in rooms.items()})
     house = {}
     for rows in rooms.values():
@@ -539,8 +543,14 @@ def study_line(res):
 def companion_line(res):
     """The duty's third line: the prospective 60-minute companion verdict, never a substitute
     for the 15-minute router-station verdict (map footer reads only the 15-minute report)."""
+    coverage = ""
+    hours, gap = res.get("rssi_hours"), res.get("rssi_largest_gap_s")
+    if isinstance(hours, int) and not isinstance(hours, bool):
+        coverage = f"; {hours} h with router rows"
+        if isinstance(gap, int) and not isinstance(gap, bool) and gap > 0:
+            coverage += f", largest gap {_age_text(gap)}"
     prefix = (f"rssi-motion companion 60m (bucket {res.get('bucket_s')} s, "
-              f"prospective since {res.get('protocol_start_utc')})")
+              f"prospective since {res.get('protocol_start_utc')}{coverage})")
     h = res.get("house") or {}
     if res["state"] == "UNKNOWN":
         reason = res.get("reason") or h.get("reason") or "no verdict"
