@@ -92,6 +92,14 @@ account, and each covers a gap the others cannot:
   `/latest` read is one more variant, and a 404 count page on those reads is a
   real stale count, not a fetch artifact.
 
+The three Python checks read every published body from the account's own
+listing (`/api/articles/me/all`, authenticated), whose rows carry
+`body_markdown` and `description` (measured 2026-12-31: all 759 rows identical
+to the per-article answer); a per-article read remains only as the fallback for
+a row missing its body. Reading each body separately cost hundreds of requests,
+took minutes, and tripped DEV's 429 rate limit, leaving the account-count and
+index checks UNKNOWN.
+
 A correction notice's numbers are history, and a figure the line dates ("at the
 time this draft was written", "then held", "as of the last refresh") is a dated
 figure; the account-count check reads neither as a claim about today.
