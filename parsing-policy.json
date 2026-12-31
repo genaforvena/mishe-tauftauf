@@ -131,7 +131,8 @@
     "tools/text_around_us_digest.py",
     "tools/unit_psi_attribution.py",
     "tools/wake_cost_rows.py",
-    "tools/wake_view.py"
+    "tools/wake_view.py",
+    "tools/yield_probe.py"
   ],
   "legacy": {
     "src/mishe_tauftauf/access.py": {
