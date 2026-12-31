@@ -10897,3 +10897,59 @@ not the repository). Committed, not yet installed: the next step is
 `tools/install-rust-binaries.sh`, then a live `Feed.role_entries` observation
 with the installed sha and a warm-store `--home` profile (remaining top costs
 there: `__memset_avx2` 1.25B in the slice, `skip_to_escape` 247M, `VdbeExec` 210M).
+
+### 10.357 10.356 delivered to the live `mishe-records` child and `mishe-role-view`; next seam is envelope JSON `Value` parse (2026-12-31)
+
+10.356's sha2 SHA-256 change is now live in both consumers. `mishe-records` is
+component-managed, so it was delivered by promotion, not
+`tools/install-rust-binaries.sh`: `mishe component promote mishe-records
+97c8bcda90d18e24c15f9735d73ece95eda111bc --check-file
+SITE_HOME/artifacts/rust-plan-20261107/records-check-scan-20261231.json --repo
+…` (the HEAD commit carries 10.356's crate at `ec8da170c` plus the
+`mishe-snapshot` lock sync; `rust/mishe-records` is unchanged after
+`ec8da170c`) ran under `systemd-run --user --scope -p MemoryMax=1500M
+-p MemorySwapMax=0 -p CPUQuota=100% nice -n 19` with `CARGO_BUILD_JOBS=1`, and
+returned `phase: promoted`, `verify: GREEN`. Install moved
+`SITE_HOME/bin/mishe-records` from sha256 `93f765f266a7…` to `d04c156f007d…`,
+matching `components/mishe-records/current/bin/mishe-records`; install record
+`source_commit` `97c8bcda9`, contract `CONTRACT.md@97c8bcda9`.
+`mishe component verify` reports all four components GREEN.
+
+`mishe-role-view` embeds `mishe-records` and runs the same verification
+in-process with `--home`; it is not component-managed. Rebuilt at HEAD under
+the same cgroup (`cargo build --release --locked --jobs 1`), sha256
+`ec13cf86ede5…` (old `5a45a2d980cf…`). Golden differential on the frozen
+snapshot `/var/tmp/rp-ab-20261225/home`, argv `chat.log rust-plan --view --size
+20000000` (no `--home`): old and new stdout byte-identical sha256
+`7700fd337e98de7a9d93408b2be88caf5a4851f27bfc9e007dc8248736217284`. Installed
+atomically with install record `source_commit` `97c8bcda9`, `source_dirty`
+false. Live observation through the installed bytes on the real site:
+`Feed(SITE_HOME).role_entries("rust-plan", _force_full=True)` returned 2,184
+entries, child 1.138 CPU-s (0.534 user + 0.604 sys), peak 44,528 KB, wall
+3.92 s (the 10.354 observation was 2,182 entries / 1.039 CPU-s; not a
+controlled pair).
+
+Fresh callgrind profile with the installed bytes on the frozen snapshot, argv
+`chat.log rust-plan --view --size 20000000 --home .` (output
+`/var/tmp/rp-profile-warm-sha2-20261231/cg.out`, profile under
+`CPUQuota=100%`, cgroup 1500M): **7,025,884,665 Ir**; stdout byte-identical to
+10.356's `4239696488622750ef6affe430a114f1793856367dd1ba06496905e20ab92699`
+and the store still reported `decisions=6420/19042/11365` (verified=25462
+verified), so this run again walked the verification/miss path, not a warm
+fold-only path. Inclusive top: `sha2::sha256::compress256` 4.090B (58.2%),
+`__memset_avx2_unaligned_erms` 1.249B (17.8%), `serde_json::SliceRead::skip_to_escape`
+246.6M (3.5%), `sqlite3VdbeExec` 210.0M (3.0%), `__memcpy` 139.6M (2.0%),
+`core::str::converts::from_utf8` 78.3M (1.1%), `sqlite3_column_value` 48.9M
+(0.7%). The memset is called from `serde_json::Value` map deserialization
+(`visit_map`, 57k + 96k calls, ~1.19B inclusive), itself under
+`mishe_records::envelope::verify` 19,042 calls → `serde_json::de::from_trait`
+680.3M Ir (9.68%): each cold verification parses the full record JSON into a
+`Value` tree only to read `version`, `kind` and pass back the `payload` object.
+
+Next seam candidate: in `rust/mishe-records/src/envelope.rs::verify`, avoid
+building the full `Value` tree (e.g. validate envelope fields with a borrowed
+or streaming parse, keeping exact Python failure text and payload ordering) —
+needs a golden contract over accepted/rejected envelopes and payload bytes
+before any change. A true warm-store `--home` profile remains UNKNOWN: the
+snapshot store was stale for this slice both at 23:18Z and 23:59Z, so the
+fold-only ranking after the sha2 change is not yet measured.
