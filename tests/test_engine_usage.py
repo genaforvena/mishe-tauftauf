@@ -213,6 +213,16 @@ def test_future_fetch_timestamp_is_unknown(tmp_path):
     assert 'future' in row['windows'][0]['reason'] or 'future' in row['reason']
 
 
+def test_fetch_stamp_a_moment_ahead_is_live_not_unknown(tmp_path):
+    """OMP stamps fetchedAt at its last poll, which can land just after the reader's clock.
+    A 7 s lead (2026-12-31 15:15Z go-a flip) must read FRESH; a stamp an hour ahead is skew."""
+    home = make_site(tmp_path, {'go-a': go('a', 8)}, [(8, 'opencode-go', None)])
+    omp = fake_omp(tmp_path, json.dumps(usage_doc(report('opencode-go', fetched=NOW + 7_000))))
+    row = dashboard(home, omp)['accounts']['go-a']
+    assert row['state'] == 'FRESH'
+    assert row['windows'][0]['state'] == 'FRESH'
+
+
 def test_malformed_usage_json_fails_closed_and_is_logged_privately(tmp_path):
     home = make_site(tmp_path, {'go-a': go('a', 8)}, [(8, 'opencode-go', None)])
     omp = fake_omp(tmp_path, '{not json')

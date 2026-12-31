@@ -34,8 +34,15 @@ from . import engine_policy as policy
 # live source STALE on every OMP cycle: budget.json then carried STALE windows, the budget
 # signal flapped RED, and the router excluded the account. Align to the site's one freshness
 # rule (budget_producer.MAX_AGE_S, also applied by the router at decision time).
+#
+# OMP stamps `fetchedAt` with the store's last poll time, which can land moments after the
+# reader's clock: the producer is a separate process and reads the report the store cached
+# at its previous poll. At 5 s this judged go-a UNKNOWN ("fetch timestamp is in the future")
+# on 2026-12-31 15:15Z and flapped the budget signal RED->GREEN every cycle while the account
+# held 96% of its 5h and 7d windows free. A stamp up to the store's own refresh window ahead
+# of now is still a live reading; a larger gap is clock skew or a corrupt row and stays UNKNOWN.
 REPORT_TTL_MS = int(budget_producer.MAX_AGE_S * 1000)
-FUTURE_SKEW_MS = 5_000
+FUTURE_SKEW_MS = 300_000
 ERROR_LOG = 'usage-errors.jsonl'
 LAST_GOOD = 'last-good.json'
 RANK = {'UNKNOWN': 3, 'UNATTRIBUTED': 2, 'STALE': 1, 'FRESH': 0}
