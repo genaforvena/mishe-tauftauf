@@ -5,6 +5,8 @@ The watcher plays the pre-recorded "Yes" clip when the name is called; the speak
 speaks its answers by running this tool. Both use the same gates:
 
   1. quiet flag: SITE/spatial/work/household/quiet.flag or speech-quiet.json -> never speak.
+     A no-ack.flag in the same directory silences only the pre-recorded "Yes" clip; a spoken
+     line still plays (household asked to remove the beep, 2026-12-31).
   2. speaking lock: an in-flight line blocks a second one.
   3. the listener is suspended while a line plays (speaking.lock holds the until-time; the
      listener must not transcribe Mishe's own voice).
@@ -39,6 +41,9 @@ _spec.loader.exec_module(ht)
 
 WORK = Path("spatial/work/household")
 QUIET_FLAG = "quiet.flag"
+#: The humans asked (2026-12-31 16:26Z) to remove the beep: this flag silences only the
+#: pre-recorded "Yes" clip, never a spoken line.
+NO_ACK_FLAG = "no-ack.flag"
 SPEAK_LOCK = "speaking.lock"
 SELFTEST_WINDOW = "selftest.window.json"
 EXCHANGES = "responder.jsonl"
@@ -242,6 +247,8 @@ def _lock_refusal(site: Path, now: float) -> str | None:
 
 def _ack_refusal(site: Path, heard_t: float, now: float) -> str | None:
     """Why this hearing of the name gets no "Yes", or None."""
+    if (site / WORK / NO_ACK_FLAG).exists():
+        return "ack disabled by no-ack.flag"
     if quiet(site):
         return "quiet"
     test = selftest_active(site, now)

@@ -542,6 +542,23 @@ def test_a_lock_without_a_pid_is_honoured(tmp_path, monkeypatch):
     assert resp.speak("привет", "ru", site) == (4, "bose") and not played
 
 
+def test_no_ack_flag_skips_the_yes_clip_without_muting_speech(tmp_path, monkeypatch):
+    """The household asked to remove the beep: no-ack.flag silences only the clip."""
+    site, work = _site(tmp_path)
+    _binaries(tmp_path, monkeypatch)
+    _links(tmp_path, monkeypatch, "connected")
+    (work / resp.ACK_CLIP).write_bytes(b"ID3")
+    monkeypatch.setattr(resp.subprocess, "run", _bose_runner([]))
+    (work / resp.NO_ACK_FLAG).write_text("asked 2026-12-31 16:26Z\n")
+    now = resp.time.time()
+    assert resp.ack(site, now - 1, now=now) is None
+    assert not (work / resp.EXCHANGES).exists()
+    played = []
+    monkeypatch.setattr(resp, "_play", lambda used, text: played.append(used) or 0)
+    assert resp.speak("привет", "ru", site) == (0, "bose")
+    assert played == ["bose"]
+
+
 def test_a_dead_writers_lock_does_not_refuse_the_yes_clip(tmp_path, monkeypatch):
     site, work = _site(tmp_path)
     (work / resp.ACK_CLIP).write_bytes(b"MP3")
