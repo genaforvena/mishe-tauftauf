@@ -7842,8 +7842,8 @@ the live directory: Python reader 1.184/1.170/1.157 s, Rust 0.223/0.214/0.221 s
 (5.3x). `disk_budget._pending_review_release_names` now invokes the binary through
 `release_records.py` (fail-closed resolver, sha256-pinned site install; no Python
 fallback). Build/install wired in `tools/install-rust-binaries.sh` and CI;
-`tests/test_rust_release_records.py` (3 tests) plus `test_disk_budget.py` pass
-(26 passed); `tools/check_parsing.py` PASS with the adapter registered.
+`tests/test_rust_release_records.py` (4 tests) plus `test_disk_budget.py` pass
+(27 passed); `tools/check_parsing.py` PASS with the adapter registered.
 
 Bounds: strict RFC 8259 rejects NaN/Infinity and nesting past 128 levels that
 Python accepted; both turn a record into a visible unreadable ledger, never an
@@ -7868,7 +7868,7 @@ Live smoke on the 1,488-record ledger (2026-12-22, CPU-s, same process):
 binary reader 0.239 vs Python 1.183 (4.9x), 0 error rows, and the rearm
 candidate set is identical (395 records `review_pending` with an identity).
 `tests/test_rust_release_records.py`, `tests/test_work_metrics.py` and
-`tests/test_release_promotion.py` pass (203 passed); `tools/check_parsing.py`
+`tests/test_release_promotion.py` pass (222 passed); `tools/check_parsing.py`
 PASS. The systemd-capturing test fakes now delegate non-systemd argv to the
 real `subprocess.run` so the binary call is not swallowed.
 ### 10.284 633ba51f4 delivered and observed; the scan's largest CPU seam is the snapshot's Python parse (2026-12-22)
