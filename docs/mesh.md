@@ -631,6 +631,10 @@ when the sample's status is not `fresh-clock-conditional`, and
 `delayed_at_receipt (receipt span N s)` when the producer flagged the receipt as
 delayed (usually phone/host clock offset), so a fresh receipt age beside UNKNOWN
 does not read as a contradiction.
+A published sample without a lux value is a source coverage gap, not corrupt data: `sense.space.light` reads
+UNKNOWN with `light-null-gap` whose detail is the last receipt age (`last-receipt=<stamp> age=<...>`). When the
+producer's own node-state verdict declares deliberate silence, that declaration names the reason instead of
+`light-null-gap` (the same age detail), so a dropout reads as itself rather than "malformed boundary".
 The scan notification re-renders that light at send time, so its alert matches `discover show`.
 A sustained absence of the body-app light is named, not left as a bare gap: when the light
 channel stays absent across reads with the same session and sequence for at least a minute,
