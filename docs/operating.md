@@ -931,15 +931,19 @@ spontaneous wake through (2026-12-21). A role may name a different budget
 signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. Without that field the
 role falls back to the aggregate `budget` signal, which goes RED on any account alert
 (a stale or unreadable account): a paid role then waits on an unrelated account and a
-free-model role waits on paid accounts instead of `budget-free`. The `fleet-budget`
-duty reports every readable `engines/ROLE.json` that names no `budget_signal`, or names
-one its site does not register, or names a registered one whose reading was observed
-and has since expired (UNKNOWN/STALE: the gate exists but no producer refreshes it),
-as a finding on its signal (malformed configs are left to their own validator). The unregistered shape holds just as hard: `signal_store.read`
-raises "not registered", so every spontaneous wake of that role waits with no
-producer able to make the signal green (bssh, 2026-12-20: four free-model roles named
-`budget-free`, which only a fleet mirror would register, and bssh is outside
-`fleet.json`). A message,
+free-model role's spontaneous wakes still admit: `owed` ORs the budget gate with
+`engine_router.has_free_route` (a free route with a slot). The `fleet-budget` duty
+reports every readable `engines/ROLE.json` that names no `budget_signal`, or names one
+its site does not register, or names a registered one whose reading was observed and
+has since expired — but only names it a dead gate when the signal's beat has stopped
+(no fresh `.ran` beat within its registered max_age). A live producer beating within
+max_age reporting UNKNOWN (a spent account quota, say) is reporting the world, not a
+dead gate, and is left to the signal's own subscribers. The unregistered shape holds
+just as hard: `signal_store.read` raises "not registered", so `owed._budget_gate`
+returns False — but a free route with a slot still admits spontaneous wakes; the
+finding names whether the role's spontaneous wakes wait or still admit (bssh,
+2026-12-20: four free-model roles named `budget-free`, which only a fleet mirror would
+register, and bssh is outside `fleet.json`). A message,
 a signal edge or a due follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`). Each held
 tag in the dossier names the reading that held it beside it, such as
 `intention:idle (budget is STALE 87%)` or `intention:idle (budget is RED 100%; no
