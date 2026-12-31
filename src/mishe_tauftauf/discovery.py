@@ -7186,7 +7186,24 @@ def _space_light(data: object, now: float) -> dict:
             return unknown(declared or "light-null-gap", _space_light_age(light, now))
         if (light["status"] != "fresh-clock-conditional"
                 or light["delayed_at_receipt"] is not False):
-            return unknown("light-not-current-or-delayed", _space_light_age(light, now))
+            # Name the producer condition that failed beside the receipt age: with a
+            # healthy feed the receipt age can read "age=4s" while the sample is still
+            # UNKNOWN because the producer flagged delayed_at_receipt (receipt span
+            # ~52 s, mostly phone/host clock offset; 2026-12-31). A reader could not
+            # tell "not current" from "delayed" otherwise.
+            why = []
+            if light["status"] != "fresh-clock-conditional":
+                why.append("status=%s" % light["status"])
+            if light["delayed_at_receipt"] is True:
+                span = light.get("acquisition_span_ms")
+                if _space_number(span) and span >= 0:
+                    why.append("delayed_at_receipt (receipt span %.1fs)" % (span / 1000.0))
+                else:
+                    why.append("delayed_at_receipt")
+            age = _space_light_age(light, now)
+            producer = "producer: " + ", ".join(why) if why else None
+            detail = "; ".join(part for part in (age, producer) if part)
+            return unknown("light-not-current-or-delayed", detail or None)
         phone, receipt = _space_endpoint(light)
         if node["cursor"] < light["sequence"]:
             return unknown("invalid-sequence")

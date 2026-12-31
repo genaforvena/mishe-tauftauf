@@ -239,9 +239,21 @@ def test_stale_unknown_names_last_receipt_and_age():
 def test_delayed_unknown_names_age():
     data = boundary()
     data["nodes"][0]["light"]["delayed_at_receipt"] = True
+    data["nodes"][0]["light"]["acquisition_span_ms"] = 51638
     row = discovery._space_light(data, NOW + 5)
     assert row["reason"] == "light-not-current-or-delayed"
     assert "age=7s" in row["sample"]
+    assert "delayed_at_receipt (receipt span 51.6s)" in row["sample"]
+    assert "status=" not in row["sample"]
+
+
+def test_stale_unknown_names_status_condition():
+    data = boundary()
+    data["nodes"][0]["light"]["status"] = "stale"
+    row = discovery._space_light(data, NOW + 5)
+    assert row["reason"] == "light-not-current-or-delayed"
+    assert "producer: status=stale" in row["sample"]
+    assert "delayed_at_receipt" not in row["sample"]
 
 
 def test_expired_fresh_claim_names_age():
