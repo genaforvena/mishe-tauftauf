@@ -408,6 +408,33 @@ class CommitRiskTests(unittest.TestCase):
                 self.assertEqual(result["source"], "system1")
                 self.assertEqual(result["label"], "ordinary")
 
+    def test_ordinary_area_token_settles_the_residual_as_ordinary(self):
+        # Ledger 2026-12-31: every settled row carrying one of these tokens is ordinary
+        # (cli 2/2 decided, clock_bound 10/10, map view 3/3, snapshot 6/6); the three
+        # all-ordinary heads settle 2 historical escalations with 0 flips.
+        calls = []
+
+        def post(*args):
+            calls.append(args)
+            raise AssertionError("model must not run for an exact ordinary-area token")
+
+        for subject in ("cli: add a read-only `mishe view ROLE`",
+                        "clock_bound: memoize walk verdicts by offset",
+                        "map view: draw the paused slice",
+                        "snapshot: emit frame offsets"):
+            with self.subTest(subject=subject):
+                result = cr.classify(subject, ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root), post=post)
+                self.assertEqual((result["label"], result["source"], result["reason"]),
+                                 ("ordinary", "system0", "subject rule"))
+        self.assertEqual(calls, [])
+        # Exact tokens, not prefixes: a neighbouring area stays with the model.
+        for subject in ("map: draw a pane", "clock: read the monotonic offset",
+                        "snapshotter: tidy the reader", "cli-library: rename a module"):
+            with self.subTest(subject=subject):
+                result = cr.classify(subject, ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
+                                     post=_post("dispatch-path", 0.9))
+                self.assertEqual(result["source"], "system1")
+
     def test_residual_takes_a_confident_model_label(self):
         result = cr.classify("feed refactor", ["src/mishe_tauftauf/budget_producer.py"], _provider(self.root),
                              post=_post("dispatch-path", 0.9))

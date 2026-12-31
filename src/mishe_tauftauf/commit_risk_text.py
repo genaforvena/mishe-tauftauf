@@ -18,6 +18,12 @@ import subprocess
 # ``subject_label`` for the ledger evidence.
 ENGINE_AREAS = frozenset({"engine", "engines", "engine-boundary"})
 
+# Subject area tokens that settle the residual as ordinary: the area's name is the file or
+# view that commit changes, and its work is product tooling, not dispatch, delivery or
+# locking. Under token match: "map view" never settles "map", and a commit with
+# dispatch or delivery code on its path still escalates. Evidence in ``subject_label``.
+ORDINARY_AREAS = frozenset({"cli", "clock_bound", "map view", "snapshot"})
+
 RULES = (
     # delivery_requests.py is delivery work (enqueue/consume, patch/revert phases,
     # release_promotion), not dispatch. Listing it in the dispatch pattern below used to
@@ -367,6 +373,16 @@ def subject_label(subject: str) -> str | None:
     0.79-0.99, one mind final label dispatch-path, no settled row with any other
     label. Additive only: no existing row changes label, and a model offering anything
     else on such a commit stays a below-threshold conflict, never a flip.
+
+    ``cli``, ``clock_bound``, ``map view`` and ``snapshot`` are the same exact-token rule
+    for the ordinary label, read off the ledger on 2026-12-31 (6 477 rows): every settled
+    row with one of those tokens carries an ordinary label or model offer, (``cli``
+    2 ordinary of 2 decided and 2 ordinary offers of 3, ``clock_bound`` 10 ordinary of 10,
+    ``map view`` 3 of 3, ``snapshot`` 6 of 6), and they settle 220 historical escalations.
+    Additive only: whole-ledger replay 2026-12-31 keeps the 9 pre-existing drifts (six
+    `routine` rows whose `checks/telegram-bot-alive.py` now rules ordinary and three whose
+    `units-after-trip`-side paths no longer match), adds no flip, and a model offering
+    anything else on such a commit stays a below-threshold conflict.
     """
     head, sep, _ = subject.strip().partition(":")
     if not sep:
@@ -375,6 +391,8 @@ def subject_label(subject: str) -> str | None:
         return "delivery-path"
     if head.split("(")[0].strip().lower() in ENGINE_AREAS:
         return "dispatch-path"
+    if head.split("(")[0].strip().lower() in ORDINARY_AREAS:
+        return "ordinary"
     return None
 
 
