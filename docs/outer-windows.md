@@ -1455,8 +1455,11 @@ collector's own routine verdict). A persistent near-black run in an hour band wi
 that recovered history, or that never lit again, still goes `blind` (RED): a daytime run
 that has not lit again within the 2 h recovery bound stops qualifying even when the band
 has earlier recovered dates, so earlier dates never mask a covered lens for the whole
-30-day lookback. The thresholds
-are the assumed UTC hour bands, the household's own morning light and the observed daytime
+30-day lookback. An unobserved gap (unavailable camera rows or a missed capture) breaks
+the current run, so the 2 h bound is measured over continuously observed dark frames; a
+covered lens still flips `blind` after 2 h of continuous observation once capture
+resumes, and a lit interval hidden inside a gap can never cause a false blind RED. The
+thresholds are the assumed UTC hour bands, the household's own morning light and the observed daytime
 recovery; the dark rows themselves stay on record.
 
 A dark frame names its run age and `last usable image` exactly as a blind one
