@@ -682,10 +682,14 @@ the affected device.
   the signal named when it last answered. A silence that began before today's
   UTC date reads `since MM-DD HH:MMZ` (the compact row keeps the same dated stamp
   when it keeps the start time), so a device gone since yesterday cannot read as
-  one that just dropped today. The duration is the still-open failed
-  run's start (consecutive failed samples, a gap over 15 minutes ends the run
-  unmeasured, a run whose last failed sample is older than that is no longer
-  known to be open), and it is omitted when no such run is known. When the pane cuts this long
+  one that just dropped today. For a device whose newest router read reports it absent from
+  Wi-Fi (`wifi: ABSENT`), the duration instead anchors at the last sample where it was not
+  absent (`device_last_on_wifi`), so a measurement gap in the log does not under-report how
+  long it has been gone; when the retained rows never show the device on Wi-Fi, or the device
+  is associated but silent, the duration is the still-open failed run's start (consecutive
+  failed samples, a gap over 15 minutes ends the run unmeasured, a run whose last failed
+  sample is older than that is no longer known to be open), and it is omitted when no such
+  run is known. When the pane cuts this long
   line it cuts at a whole clause boundary and keeps the read age, never
   mid-parenthesis. Loss rides that first clause, before either trend clause: because the
   pane cuts at whole `;` clauses, a loss printed after the trends was cut away on the live

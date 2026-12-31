@@ -1280,25 +1280,35 @@ its fragments — a silent body app, an ok-but-note, or a non-ok reason — are
 joined with `; ` onto that one line and capped at 170 columns so it stays on one
 physical row instead of wrapping onto a second row the pane-fit cut can orphan,
 so a silent body app beside an ok sampler reads as one line (for example
-`signal <phone> body app silent: <reason>; ok, but <note>`); when the ok-note
+`signal <phone> body app silent <duration>; ok, but <note>`); since b768fdf5c
+the echoed collector lead ("Note3 body-app stream silent ") is stripped from the
+body-app reason so the duration survives the cap, and an adb-failure sampler
+reason ("Note3 sampler row unknown: adb: adb rc=N: adb: device '<id>' not
+found") compacts to `sampler UNKNOWN: adb device not found` before any USB
+hint; when the ok-note
 already embeds that same body-app reason (the Note3 producer's "sampler fresh,
 but <reason>; the raw light above comes from the sampler only"), the repeat is
 dropped and only the sampler-only tail is kept ("sampler fresh; the raw light
 above comes from the sampler only"), so the line names the reason once; when
 the line carries an actionable bracketed hint (such as `[enable USB debugging
 on the phone]`), since cf635aa03 the cap keeps that hint and trims the middle
-adb/device noise instead of cutting the hint off the right edge, and otherwise
-the cap cuts at a word boundary instead of mid-word; since 44b691d9 a non-ok
+adb/device noise instead of cutting the hint off the right edge, and since
+b768fdf5c it may shorten the hint itself before cutting: its parenthetical
+aside (for example the USB product id) and the repeated "phone attached on "
+prefix are dropped, and the 170-column fit tries the shortened hint before
+giving up base words; otherwise the cap cuts at a word boundary instead of
+mid-word; since 44b691d9 a non-ok
 `redmi10` line also appends the same peer-delivery clause the tile map's
 `phone Redmi10` line adds (from the verified `peer-delivery` reading in
 `discovery/latest.json`): `; peer offline: off tailnet or unreachable`,
 `; peer online, no delivery for N: present but not sending (broken path and
 silent app both fit)` or `; peer online and delivering (N ago)`; a missing,
 unknown or unreadable reading adds no clause. A trailing clause — bracketed
-hint or peer-delivery — survives the 170-column cap intact: secondary
-parenthetical asides are dropped first (for example the reader's stale
-thresholds), then the reason is cut at a word boundary without leaving an
-unclosed parenthesis; a note whose embedded
+hint or peer-delivery — survives the 170-column cap: the bracketed hint may
+lose its own parenthetical and `phone attached on ` prefix rather than being
+cut, secondary parenthetical asides in the reason are dropped first (for
+example the reader's stale thresholds), then the reason is cut at a word
+boundary without leaving an unclosed parenthesis; a note whose embedded
 reason does not match is kept whole. The pane-fit cut keeps both phones' heads
 instead of dropping the second phone behind the first's second line. A phone
 that is not current gives the reason from the household-phones signal detail
