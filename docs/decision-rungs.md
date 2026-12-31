@@ -157,9 +157,18 @@ and release, promotion, pin, heal and delivery modules are `delivery-path`. The 
   ledger: 19 routine rows flip, no recorded final label contradicted).
 - `delivery_requests.py` is `delivery-path`, not `dispatch-path`: its "dispatch lock" wording names the mechanism, not the class.
 - Subject rule, run only after the path rules: a commit whose subject has a colon and an area token before it that starts with `delivery` or `release`
-  (`delivery-cadence:` and `release review:` both match) is `delivery-path`. It requires the colon, so free prose stays with the model. There is no
-  `system1:` subject rule, and no mirrored `network:` to `ordinary` rule, because a `dispatch-path` commit must never be hidden behind a prefix
-  shortcut.
+  (`delivery-cadence:` and `release review:` both match) is `delivery-path`; an area token that is exactly `engine`, `engines` or `engine-boundary` is
+  `dispatch-path`. Both require the colon, so free prose stays with the model. The engine token is exact, not a prefix: `engine_boundary:` and
+  `engineers:` stay with the model, and `_` is not `-`. There is no `system1:` subject rule, and no mirrored `network:` to `ordinary` rule, because a
+  `dispatch-path` commit must never be hidden behind a prefix shortcut.
+
+  The engine rule (2026-12-31) is additive by construction: it can only change a commit whose paths all fall outside the non-routine path
+  rules, and the ledger's own `engine`/`engines`/`engine-boundary` subjects record 44 `dispatch-path` System 0 rows, 12 `dispatch-path`
+  model answers at 0.79-0.99, one mind final label `dispatch-path` and no settled row with another label. It separates the residual by
+  what the commit touches, not by who wrote it or whether it was a published boot attempt. The local ledger cannot certify "0 flips" the
+  way older replays did: 1,258 of its System 0 rows were recorded by rules that have since left `RULES` and now read outside their
+  non-routine rule, though their recorded labels agree with the history. Read a local replay here as evidence of settlement and
+  disagreement only; the path rules themselves were not edited.
 - Residual that stays with the model: `tools/root-migration-flip.sh`. `duties.json` gained an exact `routine` rule in the 1,878-row replay (eight
   unanimous model rows at 0.71–0.99); a duties change that touches dispatch or delivery code still escalates.
 
