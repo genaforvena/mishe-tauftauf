@@ -10858,3 +10858,42 @@ observation through the installed binary on the real site home
 (`--view --home .mishe-tauftauf`): `fold entries=318689 view=2183
 verified=198883 decisions=185663/13220/119806 view_digest=bfb7a1f52c0e9d4e`,
 2.19 CPU-s (1.25 user + 0.94 sys), peak 44,520 KB, wall 6.43 s.
+
+### 10.356 SHA-256 via `sha2` crate (SHA-NI/soft backend) + table hex: -11.72% Ir on a stale-store verification slice (2026-12-31)
+
+A fresh callgrind profile of the installed `mishe-role-view` WITH `--home` on
+the frozen snapshot (`/var/tmp/rp-ab-20261225/home`, whose `records.verified.sqlite3`
+was stale from a 17:33Z experiment: decisions `42647/156204/119106`) landed on
+the cold re-verification path, not the fold: **108,807,729,508 Ir**, with the
+hand-written scalar `mishe_records::sha256::compress` at 81.66B Ir (75.05%),
+`__memset_avx2` 10.24B (9.41%), `serde_json::SliceRead::skip_to_escape` 4.03B,
+`__memcpy` 3.07B, `from_utf8` 0.89B, and `hex_digest`'s per-word `format!`
+(`fmt::format_inner` 119M + `LowerHex` 102M + `fmt::write` 111M). This path is
+live: a normal site read still verifies thousands of new entries each wake.
+
+The crate already fetches `sha2` 0.10.9 in the cargo registry; its x86 backend
+does runtime `sha`/`sse2`/`ssse3`/`sse4.1` detection (SHA-NI on this host,
+portable fallback elsewhere), so `sha256::hex_digest` now delegates to
+`sha2::Sha256` and hex-encodes with a lookup table instead of eight `format!`
+calls. FIPS-180-4 vectors and the 55/56/64-byte padding boundaries are a new
+unit test; 20/20 `mishe-records` tests and 16/16 `mishe-role-view` tests pass
+(`--offline --release`, `CARGO_BUILD_JOBS=1`, under a 2G/1.5G 100% cgroup).
+CONTRACT.md's dependency list records `sha2`; no store/output/exit/fault
+contract changed.
+
+Paired callgrind on a hardlinked copy of the snapshot with a stale store
+(`UPDATE verified SET ctime_ns = ctime_ns + 1`, reset before each arm), argv
+`chat.log rust-plan --view --size 20000000 --home ...`: **7,961,709,338 ->
+7,028,611,486 Ir = -933,097,852 (-11.72%)**; compress self 4,943,422,335 ->
+4,090,245,975 (`sha2::sha256::compress256`), and stdout byte-identical sha256
+`4239696488622750ef6affe430a114f1793856367dd1ba06496905e20ab92699`
+(`verified=25462 decisions=6420/19042/11365 view_digest=8c557df5460b1b92`).
+The no-`--home` `--view --size 20000000` stdout is also byte-identical between
+installed and rebuilt binaries (`7700fd33…`).
+
+Note: the profiling run refreshed the snapshot's stale
+`records.verified.sqlite3` in place at 23:18Z (it is /var/tmp experiment state,
+not the repository). Committed, not yet installed: the next step is
+`tools/install-rust-binaries.sh`, then a live `Feed.role_entries` observation
+with the installed sha and a warm-store `--home` profile (remaining top costs
+there: `__memset_avx2` 1.25B in the slice, `skip_to_escape` 247M, `VdbeExec` 210M).

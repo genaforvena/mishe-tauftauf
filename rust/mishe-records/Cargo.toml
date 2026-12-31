@@ -11,6 +11,9 @@ license = "CC0-1.0"
 rusqlite = { version = "0.31", features = ["bundled"] }
 serde_json = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# SHA-256 with the crate's runtime x86 SHA-NI detection; the scalar fallback
+# covers hosts without the extension (plan 10.356).
+sha2 = "0.10"
 libc = "0.2"
 
 [profile.release]

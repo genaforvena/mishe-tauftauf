@@ -291,7 +291,8 @@ same release: `records.VerifiedStore`, `lookup`, `store`, `cached_payload`,
   release. The Python reader accepts what this program writes and the other way
   round; that interop is a test, not an assumption.
 - The crate has a fetched dependency graph (`rusqlite` + bundled
-  `libsqlite3-sys`, plus `libc`, `serde_json` and `flate2`; plan 10.13) and is
+  `libsqlite3-sys`, plus `libc`, `serde_json`, `flate2` and `sha2`;
+  plans 10.13, 10.356) and is
   **not** buildable offline from a bare checkout. The live install is therefore
   a prebuilt artifact at `$SITE/bin/mishe-records` recorded by sha256, source
   commit and contract revision in `$SITE/bin/mishe-records.install.json`; a
