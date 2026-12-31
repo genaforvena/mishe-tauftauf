@@ -1214,6 +1214,40 @@ def _mirror_problem(dst_home, name: str, now: float) -> str | None:
     return None
 
 
+def _signal_producer_live(home, name: str, now: float) -> bool:
+    """True when ``signals/NAME.ran`` beat within the signal's registered max_age.
+
+    A non-OK reading whose producer still beats is a live producer reporting the world
+    (a spent quota, say); only a signal whose beat stopped is a dead gate whose
+    producers no longer refresh it.
+    """
+    try:
+        reg = signal_store.registry(home)
+        entry = reg.get(name) if isinstance(reg, dict) else None
+        max_age = float(entry.get("max_age")) if isinstance(entry, dict) else 0.0
+        ran = (Path(home) / "signals" / f"{name}.ran").stat().st_mtime_ns / 1e9
+    except (OSError, ValueError, TypeError):
+        return False
+    return max_age > 0 and 0.0 <= now - ran <= max_age
+
+
+def _spontaneous_free_route(home, role: str, kind: str, now: float | None) -> bool:
+    """True when spontaneous wakes of this role admit on a free route with a slot.
+
+    ``owed.check`` ORs the budget gate with ``engine_router.has_free_route``. A role
+    file naming a paid engine can still be routed through a free candidate in
+    ``engine/routes.json``, so a dead gate must not claim its spontaneous wakes wait.
+    """
+    if kind == "free-model role":
+        return True
+    if now is None:
+        return False
+    try:
+        return engine_router.has_free_route(home, role, now=now, require_slot=True)
+    except (OSError, ValueError):
+        return False
+
+
 def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float | None = None,
                             mirror_signals: tuple | list = ()) -> list[str]:
     """Role configs under ``engines/*.json`` that name no ``budget_signal``, or one their site does not register.
@@ -1233,15 +1267,20 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
     Unreadable or non-object files are left to their own validator; only readable configs
     are judged here.  ``signals`` is the site's registered names; None skips that leg.
     When ``now`` is given, a registered signal that was observed and has since expired
-    (UNKNOWN/STALE with an ``observed_at``) is also named: the gate exists but its producer
-    stopped, so a paid role waits forever while its wakes keep being triggered.  rtail's
-    ``budget-codex`` read UNKNOWN since 2026-12-16 while its codex roles ran 137 wakes that
-    all died on the shared spent window (2026-12-23).  For a plant in ``mirror_plants`` its
-    mirror signals are skipped: a stale mirror is already reported by ``_mirror_problem``.
+    (UNKNOWN/STALE with an ``observed_at`` and no fresh ``.ran`` beat) is also named: the
+    gate exists but its producer stopped, so a paid role waits forever while its wakes
+    keep being triggered.  rtail's ``budget-codex`` read UNKNOWN since 2026-12-16 while its
+    codex roles ran 137 wakes that all died on the shared spent window (2026-12-23).  A
+    live producer beating within its max_age is reporting the world (a spent account
+    quota, say), not a dead gate, and is left to the signal's own subscribers.  For a
+    plant in ``mirror_plants`` its mirror signals are skipped: a stale mirror is already
+    reported by ``_mirror_problem``.
     """
-    # Roles sharing one (signal, kind, engine, model) are one finding, not one per role: bssh's
-    # four free-model roles naming budget-free said the same 295-char sentence four times and
-    # crowded every other plant out of the fleet detail (2026-12-23).  Order is first seen.
+    # Roles sharing one (signal, kind, engine, model, admits_free) are one finding, not one
+    # per role: bssh's four free-model roles naming budget-free said the same 295-char
+    # sentence four times and crowded every other plant out of the fleet detail (2026-12-23).
+    # Order is first seen.  ``admits_free`` is whether a free route with a slot keeps the
+    # role's spontaneous wakes admitting despite the gate (owed ORs the gate with it).
     grouped: dict[tuple, list[str]] = {}
     dead: dict[tuple, tuple[list[str], Signal]] = {}
     try:
@@ -1262,19 +1301,22 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
         signal = config.get("budget_signal")
         if isinstance(signal, str) and signal:
             if signals is not None and signal not in signals:
-                grouped.setdefault((signal, kind, engine, model), []).append(path.stem)
+                admits = _spontaneous_free_route(home, path.stem, kind, now)
+                grouped.setdefault((signal, kind, engine, model, admits), []).append(path.stem)
             elif now is not None and signal not in mirror_signals:
                 try:
                     reading = signal_store.read(home, signal, now=now)
                 except (OSError, ValueError):
                     reading = None
                 if (reading is not None and reading.state != signal_store.OK
-                        and reading.observed_at is not None):
-                    dead.setdefault((signal, kind, engine, model), ([], reading))[0].append(path.stem)
+                        and reading.observed_at is not None
+                        and not _signal_producer_live(home, signal, now)):
+                    admits = _spontaneous_free_route(home, path.stem, kind, now)
+                    dead.setdefault((signal, kind, engine, model, admits), ([], reading))[0].append(path.stem)
             continue
-        grouped.setdefault((None, kind, engine, model), []).append(path.stem)
+        grouped.setdefault((None, kind, engine, model, False), []).append(path.stem)
     out: list[str] = []
-    for (signal, kind, engine, model), roles in grouped.items():
+    for (signal, kind, engine, model, admits), roles in grouped.items():
         named = (f"role {roles[0]!r}" if len(roles) == 1
                  else "roles " + ", ".join(repr(r) for r in roles))
         who = f"{named} ({kind}, engine {engine}, model {model})"
@@ -1282,13 +1324,13 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
             out.append(f"{who} has no budget_signal; it falls back to the aggregate 'budget' signal")
             continue
         effect = ("its spontaneous wakes still admit on a free route with a slot, but its "
-                  "paid inference waits on a signal this site can never turn green" if kind == "free-model role"
+                  "paid inference waits on a signal this site can never turn green" if admits
                   else "its spontaneous wakes wait with no producer to make it green")
         out.append(f"{who} "
                    f"{'names' if len(roles) == 1 else 'name'} budget_signal {signal!r}, which this site "
                    f"does not register: {effect}")
     if now is not None:
-        for (signal, kind, engine, model), (roles, reading) in dead.items():
+        for (signal, kind, engine, model, admits), (roles, reading) in dead.items():
             if reading.observed_at is None:
                 continue
             named = (f"role {roles[0]!r}" if len(roles) == 1
@@ -1299,7 +1341,7 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
             if len(reason) > 120:
                 reason = reason[:117] + "..."
             effect = ("its spontaneous wakes still admit on a free route with a slot, but its "
-                      "paid inference waits on a signal no producer refreshes" if kind == "free-model role"
+                      "paid inference waits on a signal no producer refreshes" if admits
                       else "its spontaneous wakes wait with no producer to make it green")
             out.append(f"{who} "
                        f"{'names' if len(roles) == 1 else 'name'} budget_signal {signal!r}, which reads "

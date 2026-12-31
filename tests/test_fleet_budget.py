@@ -805,6 +805,65 @@ def test_fleet_findings_name_registered_budget_signal_that_went_stale(tmp_path):
     assert line.count("reads UNKNOWN") == 1, line
 
 
+def test_fleet_findings_live_producer_reporting_unknown_is_not_a_dead_gate(tmp_path):
+    # 2026-12-31: mishe's budget-codex reads UNKNOWN because codex-a quota is spent (resets
+    # 01 Jan), while its producer beats every ~5 min. A live producer reporting the world is
+    # not a dead gate: fleet-budget must not say "no producer" nor redden on it. Once the
+    # beat stops, the dead gate is named again.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    (engines / "docs.json").write_text(json.dumps(
+        {"engine": "codex", "model": "gpt-6-luna", "budget_signal": "budget-codex"}))
+    signal_store.register(home, "budget-codex", max_age=900)
+    (home / "signals" / "budget-codex.json").write_text(json.dumps(
+        {"state": "UNKNOWN", "value": None, "observed_at": now - 8 * 3600,
+         "reason": "codex-a account state 'STALE'", "rev": 2}))
+    (home / "signals" / "budget-codex.seen").touch()
+    ran = home / "signals" / "budget-codex.ran"
+    ran.touch()
+    os.utime(ran, (now - 60, now - 60))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert not any("budget-codex" in f for f in findings), findings
+    os.utime(ran, (now - 3600, now - 3600))
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    assert any("budget-codex" in f and "no producer" in f for f in findings), findings
+
+
+def test_fleet_findings_paid_role_with_free_route_does_not_claim_wakes_wait(tmp_path, monkeypatch):
+    # A role config naming a paid engine can still be routed through a free candidate in
+    # routes.json; owed ORs the budget gate with has_free_route, so its spontaneous wakes
+    # still admit even when the named gate is dead.
+    from mishe_tauftauf import budget_producer, engine_router
+    monkeypatch.setattr(engine_router, "credential_available", lambda *a, **k: True)
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    (engines / "docs.json").write_text(json.dumps(
+        {"engine": "codex", "model": "gpt-6-luna", "budget_signal": "budget-codex"}))
+    engine = home / "engine"
+    engine.mkdir()
+    (engine / "routes.json").write_text(json.dumps({
+        "version": 1, "roles": {"docs": [
+            {"engine": "omp", "model": "opencode-go/iceman-contributor-free",
+             "account": None, "free": True}]}}))
+    (engine / "budget.json").write_text(json.dumps({
+        "schema": budget_producer.SCHEMA, "produced_at": now,
+        "free_models": {"omp:opencode-go/iceman-contributor-free:-": {
+            "free": True, "in_routes": True, "verdict": "FREE", "observed_at": now}}}))
+    signal_store.register(home, "budget-codex", max_age=900)
+    (home / "signals" / "budget-codex.json").write_text(json.dumps(
+        {"state": "UNKNOWN", "value": None, "observed_at": now - 7 * 86400,
+         "reason": "expired", "rev": 2}))
+    (home / "signals" / "budget-codex.seen").touch()
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    line = next(f for f in findings if "budget-codex" in f)
+    assert "still admit on a free route with a slot" in line, line
+    assert "spontaneous wakes wait" not in line, line
+
+
 def test_fleet_findings_name_failed_units_and_unassigned(tmp_path):
     now = NOW
     tgft = _fleet_home(tmp_path, "tgft", yields=[now - 60])
