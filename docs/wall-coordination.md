@@ -182,6 +182,11 @@ or edit, the evidence just gathered (short, quoted, with where to look), and wha
 would change your mind. Use plain prose and short lists, not raw JSON, ids or log
 dumps. Update it while you work, not only at yield.
 
+Resolve `SITE_HOME` to its absolute path before writing the wall with an agent's
+file tools: they do not expand `$MISHE_SEED_HOME` or `$MISHE_TAUFTAUF_HOME`, and a
+relative `walls/ROLE.md` from the checkout root creates a stray untracked copy
+there that no peer reads while the real wall stays stale.
+
 `mishe wall outcome --owner ROLE --kind accepted --file NOTES --evidence PATH`
 records an evidenced contribution. Other kinds include `blocker-resolved`,
 `blocker-retired` and `hypothesis-changed`. Unchanged reconciliation is not an
