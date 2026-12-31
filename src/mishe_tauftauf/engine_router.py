@@ -619,6 +619,9 @@ def pace_floor(window: dict, now_ms: float) -> float:
     return max(0.0, min((reset - now_ms) / duration, 1.0))
 
 
+ROUTERAI_MIN_BALANCE = 0.1  # RouterAI credits; less than this cannot carry a wake
+
+
 def _eligible(role: str, cand: dict, status, now_ms) -> tuple[bool, str]:
     if cand.get("free") is True:
         return True, "free model (no account window to read; failures cool it off)"
@@ -626,6 +629,14 @@ def _eligible(role: str, cand: dict, status, now_ms) -> tuple[bool, str]:
         return True, "Claude subscription safety net (no account window read in the router)"
     if _no_window(cand):
         return True, "qwen login (no account window read in the router)"
+    if not cand["account"] and model_provider(cand["model"]) == "routerai":
+        # Pay-as-you-go: no window to read, so the balance is the whole admission rule.
+        balance = (status or {}).get("routerai_balance")
+        if balance is None:
+            return False, "routerai balance unreadable (absent, stale or negative)"
+        if balance < ROUTERAI_MIN_BALANCE:
+            return False, f"routerai balance {balance:g} below {ROUTERAI_MIN_BALANCE:g}"
+        return True, f"routerai balance {balance:g}"
     alias = cand["account"]
     if status is None:
         return False, "live account status unavailable"
@@ -1130,7 +1141,12 @@ def status_from_payload(data: dict, now: float | None = None) -> dict | None:
             state, reason = "UNREADABLE", "malformed window(s) without remaining/reset_at: " + ",".join(map(str, malformed))
         out[alias] = {"provider": row.get("provider"), "state": state, "reason": reason, "windows": windows,
                       "blocked_until": row.get("blocked_until") if isinstance(row.get("blocked_until"), str) else None}
-    return {"state": "FRESH", "unknowns": data.get("unknowns") or [], "accounts": out}
+    result = {"state": "FRESH", "unknowns": data.get("unknowns") or [], "accounts": out}
+    routerai = data.get("routerai")
+    llm = routerai.get("llm") if isinstance(routerai, dict) else None
+    if isinstance(llm, dict) and llm.get("state") == "FRESH" and _is_num(llm.get("balance")):
+        result["routerai_balance"] = float(llm["balance"])
+    return result
 
 
 def _windowed(routes: dict) -> bool:

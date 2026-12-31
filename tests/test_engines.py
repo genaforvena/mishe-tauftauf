@@ -99,7 +99,8 @@ def test_omp_credential_availability_reads_only_active_metadata(monkeypatch, pro
                                                    ("sensenova", "SENSENOVA_API_KEY"),
                                                    ("runcomputer", "RUNCOMPUTER_API_KEY"),
                                                    ("tokenrouter", "TOKENROUTER_API_KEY"),
-                                                   ("kado", "KADO_API_KEY")])
+                                                   ("kado", "KADO_API_KEY"),
+                                                   ("routerai", "ROUTERAI_API_KEY")])
 def test_omp_provider_api_key_environment_is_available_without_store(monkeypatch, provider, variable):
     monkeypatch.setenv(variable, "fixture")
     monkeypatch.setattr(engine_omp.engine_boundary, "credential_store",

@@ -619,3 +619,12 @@ tokens a day, so expect 429 cool-offs. The service is ad-funded (it may put spon
 context), says it may retain prompts, and runs DeepSeek V4.1 Flash. Keep or retire by 2027-01-07 on the
 routing ledger's yield share for `omp:kado/kado:-`; retiring means removing the route rows, the key,
 the provider block and the `engine_omp._API_KEY_ENV` entry.
+
+## RouterAI, pay-as-you-go (set up 2026-12-31)
+
+`routerai/tencent/hy4.1-flash` is a tier-2 candidate with no account. The router admits it only while
+`budget.json` holds a fresh RouterAI balance of at least 0.1 credits; otherwise the trail says why.
+The owner lets Mishe spend the whole balance. A negative balance reads as unreadable, so the budget
+line shows UNKNOWN and the candidate is skipped. The model had not answered a request here when it was
+added (the account was empty): after the first top-up, check its first routing-ledger outcomes and
+keep or retire it by 2027-01-31.

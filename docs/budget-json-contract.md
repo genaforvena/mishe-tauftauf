@@ -416,8 +416,8 @@ rule above. The codex reader writes the same field from a provider refusal's win
   the whole append-only ledger; an unreadable ledger yields 0. Its `state` is `FRESH`
   only with a balance, else `UNKNOWN` with `reason` naming the exception class. Per-call
   spend is unknown (`spent: null`, `spend_state: "UNKNOWN"`) because RouterAI exposes no
-  cost for the shared key; `spend_limit` is the operator's 200-ruble statement with that
-  unit caveat. `decision` reads `engine/decision-providers.json` and the decision
+  cost for the shared key; `spend_limit` is `null` because there is no cap below the key
+  balance (owner, 2026-12-31). `decision` reads `engine/decision-providers.json` and the decision
   provider's own daily ledger for `model`, `daily_cap`, `calls_today`, `calls_remaining`,
   `spend_limit`, `spent`, `spend_remaining` and `price_per_1m_input`; a missing or
   unreadable config or ledger is `UNKNOWN` with `reason`, never a default cap or zero.

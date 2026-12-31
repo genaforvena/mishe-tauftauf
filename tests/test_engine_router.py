@@ -2672,3 +2672,27 @@ def test_sigterm_mid_attempt_records_terminated_outcome(tmp_path):
         assert last["wake"] == "wake-pub-k" and "SIGTERM" in last["reason"]
     finally:
         signal.signal(signal.SIGTERM, old)
+
+
+# 2026-12-31: RouterAI is pay-as-you-go with no account window, so money is its only admission gate.
+ROUTERAI = {"engine": "omp", "model": "routerai/tencent/hy4.1-flash", "account": None}
+
+
+def _routerai_status(balance, state="FRESH"):
+    return router.status_from_payload(
+        {"accounts": {}, "routerai": {"llm": {"state": state, "balance": balance}}})
+
+
+def test_routerai_is_admitted_while_the_balance_is_funded():
+    choice = router.choose("docs", [ROUTERAI], _routerai_status(12.5), {}, NOW_MS)
+    assert choice["decision"] == "select"
+    assert "12.5" in choice["trail"][0]["reason"]
+
+
+@pytest.mark.parametrize("live", [None, _routerai_status(0.001), _routerai_status(None, "UNKNOWN"),
+                                  _routerai_status(12.5, "UNKNOWN"),
+                                  router.status_from_payload({"accounts": {}})])
+def test_routerai_is_skipped_without_a_readable_funded_balance(live):
+    choice = router.choose("docs", [ROUTERAI], live, {}, NOW_MS)
+    assert choice["decision"] == "none"
+    assert "routerai balance" in choice["trail"][0]["reason"]
