@@ -185,8 +185,8 @@ offered again. The full rule for when a reading is settled is in
 that has stood for more than 15 minutes with no wake of its owning role since it turned RED is
 flagged *unattended*. A RED or UNKNOWN reading that nobody has answered within its response
 bound is flagged *ignored*. Either flag turns `signal-coverage` itself RED, which wakes its
-registered subscribers (steward and health). A wake that is only queued behind a running wake does not count as
-unattended.
+registered subscribers (steward and health). A wake that is only queued behind a running wake (the *pending* state: waiting
+its turn, not ignoring the reading) does not count as unattended.
 
 The exact counting rule behind the unattended flag: a subscriber's wake counts as attending the
 RED if that wake was active at or after the RED's turn. A started owner wake unit queued behind
