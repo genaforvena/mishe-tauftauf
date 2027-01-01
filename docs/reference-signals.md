@@ -334,6 +334,17 @@ own-slice reading in the window): the exit only refuses because of it, so a
 line naming just the neighbour would read as "not us" (2026-12-14 20:08Z:
 median 21.65, `gk.slice` 89.51 named, our slice 12.48 two minutes later).
 
+`host-absence` (`checks/host-absence.py`, every five minutes) reads the
+journal's boot list and reports RED when the host was absent longer than
+10 minutes and the current boot started within the last 24 hours. The gap is
+the previous boot's last journal entry to the current boot's first entry;
+the previous boot's tail says whether it ended in a clean poweroff, reboot or
+shutdown or has no clean shutdown record (crash or power loss). UNKNOWN when
+the boot list is unreadable or holds no earlier boot. Added 2027-01-01 after a
+171-minute clean power-key poweroff (00:38:16–03:29:37Z) stalled delivery for
+3.6 hours with no signal; only a retrospective delivery-time split found it.
+Health resolves it.
+
 `host-psi-interval` (`checks/host-psi-interval.py`, every five minutes, health
 resolver) reads the last 4096 rows of `recovery/host-samples.jsonl` and computes
 the exact memory PSI stall fraction over each tick from the cumulative `total`

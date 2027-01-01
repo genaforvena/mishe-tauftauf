@@ -1,0 +1,89 @@
+"""checks/host-absence.py: a long host absence is named with its bounds and how the prior boot ended."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("host_absence", REPO / "checks" / "host-absence.py")
+mod = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(mod)
+
+DAY = 86400.0
+NOW = 1_800_000_000.0
+
+
+def boots(prev_last: float, cur_first: float, prev_first: float | None = None):
+    return [
+        {"index": -1, "first_entry": prev_first if prev_first is not None else prev_last - 3600,
+         "last_entry": prev_last, "boot_id": "a"},
+        {"index": 0, "first_entry": cur_first, "last_entry": NOW, "boot_id": "b"},
+    ]
+
+
+def test_short_absence_is_green_and_names_the_gap():
+    code, lines = mod.evaluate(boots(NOW - 1000, NOW - 900), "", NOW)
+    assert code == 0
+    assert "GREEN" in lines[0]
+    assert "1.7 min" in lines[0]
+
+
+def test_long_absence_is_red_with_bounds_and_clean_poweroff():
+    prev_last = NOW - 100 * 60 - 171 * 60
+    cur_first = NOW - 100 * 60
+    tail = "systemd-poweroff.service: Deactivated successfully.\nReached target poweroff.target - System Power Off.\n"
+    code, lines = mod.evaluate(boots(prev_last, cur_first), tail, NOW)
+    assert code == 2
+    assert "RED" in lines[0]
+    assert "171.0 min" in lines[0]
+    assert "clean poweroff" in lines[0]
+
+
+def test_long_absence_without_shutdown_record_names_crash():
+    prev_last = NOW - 3600 - 1800
+    cur_first = NOW - 3600
+    code, lines = mod.evaluate(boots(prev_last, cur_first), "some earlier line\n", NOW)
+    assert code == 2
+    assert "no clean shutdown record" in lines[0]
+
+
+def test_old_absence_is_green_after_window():
+    prev_last = NOW - 2 * DAY - 3600
+    cur_first = NOW - 2 * DAY
+    code, lines = mod.evaluate(boots(prev_last, cur_first), "", NOW)
+    assert code == 0
+    assert "older than 24 h" in lines[0]
+
+
+def test_single_boot_is_unknown_never_green():
+    code, lines = mod.evaluate(boots(NOW - 1000, NOW - 900)[-1:], "", NOW)
+    assert code == 3
+    assert "UNKNOWN" in lines[0]
+
+
+def test_parse_boot_list_accepts_wrapped_and_jsonl_and_rejects_malformed():
+    rows = [{"index": -1, "boot_id": "a", "first_entry": 1_000_000, "last_entry": 2_000_000},
+            {"index": 0, "boot_id": "b", "first_entry": 3_000_000, "last_entry": 4_000_000}]
+    assert len(mod.parse_boot_list(json.dumps(rows))) == 2
+    assert len(mod.parse_boot_list("\n".join(json.dumps(r) for r in rows))) == 2
+    assert mod.parse_boot_list("not json") == []
+    assert mod.parse_boot_list(json.dumps([{"index": 0, "first_entry": "bad"}])) == []
+
+
+def test_cli_reads_fixture_files_and_exits_red(tmp_path):
+    prev_last = (NOW - 171 * 60 - 60) * 1_000_000
+    cur_first = (NOW - 60) * 1_000_000
+    bf = tmp_path / "boots.json"
+    bf.write_text(json.dumps([
+        {"index": -1, "boot_id": "a", "first_entry": prev_last - 3600_000_000, "last_entry": prev_last},
+        {"index": 0, "boot_id": "b", "first_entry": cur_first, "last_entry": int(NOW * 1_000_000)},
+    ]))
+    tf = tmp_path / "tail.txt"
+    tf.write_text("Finished systemd-poweroff.service - System Power Off.\n")
+    import subprocess, sys
+    proc = subprocess.run([sys.executable, str(REPO / "checks" / "host-absence.py"),
+                           "--boots-file", str(bf), "--previous-tail-file", str(tf)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 2
+    assert "clean poweroff" in proc.stdout
