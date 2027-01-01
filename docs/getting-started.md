@@ -450,77 +450,11 @@ the prefix to restore.
 mishe hold off              # releases the hold and requests a wake for each role that is owed one
 ```
 
-It prints `running` once the hold is gone (`held` if the hold file is still there). A role
-that was already started less than 150 s earlier (5 s for the interactive speaker) is not
-started again by this call.
-That spacing delays a start rather than dropping the owed work: the next scheduler arm —
-a producer finishing, or the due timer re-arming — retries it through `resume_owed` while
-the role remains owed; `mishe-arm.service` runs the same arm once at boot to re-arm the
-next-due timer.
-Starts are recorded under a shared lock in `wake-start-ledger.json` (site home): one
-entry per role, the last start time the spacing reads, and a reservation written ahead
-of a request when a start is pending. It is spacing state, not a wake history:
-`mishe due` and every start path rewrite it, and `dispatch/` plus `wakes/` are where what a
-wake did is recorded. A start that ends without running work (a hold or delivery admission was
-present, or arrived while it waited for a slot) is also recorded at its start time in
-`wake-skip-ledger.json`: it still spaces the next start, but the overdue-intention check does not
-count it as serving an intention due before it. The skipped start is also kept as a pending
-replay in `wake-replay-ledger.json` (keyed by role, latest skip time): the next scheduler
-pass after the hold or delivery admission clears starts that role once even when `owed.check`
-now finds nothing owed, so an inbox or signal trigger that arrived during the skip is not
-dropped.
-The entry is cleared when the wake starts engine work, when the wake or its start defers
-because routing has no admitted candidate (the engine-wait intention retries it), or when it
-deterministically finds nothing owed; a newer skip survives an older wake's clear, and replays
-obey the same spacing and host-pressure gates as any other start.
-A start still queued behind the dispatch lock
-writes no wake prompt either, so it does not serve an intention due before it: service requires a
-wake prompt file under `wakes/` written at or after the due time.
-The overdue-intention check reports three situations as HELD rather than a routing fault, because a
-live owner is still coming: a queued start while a live wake or delivery holds the dispatch lock
-(naming the holder), a skipped start whose trigger is still pending in
-`wake-replay-ledger.json` as replay pending (naming the pressure-recovery or start-spacing gate
-when visible), and a due intention checked within 150 s (`RELEASE_RESUME_S`) of the newest
-delivery record under `work/releases/` — the promotion hold was just released and the owed wakes
-it resumed are still writing their prompts; the reason reads
-`promotion hold released Ns ago; owed wakes resuming` (2026-12-27 00:17:24Z: a tick landed in
-that gap and named network's due disposition RED `no wake and no hold`). A skipped start with no
-matching pending replay, or a queued start with no live dispatch holder, stays RED. A promotion or
-root-migration hold whose named writer pid is gone is
-also RED, not an intentional HELD: no live owner will release it, though the doctor clears it once
-the dispatch lock is free (see [Stop](#stop)). When an overdue
-intention and an unreadable ledger or wake history occur together, the check still exits 2
-(RED) and prints both the RED and UNKNOWN lines, so the overdue signal is not hidden behind
-UNKNOWN. A producer that cannot get the ledger lock within
-30 s does not stop with an error: the contended step is reported and deferred — a start that could
-not be reserved is not requested, the role stays owed, and the next scheduler pass
-retries it; a start already requested keeps its write-ahead record for peers
-to space against, and a wake whose own start record is deferred still runs.
-One producer starting several owed roles shares a single 30 s wait across them
-(the whole `resume_owed` loop, not 30 s per role), so the loop fits inside the
-producer unit's own timeout; a role later in that loop that cannot take the
-lock with the budget left is deferred to the next scheduler pass the same way.
-Requested wakes may wait behind the site's concurrency limit (one running wake by
-default); they start as earlier wakes finish. A queued start re-evaluates the pressure
-cap on every attempt, so slots freed when host pressure clears are used immediately;
-the interactive `speaker` role runs in its own lane: a dedicated slot outside the
-shared concurrency limit and pressure cap, one priority lane above the shared route
-`max_parallel` cap, a 5 s own start spacing, and no pressure start gate; it skips the
-first-in, first-out (FIFO) queue. Every hold and delivery admission stops it.
-A burst of triggers does not become a burst of wakes. Each role's path unit starts a
-debounce unit instead: it waits a coalescing window (120 s by default,
-`WAKE_DEBOUNCE_DEFAULT_SECONDS` in `units.py`, with per-role overrides in
-`WAKE_DEBOUNCE_SECONDS`; the conversational `speaker` uses 5 s), then the role's
-start spacing (150 s; 5 s for the interactive speaker), and starts one wake for
-everything that arrived in that window. A failed debounce starts nothing; the role
-stays owed and the next scheduler pass retries it. A trigger that lands while the
-role's wake unit is still running cannot start a second activation of that oneshot
-(systemd merges the request into the running one), so when such a wake ends with an
-inbox touch or subscribed-signal edge newer than what it read, it arms a short
-follow-up timer that runs the same debounce path for the role after the unit exits.
-For the interactive speaker, the debounce stays active a little longer (160 s, so
-path triggers coalesce inside the host start budget) and skips the start entirely when
-its wake unit is already running, because the live session delivers mail itself.
+It prints `running` once the hold is gone (`held` if the hold file is still there).
+Owed wakes then start spaced apart per role and coalesced by a short debounce, so a
+burst of messages becomes one wake; a start may queue behind the site's concurrency
+limit. The spacing, queueing and replay rules are in
+[Operating: how starts are spaced](operating.md#how-starts-are-spaced).
 
 Owed means something happened that the role has not seen: a message, a signal that
 changed, or a follow-up that came due. Releasing the hold does not itself start a
