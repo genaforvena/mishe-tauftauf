@@ -61,9 +61,11 @@ chains one detached `tools/household_call_watcher.py once` pass, resolving that 
 `SITE_HOME/runtime/current/tools/` when it exists, else beside `audio_hint.py`: a resident
 listener keeps running from the release it started in, and that release can be pruned while
 it lives (Dec 2026: chained passes died opening a pruned release's watcher). On a row with no
-wake word (`NO_HINT` or `SPOT_UNCONFIRMED`) it also chains one pass while a spoken `long_lived`
-confirmation is fresh (`pending-confirm.json` mtime within 180 s), so a bare «да»/«нет»
-answer is seen before the confirmation expires. The watcher watches
+wake word (`NO_HINT` or `SPOT_UNCONFIRMED`) it chains one pass in two cases. A row whose
+transcript names Mishe (a long sentence with no clean HINT match) chains it at once, so the
+sentence is not left waiting for the next HINT row. Any other such row chains one pass only
+while a spoken `long_lived` confirmation is fresh (`pending-confirm.json` mtime within 180 s),
+so a bare «да»/«нет» answer is seen before the confirmation expires. The watcher watches
 the text-around-us stream (`private/text-around-us/YYYY-MM-DD.jsonl`, written by
 `text_around_us.accept` for every transcribed segment) and nothing else. When a streamed row
 names Mishe, `tools/household_intent.py` decides what the call needs before anyone is woken
