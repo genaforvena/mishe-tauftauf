@@ -61,7 +61,10 @@ reading could read STALE between two successful probes, 2026-12-13.) A probe tha
 produces no reading starts a 1800 s cooldown instead of being repeated every tick; a
 provider refusal newer than the last reading (a `rate_limits` event with no windows,
 its cause in the account row's reason) holds the probe while a measured window's reset
-is still ahead, because another call would only be refused. The
+is still ahead of both the refusal and the present time, because another call would only
+be refused; once that reset has passed the refusal clears and the probe may run again
+(2027-01-01: comparing the reset only with the refusal time kept the account STALE for
+ever after a reset, since the probe that would write a new reading was itself blocked). The
 duty checks the snapshot's publication time and each window's observation and reset times.
 An unreadable, invalid or expired snapshot yields
 UNKNOWN. A still-current FRESH window used past 90% yields RED, even
