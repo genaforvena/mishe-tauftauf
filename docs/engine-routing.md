@@ -473,6 +473,29 @@ records the credential value.
 The owed work stays open, and a durable retry waits for any candidate to become
 available; a new trigger can recheck sooner.
 
+## Codex and qwen notes
+
+`codex` runs the `codex` CLI (`codex exec`) with the login that CLI already holds; Mishe
+copies no credential into an engine store. A plant runs it only where its own
+`engine/routes.json` names `codex`; that route does not settle a sandbox mode. Codex wakes
+run with `-s danger-full-access`, so they work without the codex sandbox, as claude and
+omp minds do; the host guard and the protected limits are the boundary. Its *account
+window* (the account's plan usage for the current period, which the *router* (the
+component that picks which engine and account runs each wake) reads to decide whether the
+account still has room) comes from the codex CLI's own rollout files, so an account that
+has not run lately reads STALE (its last reading is too old to count as current) and the
+router skips it.
+
+`qwen` runs the Qwen Code CLI (`qwen -p`) with the login that CLI already holds, reading
+the dossier (the context packet a wake is handed: why it woke, its charter, its wall and
+messages) on stdin like `claude`. Without a model it uses `qmodel_latest`. Its result
+envelope has the claude shape, so wake views read it the same way. Its stderr — qwen
+writes advisory warnings there on every run — is kept in a sibling `.err` file, so it
+cannot corrupt the one JSON envelope. The router has no account-window reading for it: a
+qwen *candidate* (one engine and account pair the router may pick) carries `"account":
+null` and is admitted without a budget window, cooling off on failure like any other
+candidate.
+
 ## Finding candidates for review
 
 On sites using the roster duty, the same `omp models` sample also records OpenCode Go
