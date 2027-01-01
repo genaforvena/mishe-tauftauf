@@ -224,7 +224,7 @@ that gap and named network's due disposition RED `no wake and no hold`). A skipp
 matching pending replay, or a queued start with no live dispatch holder, stays RED. A promotion or
 root-migration hold whose named writer pid is gone is
 also RED, not an intentional HELD: no live owner will release it, though the doctor clears it once
-the dispatch lock is free (see [Stop](#stop)). When an overdue
+the dispatch lock is free (see [Holding and releasing](#holding-and-releasing)). When an overdue
 intention and an unreadable ledger or wake history occur together, the check still exits 2
 (RED) and prints both the RED and UNKNOWN lines, so the overdue signal is not hidden behind
 UNKNOWN. A producer that cannot get the ledger lock within
