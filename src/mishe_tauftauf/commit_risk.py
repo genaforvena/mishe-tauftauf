@@ -305,22 +305,37 @@ def advisory_duty(repo: pathlib.Path, home: pathlib.Path, *, now: float | None =
     UNKNOWN when the decision provider is not configured or unreadable, or when residual commits stay
     unanswered while the day's cap has room (the service is failing). Unanswered commits with the cap
     spent are GREEN: the cap is the declared limit, not a fault. Advisory only; nothing gates on it.
+
+    While fresh ``engine/budget.json`` evidence shows the RouterAI decision rung unfunded
+    (the same predicate as ``repo_change_signal.decision_rung_unfunded``), the pass still
+    records the System 0 rules but does not call the model, and its UNKNOWN carries one
+    stable cause instead of the per-hour failure SHAs and call counts. Those numbers made
+    the producer write a new UNKNOWN edge every hour, each waking system1 only to re-record
+    HTTP 402 (2027-01-01: three blocked wakes in the 07:35-10:48Z window). Missing, stale or
+    unreadable budget evidence fails open and calls the model normally.
     """
     import datetime as _dt
     from .budget_producer import DECISION_CONFIG, DECISION_PROVIDER
+    from .repo_change_signal import decision_rung_unfunded
     try:
         provider = dp.select(dp.load_providers(pathlib.Path(home) / DECISION_CONFIG), DECISION_PROVIDER)
     except Exception as exc:  # no key material in the reason: the class name is enough
         return 3, f"UNKNOWN: decision provider not usable ({type(exc).__name__})"
     failures: dict[str, str] = {}
+    clock = time.time() if now is None else now
+    unfunded = decision_rung_unfunded(home, now=clock)
     try:
-        rows = record_new(pathlib.Path(repo), pathlib.Path(home), provider, failures=failures)
+        rows = record_new(pathlib.Path(repo), pathlib.Path(home), None if unfunded else provider,
+                          failures=failures)
         pending = unanswered(pathlib.Path(repo), pathlib.Path(home), provider)
-        day = _dt.datetime.fromtimestamp(time.time() if now is None else now, _dt.timezone.utc).date().isoformat()
+        day = _dt.datetime.fromtimestamp(clock, _dt.timezone.utc).date().isoformat()
         calls = dp.calls_today(provider, day)
     except Exception as exc:
         return 3, f"UNKNOWN: advisory pass failed ({type(exc).__name__})"
     if pending and calls < provider.daily_cap:
+        if unfunded:
+            return 3, ("UNKNOWN: decision rung unfunded (RouterAI balance below "
+                       "ROUTERAI_MIN_BALANCE); residual commits stay unanswered until funded")
         why = ""
         if failures:
             shown = "; ".join(f"{sha[:12]} {reason}" for sha, reason in list(failures.items())[:3])

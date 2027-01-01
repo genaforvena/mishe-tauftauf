@@ -1517,7 +1517,14 @@ after its six-hour `max_age`, and the first funded run publishes the newest
 accumulated code commit once (2027-01-01: every code commit during the funding gap
 woke system1 only to re-record HTTP 402; `tests/test_repo_change_signal.py`).
 Missing, stale or unreadable budget evidence fails open and publishes normally, so
-a broken budget reader never silences the wake. What the exclusion leaves is still a
+a broken budget reader never silences the wake. The hourly `commit-risk` duty uses the
+same `decision_rung_unfunded` predicate: while unfunded it still records the System 0
+rules but passes no provider to the model, and its UNKNOWN carries one stable cause
+("decision rung unfunded; residual commits stay unanswered until funded") instead of
+per-run failure SHAs and call counts, so the producer stops writing a new edge and
+waking system1 every hour to re-record HTTP 402. The first funded or stale-budget run
+returns the ordinary reason again and wakes system1 once (`tests/test_commit_risk.py`).
+What the exclusion leaves is still a
 low-yield signal: over
 the 15 days to 2026-12-11 the 480 settled `repo-change-system1` wakes yielded
 `changed` 126 times (0.26, 17 of them co-fired with another reason). Joined to the

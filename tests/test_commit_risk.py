@@ -660,6 +660,42 @@ class AdvisoryDutyTest(unittest.TestCase):
         cr.unanswered = lambda repo, home, provider, **kw: pending
         cr.record_new = lambda repo, home, provider, **kw: []
 
+    def _budget(self, balance, observed_at, state="FRESH"):
+        path = self.home / "engine" / "budget.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"routerai": {"decision": {
+            "balance": balance, "state": state, "observed_at": observed_at}}}), encoding="utf-8")
+
+    def test_unfunded_decision_rung_holds_a_stable_cause_and_skips_the_model(self):
+        # 2027-01-01: hourly HTTP 402 made the failure SHAs and call counts differ each run, so
+        # every commit-risk UNKNOWN was a new edge that woke system1 only to re-record the gap.
+        now = 1_000_000.0
+        self._budget(-0.00084, now)
+        self._with_provider(calls=2, pending=["abc"])
+        seen = {}
+
+        def record(repo, home, provider, **kw):
+            seen["provider"] = provider
+            return []
+
+        cr.record_new = record
+        code, reason = cr.advisory_duty(self.repo, self.home, now=now)
+        self.assertEqual(code, 3)
+        self.assertIn("decision rung unfunded", reason)
+        self.assertIsNone(seen["provider"])
+        # Same cause even when the pending set changes: the producer writes no new edge.
+        from mishe_tauftauf.producers import cause_key
+        cr.unanswered = lambda repo, home, provider, **kw: ["abc", "def"]
+        self.assertEqual(cause_key(reason), cause_key(cr.advisory_duty(self.repo, self.home, now=now)[1]))
+
+    def test_stale_unfunded_budget_keeps_the_ordinary_failure_reason(self):
+        now = 1_000_000.0
+        self._budget(-0.00084, now - 3600)
+        self._with_provider(calls=2, pending=["abc"])
+        code, reason = cr.advisory_duty(self.repo, self.home, now=now)
+        self.assertEqual(code, 3)
+        self.assertIn("1 residual commits unanswered", reason)
+
     def test_missing_provider_config_is_unknown(self):
         code, reason = cr.advisory_duty(self.repo, self.home)
         self.assertEqual(code, 3)
