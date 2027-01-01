@@ -68,8 +68,29 @@ def test_report_uses_newest_record_and_names_measured_energy(tmp_path):
 @pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc needed for a real run")
 def test_run_measures_both_artifacts(tmp_path):
     record = yp.run(tmp_path, runs=3, work=1_000_000)
-    assert [row["artifact"] for row in record["rows"]] == ["leaky", "control"]
+    assert [row["artifact"] for row in record["rows"]] == ["leaky", "control", "control_twin"]
     for row in record["rows"]:
         assert row["cpu_s_median"] > 0
         assert row["bytes"] > 0
-    assert yp.report(tmp_path)["status"] == "OK"
+        assert [s["pair"] for s in row["samples"]] == [0, 1, 2]
+    assert record["pairs"] == {"started": 3, "completed": 3, "incomplete": 0}
+    verdict = yp.report(tmp_path)
+    assert verdict["status"] == "OK"
+    assert verdict["noise_floor_ratio"] is not None
+
+
+def test_noise_floor_without_twin_is_unknown(tmp_path):
+    (tmp_path / yp.RUNS_FILE).write_text(json.dumps(_record(0.030, 0.020)) + "\n")
+    verdict = yp.report(tmp_path)
+    assert verdict["noise_floor_ratio"] is None
+    assert verdict["gap_vs_noise"].startswith("UNKNOWN")
+
+
+def test_gap_inside_twin_deviation_is_within_noise(tmp_path):
+    record = _record(0.0205, 0.020)
+    twin = dict(record["rows"][1], artifact="control_twin", cpu_s_median=0.0250)
+    record["rows"].append(twin)
+    (tmp_path / yp.RUNS_FILE).write_text(json.dumps(record) + "\n")
+    verdict = yp.report(tmp_path)
+    assert verdict["noise_floor_ratio"] == pytest.approx(1.25)
+    assert verdict["gap_vs_noise"] == "within noise"
