@@ -221,17 +221,21 @@ not fail the commit, but it is not silent: the log records `FAILED`, the exit
 code and captured output.
 
 The reader drops a prose line's tail past 150 characters, so a shipped page must be
-wrapped (`checks/shipped-book-line-cap.py`; CI runs it), and a lint or type count may
+wrapped (`checks/shipped-book-line-cap.py`; CI runs it), a lint or type count may
 rise above `code-health-baseline.json` only by lowering the baseline, never by
-widening it (`checks/code-health.py --only lint --only types`; CI runs it). A
+widening it (`checks/code-health.py --only lint --only types`; CI runs it), and
+a parse site outside `parsing-policy.json` boundaries is refused by
+`tools/check_parsing.py` (CI runs it; see
+[protocol boundaries](protocol-boundaries.md#checking-parse-sites)). A
 `pre-commit` hook, `tools/pre-commit.sh` (installed by
-`tools/install-pre-commit.sh`), runs both checks on the **staged** tree — the line
-cap from the index (`--staged`), the ratchet from an index export in a scratch
-directory — so it refuses the commit that would carry a cut line or a risen count
-and does not punish a peer's unstaged edit in the shared checkout. It warns and lets
-the commit through when a check cannot decide (exit 3, missing tools), never
-silently passing a rise; `--no-verify` or `core.hooksPath=/dev/null` skips it, and
-CI stays the authoritative gate. The same installer also links the
+`tools/install-pre-commit.sh`), runs all three checks on the **staged** tree — the
+line cap from the index (`--staged`), the ratchet and the parsing guard from an
+index export in a scratch directory — so it refuses the commit that would carry a
+cut line, a risen count or an unapproved parse site and does not punish a peer's
+unstaged or untracked edit in the shared checkout. It warns and lets the commit
+through when a check cannot decide (exit 3 or 2, missing tools), never silently
+passing a rise or a violation; `--no-verify` or `core.hooksPath=/dev/null` skips
+it, and CI stays the authoritative gate. The same installer also links the
 `prepare-commit-msg` hook `tools/prepare-commit-msg-amend-guard.sh`, which
 refuses `git commit --amend` when `HEAD` is already reachable from `origin/main`
 (the post-commit push publishes `HEAD` in the background, so amending a pushed

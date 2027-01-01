@@ -433,6 +433,14 @@ into an adapter the policy names, or decode the value at an existing boundary.
 It exits 2 and prints `UNKNOWN — parsing guard unavailable` when it cannot read the tree or
 `parsing-policy.json`; that is no verdict, not a pass.
 Do not add a site to the legacy budget to make it pass.
+
+The `pre-commit` hook (`tools/pre-commit.sh`) runs the same guard on an export of
+the staged index whenever a commit touches `src/`, `coordination/` or `tools/`
+Python files or `parsing-policy.json`, and refuses the commit on exit 1; it warns
+and lets the commit through on exit 2 (undecided), and a peer's unstaged or
+untracked file in the shared checkout is not judged. `--no-verify` skips it; CI
+remains the authoritative gate.
+
 `early_floor.py` decodes one machine form at CLI startup: the unified `/proc/self/cgroup` line and the numeric `memory.high`/`memory.max` control
 files of the unit it names. It recognizes only a `mishe-wake@` or `mishe-producer-` leaf under `mishe-plants.slice`, and writes only when the current
 high sits below that unit's declared floor (`floor_for_unit`: the shared 1536M, or a

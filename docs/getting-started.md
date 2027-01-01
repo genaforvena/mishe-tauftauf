@@ -53,7 +53,8 @@ tools/install-post-commit-push.sh          # installs the post-commit hook that 
 
 The three hook installers link scripts from `tools/` into `.git/hooks/`. The
 `pre-commit` hook refuses a commit whose staged prose exceeds the reader line
-cap or whose lint/type count rises above the baseline; the `prepare-commit-msg`
+cap, whose lint/type count rises above the baseline, or that adds a parse site
+outside `parsing-policy.json` boundaries; the `prepare-commit-msg`
 hook it also installs refuses to amend a commit already on `origin/main`; the
 `commit-msg` hook files `Mishe-Wake`, `Mishe-Role` and coauthor trailers; the
 `post-commit` hook pushes to `origin/main` in the background. Each installer
