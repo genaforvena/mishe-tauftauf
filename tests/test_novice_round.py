@@ -316,3 +316,30 @@ def test_the_sandbox_path_reaches_the_users_cargo_bin_after_the_system_path(tmp_
     parts = novice._env(tmp_path / "site")["PATH"].split(":")
     assert parts[:2] == ["/usr/bin", "/bin"]
     assert parts[-1] == str(cargo_bin)
+
+
+def test_the_sandbox_rust_build_gets_its_own_timeout_floor(tmp_path, monkeypatch):
+    # round 128 (2027-01-01): the first pin carrying mishe-records' serde dependency rebuilt from
+    # a fresh clone and was killed at the 180 s task-step timeout after installing 8 of 9 crates.
+    home = tmp_path / "site"
+    (home / "runtime" / "current").mkdir(parents=True)
+    workspace = tmp_path / "work"
+
+    class Done:
+        stdout = "abc1234\n"
+
+    monkeypatch.setattr(novice, "_git", lambda args, cwd, **kw: Done())
+    seen = []
+
+    def fake_exec(argv, *, cwd, site, timeout, shell=False):
+        seen.append((argv[0], timeout))
+        return 0, "ok"
+
+    monkeypatch.setattr(novice, "_exec", fake_exec)
+    made = novice.sandbox(home, workspace, timeout=30.0)
+    assert made["state"] == "ready"
+    assert len(seen) == 4
+    build = [t for prog, t in seen if prog.endswith("install-rust-binaries.sh")]
+    others = [t for prog, t in seen if not prog.endswith("install-rust-binaries.sh")]
+    assert build == [novice.SANDBOX_BUILD_TIMEOUT]
+    assert others == [30.0, 30.0, 30.0]

@@ -17,7 +17,9 @@ and what the two signals mean. (New to Mishe's words? See the
   unpublished `HEAD`, so a failure is in the code the plant runs. Inside it the round
   initialises a site (`.mishe-novice/`), builds the Rust binaries into that site, holds it
   (`hold on`: no wake may run in a sandbox) and renders its units into a scratch directory
-  with `sync --no-systemctl --no-slices --no-enable`. The round's commands run with the live
+  with `sync --no-systemctl --no-slices --no-enable`. The rust build step waits at least 420 s,
+  not the task-step timeout: a pin that changes a Rust dependency rebuilds from a fresh cache
+  and was killed at 180 s once (round 128, 2027-01-01). The round's commands run with the live
   plant's `MISHE_*` variables removed, every provider credential variable the engine reads
   unset, and `HOME` pointing inside the sandbox, so a command a model writes cannot pick up a
   credential from the environment or from `~`. `PATH` is kept, with the user's `~/.cargo/bin`

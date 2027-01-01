@@ -46,6 +46,12 @@ RUNS = 2
 MAX_AGE = 3 * 3600.0
 """How old the newest round may be before the score reads UNKNOWN (the duty's signal max_age)."""
 RUN_TIMEOUT = 180.0
+SANDBOX_BUILD_TIMEOUT = 420.0
+"""Floor for the sandbox's rust build step. Round 128 (2027-01-01 12:26Z, pin 88f9b1771, the
+first pin carrying mishe-records' serde dependency) built 8 of 9 crates before the round's 180 s
+step timeout killed the ninth, under a host load average near 7; a rerun with the cache warmed
+took another 130 s. The build is harness setup, not a newcomer task, so it gets its own floor
+instead of being reported as a blocked sandbox on a pin that changes a Rust dependency."""
 CHECK_BY_DAYS = 7
 RETEST_GRACE = 4 * 3600.0
 """How long a fix may wait for the next novice round to retest it before ``novice-findings`` calls it stale.
@@ -360,7 +366,8 @@ def sandbox(home: Path, workspace: Path, *, timeout: float) -> dict:
             ("hold", [str(bin_dir / "mishe"), "hold", "on", "--reason", "novice round: no wake may run"]),
             ("sync", [str(bin_dir / "mishe"), "sync", "--unit-dir", str(workspace / "units"),
                       "--no-systemctl", "--no-slices", "--no-enable"])):
-        code, out = _exec(argv, cwd=clone, site=site, timeout=timeout)
+        step_timeout = max(timeout, SANDBOX_BUILD_TIMEOUT) if label == "rust binaries" else timeout
+        code, out = _exec(argv, cwd=clone, site=site, timeout=step_timeout)
         steps.append({"step": label, "exit": code, "output": novice_text.kept(out, OUTPUT_KEEP)})
         if code != 0:
             return {"state": "blocked", "head": head, "steps": steps,

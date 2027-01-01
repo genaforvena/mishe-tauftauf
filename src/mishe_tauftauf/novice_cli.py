@@ -19,7 +19,8 @@ def register(sub) -> None:
     p = novice.add_parser("round", help="clone the live pin into a sandbox, run the task set's steps, record the round")
     p.add_argument("--workspace", type=Path, default=None,
                    help="where the sandbox clone goes (default $MISHE_NOVICE_WORKSPACE, else /mnt/mishe-scratch/novice)")
-    p.add_argument("--timeout", type=float, default=180.0, help="seconds each sandbox step and task command may take")
+    p.add_argument("--timeout", type=float, default=180.0,
+                   help="seconds each sandbox step and task command may take (the rust build step waits at least 420 s)")
     p.add_argument("--only", action="append", default=[], help="run only this task (repeatable)")
     p = novice.add_parser("show", help="the task set, the newest round and both readings, in plain text")
     p = novice.add_parser("latest", help="print the path of the newest round's brief for the model to read")
