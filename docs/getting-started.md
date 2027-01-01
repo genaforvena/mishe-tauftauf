@@ -430,7 +430,7 @@ unseen, read `mishe view ROLE` (or `mishe pain read ROLE --launcher dashboard`):
 its Unread mail count is the tape entries past that role's cursor, which is also
 the mail a wake for it would be handed. A role counts as owed when its inbox
 marker, a subscribed signal revision, or a due follow-up is newer than its
-cursor (`owed.check`). To create work by hand, for example:
+cursor. To create work by hand, for example:
 
 ```sh
 mishe wall dm --source docs --to genome --text "Please read the README and tell me what is unclear."
