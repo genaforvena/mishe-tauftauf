@@ -2727,16 +2727,24 @@ def _fit_lines(lines, max_rows):
             b -= 1
         keep_head = a - s
         end_keep = b
-        dropped = max(0, end_keep - (s + keep_head))
-        if dropped <= 0:
+        dropped_rows = rows[s + keep_head:end_keep]
+        if not dropped_rows:
             return False
         if label == "transcript line(s)":
-            dropped_rows = rows[s + keep_head:end_keep]
-            if dropped_rows and all(
+            if all(
                     r.startswith(("  LISTENER", "  DIGEST", "  today:")) or not r.strip()
                     for r in dropped_rows):
                 label = "transcript header line(s)"
-        note = ("  ... %d more %s cut to fit the pane" % (dropped, label))[:MAX_COLS]
+        # Blank separator rows in the span are dropped too but are not "lines
+        # cut": count only content rows so the note matches what the reader
+        # could have seen (live 2027-01-01: SIGNAL VALIDITY said "4 more" when
+        # 2 forecast lines and 2 blank rows were cut).
+        dropped_n = sum(1 for r in dropped_rows if r.strip())
+        if dropped_n <= 0:
+            rows = rows[:s + keep_head] + rows[end_keep:]
+            cont = cont[:s + keep_head] + cont[end_keep:]
+            return True
+        note = ("  ... %d more %s cut to fit the pane" % (dropped_n, label))[:MAX_COLS]
         rows = rows[:s + keep_head] + [note] + rows[end_keep:e] + rows[e:]
         cont = cont[:s + keep_head] + [False] + cont[end_keep:e] + cont[e:]
         return True

@@ -2586,9 +2586,10 @@ def test_fit_keeps_the_first_signal_validity_reading_above_its_omission():
     assert len(out) <= 10, out
     assert out[0].startswith("SIGNAL VALIDITY"), out
     # The section is never a header over an omission note alone: its flip
-    # reading survives, and the cut names the rows actually dropped.
+    # reading survives, and the cut names the content lines actually dropped
+    # (the two forecast lines; the two blank separator rows are not "lines cut").
     assert "verdict flips" in out[1], out
-    assert "4 more signal-validity line(s) cut to fit the pane" in out[2], out
+    assert "2 more signal-validity line(s) cut to fit the pane" in out[2], out
     assert "budget-codex" not in "\n".join(out), out
     assert "WHERE IS ILYA" in out[-1], out
 
