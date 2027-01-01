@@ -358,6 +358,12 @@ def split_cooling_key(key: str) -> tuple:
     return role, cand
 
 
+def candidate_key_model(key: str) -> str:
+    """Model id of a candidate key ``engine:model:account`` ('' when the key has no model)."""
+    parts = key.split(":", 2)
+    return parts[1] if len(parts) == 3 else ""
+
+
 def model_provider(model: str) -> str:
     """The provider prefix of a model id: ``opencode-go/x`` -> ``opencode-go``."""
     return str(model).partition("/")[0]

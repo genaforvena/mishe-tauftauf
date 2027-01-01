@@ -1248,6 +1248,25 @@ def _spontaneous_free_route(home, role: str, kind: str, now: float | None) -> bo
         return False
 
 
+def _budget_free_model_ids(home) -> set[str]:
+    """Model ids the budget view marks free (``opencode-go/beam-contributor`` lacks "free" in its name)."""
+    from . import router_text
+    try:
+        budget = read_json(Path(home) / "engine" / "budget.json")
+    except (OSError, ValueError):
+        return set()
+    rows = budget.get("free_models") if isinstance(budget, dict) else None
+    if not isinstance(rows, dict):
+        return set()
+    out: set[str] = set()
+    for key, row in rows.items():
+        if isinstance(row, dict) and row.get("free") is True and isinstance(key, str):
+            model = router_text.candidate_key_model(key)
+            if model:
+                out.add(model)
+    return out
+
+
 def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float | None = None,
                             mirror_signals: tuple | list = ()) -> list[str]:
     """Role configs under ``engines/*.json`` that name no ``budget_signal``, or one their site does not register.
@@ -1283,10 +1302,13 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
     # role's spontaneous wakes admitting despite the gate (owed ORs the gate with it).
     grouped: dict[tuple, list[str]] = {}
     dead: dict[tuple, tuple[list[str], Signal]] = {}
+    mismatched: dict[tuple, list[str]] = {}
+    paid_gates = ("budget-claude", "budget-codex", "budget-opencode-go")
     try:
         paths = _role_config_paths(home)
     except OSError:
         return []
+    free_ids = _budget_free_model_ids(home)
     for path in paths:
         try:
             config = read_json(path)
@@ -1296,14 +1318,23 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
             continue
         engine = str(config.get("engine") or "UNKNOWN")
         model = str(config.get("model") or "UNKNOWN")
-        free = "free" in model.lower()
+        free = "free" in model.lower() or model in free_ids
         kind = "free-model role" if free else "paid role"
         signal = config.get("budget_signal")
         if isinstance(signal, str) and signal:
             if signals is not None and signal not in signals:
                 admits = _spontaneous_free_route(home, path.stem, kind, now)
                 grouped.setdefault((signal, kind, engine, model, admits), []).append(path.stem)
-            elif now is not None and signal not in mirror_signals:
+            elif signals is not None and signal in signals:
+                # A registered gate of the wrong kind admits the role on evidence that does not
+                # describe its account: a paid model under budget-free keeps waking while its
+                # spent paid account fails provider-side (gbt paid opencode-go roles, 2026-12-24:
+                # free routes still yielded while the paid Go allowance was exhausted), and a
+                # free model under a paid gate waits for an account it never draws.
+                if (not free and signal == "budget-free") or (free and signal in paid_gates):
+                    mismatched.setdefault((signal, kind, engine, model), []).append(path.stem)
+            if (now is not None and signal not in mirror_signals
+                    and (signals is None or signal in signals)):
                 try:
                     reading = signal_store.read(home, signal, now=now)
                 except (OSError, ValueError):
@@ -1329,6 +1360,18 @@ def _engine_budget_problems(home, signals: set[str] | None = None, *, now: float
         out.append(f"{who} "
                    f"{'names' if len(roles) == 1 else 'name'} budget_signal {signal!r}, which this site "
                    f"does not register: {effect}")
+    for (signal, kind, engine, model), roles in mismatched.items():
+        named = (f"role {roles[0]!r}" if len(roles) == 1
+                 else "roles " + ", ".join(repr(r) for r in roles))
+        who = f"{named} ({kind}, engine {engine}, model {model})"
+        verb = "names" if len(roles) == 1 else "name"
+        if signal == "budget-free":
+            out.append(f"{who} {verb} budget_signal 'budget-free', a free-route gate that does not "
+                       "describe its paid account: its wakes admit while that account is spent or "
+                       "blocked and fail provider-side")
+        else:
+            out.append(f"{who} {verb} budget_signal {signal!r}, a paid-account gate a free model "
+                       "never draws: its wakes wait when that account is spent")
     if now is not None:
         for (signal, kind, engine, model, admits), (roles, reading) in dead.items():
             if reading.observed_at is None:

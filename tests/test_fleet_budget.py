@@ -1374,3 +1374,46 @@ def test_fleet_findings_name_withdrawn_model_on_no_yield_wake(tmp_path):
     counts, error = fleet_budget._unanswered_starts(home, now)
     assert error is None, error
     assert counts == {"errored (model opencode-go/subq-savant-1.4-free not found)": 1}, counts
+
+
+def test_fleet_findings_name_paid_role_gated_by_registered_budget_free(tmp_path):
+    # 2027-01-01: gbt's four paid opencode-go roles and gk's oracle/porter name budget-free.
+    # That gate reads GREEN because free opencode-go models still yield, while the paid Go
+    # allowance is spent (GoUsageLimitError, resets in ~14d). Their wakes admit and die after
+    # ~12 min each. A paid model must be gated by its provider's budget signal.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    for role in ("oracle", "porter"):
+        (engines / f"{role}.json").write_text(json.dumps(
+            {"engine": "omp", "model": "opencode-go/deepseek-v4.1-flash", "budget_signal": "budget-free"}))
+    (engines / "novice.json").write_text(json.dumps(
+        {"engine": "omp", "model": "opencode-go/beam-contributor",
+         "budget_signal": "budget-free"}))
+    # beam-contributor has no "free" in its name; the budget view's free_models marks it free.
+    (home / "engine").mkdir(exist_ok=True)
+    (home / "engine" / "budget.json").write_text(json.dumps({
+        "free_models": {"omp:opencode-go/beam-contributor:-": {"free": True}}}))
+    signal_store.register(home, "budget-free", max_age=900)
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    line = next(f for f in findings if "budget-free" in f and "paid role" in f)
+    assert "'oracle'" in line and "'porter'" in line, line
+    assert "free-route gate" in line and "fail provider-side" in line, line
+    assert not any("'novice'" in f for f in findings), findings
+
+
+def test_fleet_findings_name_free_role_gated_by_registered_paid_signal(tmp_path):
+    # A free model never draws a paid account's window, so waiting on its budget signal holds
+    # the role when that account is spent while the free route could work.
+    now = NOW
+    home = _fleet_home(tmp_path, "a", yields=[now - 60])
+    engines = home / "engines"
+    engines.mkdir()
+    (engines / "novice.json").write_text(json.dumps(
+        {"engine": "omp", "model": "opencode-go/iceman-contributor-free",
+         "budget_signal": "budget-codex"}))
+    signal_store.register(home, "budget-codex", max_age=900)
+    findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
+    line = next(f for f in findings if "budget-codex" in f and "free-model role" in f)
+    assert "'novice'" in line and "paid-account gate" in line, line
