@@ -2590,3 +2590,39 @@ now accepts a bare «да»/«нет» answer, not only one that repeats Mishe's
   `tests/test_household_call_watcher.py tests/test_household_intent.py
   tests/test_audio_hint.py tests/test_audio_listener.py`: 166 passed, 2 skipped;
   `tools/check_parsing.py` PASS. Takes effect when delivery moves the pin.
+
+2027-01-01 04:27-08:52Z (speaker, idle initiative): every spoken line since 04:27
+played on the Bose's narrowband HFP profile (`profile_why: card profile not set
+rc=1: Failure: No such entity` on the 07:25Z room reply). Cause and repair:
+- At 04:27:21 bluetoothd logged `Unable to get io data for Hands-Free Voice
+  gateway ... Transport endpoint is not connected`, `No reply to SetConfiguration
+  request`, then `a2dp-sink profile connect failed for 28:11:A5:B8:9E:A2:
+  Device or resource busy`. From then the PipeWire card listed only `off`,
+  `audio-gateway` and `headset-head-unit{,-cvsd,-msbc}` — no `a2dp-sink`
+  profile — while BlueZ `Device1.Connected` stayed true and the HFP sink
+  carried audio. `api.bluez5.connection` read `disconnected`, `bluez5.profile`
+  `off`. So `pactl set-card-profile ... a2dp-sink` had nothing to select, and
+  the mouth could only play 8 kHz CVSD (the 07:25Z Haiku reply).
+- The installed bridge (`~/.local/bin/gbt-audio`, Dec 31 16:50 build, older
+  than gbt `main` 7a0adf0) only retried `set-card-profile a2dp-sink` once per
+  second (journal `audio: capture profile restore failed; retrying` since
+  04:38) and published `a2dp_sink_available: false` in `stream-status`; it did
+  not recover the missing profile.
+- `bluetoothctl disconnect` (device auto-reconnected in 2 s, a2dp-sink again
+  EBUSY) and `systemctl --user restart wireplumber` (card reused with the same
+  profile list) did not clear it. `sudo systemctl restart bluetooth` (only the
+  speaker was connected) cleared BlueZ's stale AVDTP state; the speaker
+  reconnected itself with `a2dp-sink` and `a2dp-sink-sbc_xq` available, active
+  profile `a2dp-sink`, sink at 48 kHz stereo. Bridge log at 08:51:48Z:
+  `audio: capture profile restored to a2dp-sink`; `stream-status` now
+  `card_profile: a2dp-sink`, `a2dp_sink_available: true`, linked and flowing,
+  volume 40. `household_responder.ensure_play_profile()` returned `""`.
+- Requirement still open on gbt (row 2.7/4.9): when `a2dp-sink` is missing
+  from the card after a BlueZ reconnection race, the bridge must recover it
+  without a person (e.g. reset the BlueZ link/adapter or request the profile
+  through BlueZ and re-check `a2dp_sink_available`), not only bound the retry
+  loop; the retry loop must not log every second while unavailable. Resolver:
+  gbt owner/builder (reinstall a build after 7a0adf0 and add the recovery).
+  Detector: `stream-status.a2dp_sink_available` false (gbt row 4.9) and the
+  mouth's `profile_why` row; check on each wake / spoken line. Cross-plant DM
+  is blocked from tauftauf, so this page and the wall are the carrier.
