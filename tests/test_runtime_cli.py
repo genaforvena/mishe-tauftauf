@@ -56,8 +56,9 @@ def cli(*argv):
     return _cli.main(list(argv))
 
 
-def test_signal_register_observe_and_inbox(site, capsys):
-    assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome") == 0
+def test_signal_register_observe_and_inbox(site, tmp_path, capsys):
+    assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome",
+               "--unit-dir", str(tmp_path / "units"), "--no-systemctl") == 0
     assert cli("signal", "observe", "ci", "RED", "--source", "t", "--reason", "3 checks failed") == 0
     assert owed.check(site, "genome", now=__import__("time").time()).reasons == ["signal:ci"]
     assert store.read(site, "ci", now=__import__("time").time()).reason == "3 checks failed"
@@ -339,8 +340,8 @@ def test_retiring_a_watched_signal_regenerates_units_so_doctor_stays_green(site,
     """The 19:32Z and 20:07Z retires left each subscriber's .path unit watching a deleted
     signal until someone ran `mishe sync` by hand; retire now does that itself."""
     units_dir = tmp_path / "units"
-    assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome") == 0
-    assert cli("sync", "--unit-dir", str(units_dir), "--no-systemctl") == 0
+    assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome",
+               "--unit-dir", str(units_dir), "--no-systemctl") == 0
     assert "signals/ci.json" in (units_dir / "mishe-wake-genome.path").read_text()
     _healthy_root_fs_probe(site, units_dir, monkeypatch)
     assert cli("signal", "retire", "ci", "--reason", "experiment closed",
@@ -358,16 +359,43 @@ def test_view_unknown_role_says_how_a_role_comes_to_exist(site, capsys):
     assert str(site / "charters" / "gardener.md") in err and "mishe sync" in err
 
 
-def test_register_warns_that_a_charterless_subscriber_gets_no_wake(site, capsys):
+def test_registering_a_watched_signal_regenerates_units_so_doctor_stays_green(site, tmp_path, monkeypatch):
+    """2027-01-01 11:22Z: registering a signal with --subscribers changed the registry but not
+    the subscriber's generated path unit, so doctor flagged drift every run until a manual sync."""
+    units_dir = tmp_path / "units"
+    assert cli("signal", "register", "subq", "--max-age", "60", "--subscribers", "genome",
+               "--unit-dir", str(units_dir), "--no-systemctl") == 0
+    assert "signals/subq.json" in (units_dir / "mishe-wake-genome.path").read_text()
+    _healthy_root_fs_probe(site, units_dir, monkeypatch)
+    assert cli("doctor", "--unit-dir", str(units_dir)) == 0
+    # Re-registering the same subscriber set does not rewrite units (no drift, no churn).
+    assert cli("signal", "register", "subq", "--max-age", "60", "--subscribers", "genome",
+               "--unit-dir", str(units_dir), "--no-systemctl") == 0
+    assert "signals/subq.json" in (units_dir / "mishe-wake-genome.path").read_text()
+    # Changing subscribers drops the old watch line and adds the new one.
+    assert cli("signal", "register", "subq", "--max-age", "60", "--subscribers", "docs",
+               "--unit-dir", str(units_dir), "--no-systemctl") == 0
+    assert "signals/subq.json" not in (units_dir / "mishe-wake-genome.path").read_text()
+    assert "signals/subq.json" in (units_dir / "mishe-wake-docs.path").read_text()
+    # Dropping every subscriber removes the watch line too.
+    assert cli("signal", "register", "subq", "--max-age", "60",
+               "--unit-dir", str(units_dir), "--no-systemctl") == 0
+    assert "signals/subq.json" not in (units_dir / "mishe-wake-docs.path").read_text()
+    assert cli("doctor", "--unit-dir", str(units_dir)) == 0
+
+
+def test_register_warns_that_a_charterless_subscriber_gets_no_wake(site, tmp_path, capsys):
     """The registration succeeds, but nothing listens until the charter exists: the wake .path
     unit is generated from the charters, so silence here is a subscription that never fires."""
-    assert cli("signal", "register", "weeds", "--max-age", "900", "--subscribers", "gardener") == 0
+    units_dir = tmp_path / "units"
+    flags = ("--unit-dir", str(units_dir), "--no-systemctl")
+    assert cli("signal", "register", "weeds", "--max-age", "900", "--subscribers", "gardener", *flags) == 0
     err = capsys.readouterr().err
     assert "gardener has no charter" in err and "mishe sync" in err
     assert store.registry(site)["weeds"]["subscribers"] == ["gardener"]
     capsys.readouterr()
-    assert cli("signal", "register", "weeds2", "--max-age", "900", "--subscribers", "genome") == 0
-    assert capsys.readouterr().err == ""
+    assert cli("signal", "register", "weeds2", "--max-age", "900", "--subscribers", "genome", *flags) == 0
+    assert "has no charter" not in capsys.readouterr().err
 
 def test_doctor_no_observe_reports_without_publishing_the_meta_signal(site, tmp_path, capsys):
     """Publishing the meta-signal is what wakes the health subscriber, so a diagnostic run must be
@@ -958,7 +986,9 @@ def test_retire_reports_refused_regeneration_and_exits_nonzero(site, tmp_path, m
     (live_units / "mishe-plants.json").write_text(
         json.dumps({"plants": {"mishe": {"home": str(other)}}}))
     monkeypatch.setattr(runtime_cli.Path, "home", classmethod(lambda cls: tmp_path))
-    assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome") == 0
+    # Register into a scratch unit dir so the setup does not itself hit the fake live one.
+    assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome",
+               "--unit-dir", str(tmp_path / "scratch-units"), "--no-systemctl") == 0
     capsys.readouterr()
     # No --unit-dir/--no-systemctl: the book command. The default unit dir is the fake live
     # one, whose registry binds prefix mishe to another site, so regeneration is refused.

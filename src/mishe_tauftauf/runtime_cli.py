@@ -329,6 +329,19 @@ def _unit_flags(p) -> None:
     p.add_argument("--repo", type=Path, default=os.environ.get("MISHE_REPO") or Path.cwd())
 
 
+def _regenerate_units(args, home: Path, now: float) -> int:
+    """Rewrite the generated units after a signal's subscribers changed, like a plain ``mishe sync``.
+
+    Plain-sync semantics: enable stays on so the units-installed claim survives (a runner-backed
+    no-enable sync deletes it, 2026-11-17 outage).
+    """
+    return run_units(argparse.Namespace(command="sync", repo=args.repo, source_repo=None,
+                                        pythonpath=args.pythonpath, unit_dir=args.unit_dir,
+                                        prefix=args.prefix, no_slices=args.no_slices,
+                                        no_systemctl=args.no_systemctl, no_enable=False,
+                                        uninstall=False), home, now)
+
+
 def register(sub) -> None:
     """Add the runtime commands to the ``mishe`` parser. Heavy modules load only when a command runs."""
     def add(*args, **kwargs):
@@ -389,6 +402,9 @@ def register(sub) -> None:
     sig = add("signal").add_subparsers(dest="signal_command", required=True)
     p = sig.add_parser("register"); p.set_defaults(func=cmd_runtime); p.add_argument("name"); p.add_argument("--max-age", type=float, required=True)
     p.add_argument("--subscribers", default="")
+    _unit_flags(p)   # register regenerates units when subscribers change (see run())
+    p.add_argument("--no-systemctl", action="store_true",
+                   help="rewrite the generated unit files but do not talk to systemd (scratch renders, tests)")
     p = sig.add_parser("observe"); p.set_defaults(func=cmd_runtime); p.add_argument("name"); p.add_argument("value"); p.add_argument("--source", default="cli")
     p.add_argument("--event", default=None, help="the occurrence behind the reading (e.g. a pin id): a new event is an edge even for the same value")
     p.add_argument("--reason", default="", help="the cause behind a not-OK reading, stored on the reading itself for subscribers")
@@ -568,7 +584,27 @@ def run(args) -> int:
                 sys.stderr.write(f"signal register: {', '.join(missing)} has no charter in "
                                  f"{home / 'charters'}, so it will not be woken; create the charter "
                                  f"and run `mishe sync` to subscribe it\n")
+            previous = signal_store.registry(home).get(args.name) or {}
+            before = sorted(previous.get("subscribers", []))
             signal_store.register(home, args.name, max_age=args.max_age, subscribers=subscribers)
+            after = sorted(set(subscribers))
+            if after != before:
+                # A subscribed name is a PathChanged watch in each subscriber's generated wake
+                # .path unit; a registration that only changes the registry leaves the installed
+                # unit stale, so doctor flags drift until someone runs `mishe sync` (2027-01-01
+                # 11:22Z subq-empty-args registered for steward and missed the path unit). This
+                # command is the caller with a sync, so it regenerates the units itself.
+                print(f"  subscribers: {', '.join(after) or 'none'} — regenerating units to update the watch lines")
+                regen = _regenerate_units(args, home, now)
+                if regen:
+                    # The registration itself stands; only the unit regeneration was refused. Fail
+                    # visibly and name the sandbox-safe invocation, as retire does (DM 312871).
+                    print(f"mishe: {args.name} is registered, but its units were not regenerated: "
+                          f"the sync above was refused (exit {regen}). In a sandbox, render into a "
+                          f"scratch unit dir instead: mishe signal register {args.name} "
+                          f"--max-age {args.max_age:g} --subscribers {','.join(subscribers)} "
+                          f"--unit-dir PATH --no-systemctl", file=sys.stderr)
+                    return regen
         elif args.signal_command == "observe":
             edge = signal_store.observe(home, args.name, args.value, now=now, source=args.source, event=args.event, reason=args.reason)
             armmod.arm(home, scheduler=scheduler(home))
@@ -619,11 +655,7 @@ def run(args) -> int:
                 # itself. Plain-sync semantics: enable stays on so the units-installed claim
                 # survives (a runner-backed no-enable sync deletes it, 2026-11-17 outage).
                 print(f"  watched by: {', '.join(subscribers)} — regenerating units to drop the stale watch line")
-                regen = run_units(argparse.Namespace(command="sync", repo=args.repo, source_repo=None,
-                                            pythonpath=args.pythonpath, unit_dir=args.unit_dir,
-                                            prefix=args.prefix, no_slices=args.no_slices,
-                                            no_systemctl=args.no_systemctl, no_enable=False,
-                                            uninstall=False), home, now)
+                regen = _regenerate_units(args, home, now)
                 if regen:
                     # The retire itself stands (registration and files are gone); only the unit
                     # regeneration was refused (DM 312871: a sandbox retire against the live unit

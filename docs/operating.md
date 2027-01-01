@@ -212,8 +212,10 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   ```
 
   `--subscribers` lists the roles woken by the signal, comma-separated; re-registering
-  replaces the list rather than adding to it, and a subscriber with no charter yet gets
-  no wake until you create it and run `mishe sync`. A re-register that does not pass a
+  replaces the list rather than adding to it. When the list changes the command
+  regenerates the generated units, so a new subscriber's wake `.path` unit watches the
+  signal without a manual `mishe sync`; a subscriber with no charter yet gets no wake
+  until you create the charter and run `mishe sync`. A re-register that does not pass a
   reoffer or ack keeps the stored `reoffer` and `ack` instead of dropping them, so a
   check that refreshes its own registration does not erase a duty's reoffer. To check who subscribes, run
   `mishe view ROLE` and read its `Signals` section, which names at most two per group, or

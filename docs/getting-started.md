@@ -114,6 +114,10 @@ targets the live unit directory; if that directory belongs to another site, the 
 regeneration is refused, the command says the signal is retired but its units were not
 regenerated, and it exits non-zero.
 
+`mishe signal register NAME --subscribers ...` regenerates the units the same way when the
+subscriber list changes, and takes the same `--unit-dir`/`--no-systemctl` scratch flags; a
+re-register with an unchanged list writes no units.
+
 Retiring removes the signal's registration, its stored reading and the unit's
 memory record (`NAME.memory.json`, the memory floor its last run left under);
 it does not remove the check: a check script is a file outside the site's
@@ -585,8 +589,9 @@ mishe signal run weeds-check --red-codes 1 -- /absolute/path/to/weeds-check.sh
 - `--max-age` is in **seconds**, as a bare number: `600` is ten minutes. A value such as
   `10m` is refused with `invalid float value`. A reading older than `--max-age` reads UNKNOWN.
 - `--subscribers` takes the role(s) to wake, comma-separated (`gardener,health`). It replaces the
-  list on each re-register. The role needs a charter in `SITE_HOME/charters/` and a `mishe sync`
-  before a wake reaches it.
+  list on each re-register, and a changed list regenerates the wake units so no manual sync is
+  needed. The role still needs a charter in `SITE_HOME/charters/` (run `mishe sync` after creating
+  it) before a wake reaches it.
 - `--red-codes 1` makes the check's exit status 1 a RED reading; the check after `--` runs
   unchanged from `SITE_HOME`, so give it an absolute path. Operating notes and a full example are in
   [operating](operating.md).
