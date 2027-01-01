@@ -613,7 +613,7 @@ caution as any other transcript.
 A call gets an immediate answer; the conversation around it gets a second look. Ten minutes after the
 last call (or three hours into one that never pauses) the call watcher sends the whole talk to the
 speaker mind. The mind records each wish, question or idea with its fate and reason (`doing`, `parked`,
-`declined` or `done`) using `tools/household_wishes.py`, and `report` sends the new fates to the owner's
+`declined` or `done`) using `tools/household_wishes.py`, and `report` sends the new fates to
 Ilya's and Rozalia's Telegram. The call router reads the same list, so Mishe can say aloud where an idea stands.
 
 ## Voice marks (trial until 2027-01-04)
