@@ -1661,6 +1661,61 @@ def test_capture_loop_retries_the_fifo_while_the_camera_keeps_delivering(monkeyp
     assert started.count("fifo") == 2 and started.count("arecord") == 1
 
 
+def test_capture_loop_holds_the_fifo_out_after_a_speaking_lock_ends(monkeypatch, tmp_path):
+    """Reopening the Bose FIFO right after a line flips the card to HFP and the Bose beeps.
+
+    2027-01-01: the room heard a beep 8 s after the 04:13:16 capture-profile switch that
+    followed Mishe's 04:12:38 line. After a speaking lock ends, keep the FIFO closed for
+    FIFO_AFTER_SPEAKING_S and use the camera; only then retry the FIFO.
+    """
+    started = []
+    clock = {"t": 1000.0}
+
+    class Proc:
+        def __init__(self, kind):
+            self.kind = kind
+
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(al, "start_fifo", lambda fifo, err: started.append("fifo") or Proc("fifo"))
+    monkeypatch.setattr(al, "start_arecord", lambda device, err: started.append("arecord") or Proc("camera"))
+    monkeypatch.setattr(al, "stop_proc", lambda proc: None)
+    monkeypatch.setattr(al, "arecord_reason", lambda err: None)
+    monkeypatch.setattr(al, "capture_gain", lambda: None)
+    monkeypatch.setattr(al, "source_gain", lambda: (None, ""))
+    monkeypatch.setattr(al, "write_status", lambda site, doc: None)
+    monkeypatch.setattr(al, "STATUS_EVERY", 1e9)
+    monkeypatch.setattr(al, "gbt_capture_ready", lambda fifo: True)
+    monkeypatch.setattr(al, "FIFO_AFTER_SPEAKING_S", 120.0)
+    monkeypatch.setattr(al.ah, "is_suspended", lambda site, now: None)
+    speaking = {"on": True}
+    monkeypatch.setattr(al.ah, "speaking_until", lambda site, now: 1.0 if speaking["on"] else None)
+    stop = al.threading.Event()
+
+    def wait(seconds=None):
+        if seconds is not None:
+            clock["t"] += 5.0  # the speaking-lock poll waits 5 s
+            speaking["on"] = False  # the line ends during that wait
+        return False
+
+    monkeypatch.setattr(stop, "wait", wait)
+    reads = {"n": 0}
+
+    def read(proc, n=al.BPS, timeout=5.0):
+        reads["n"] += 1
+        clock["t"] += 50.0
+        if reads["n"] >= 4:
+            stop.set()
+        return b"\x01\x00" * al.BPS
+
+    monkeypatch.setattr(al, "read_chunk", read)
+    fifo = tmp_path / "capture.fifo"
+    assert al.capture_loop(tmp_path, al.Ledger(), queue.Queue(), "plughw:Camera", stop, str(fifo)) is False
+    # The first capture after the speaking lock ends stays on the camera: no profile flip.
+    assert started[:2] == ["arecord", "fifo"]
+    # The FIFO comes back only after the grace window, and the camera ran through it.
+    assert reads["n"] >= 4
+
+
 def test_capture_loop_keeps_the_bose_gain_applied_while_the_fifo_is_held(monkeypatch, tmp_path):
     """A FIFO session checks the source gain and puts a failure on the ledger, not in a log."""
     checks = []

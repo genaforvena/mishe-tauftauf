@@ -132,6 +132,13 @@ LOW_WORDS_PER_100S = 5.0  # words per 100 s at which the FIFO is judged not to c
 KEEP_WORDS_PER_100S = 10.0  # words per 100 s that keep a FIFO past a floor-level window
 KEEP_RECENT_S = 60.0  # the recent window a keep must also hold in: a decaying 600 s rate must not outvote a dead source
 FIFO_RETRY_S = 600.0  # the camera runs this long before the bridge FIFO is tried again; a deadline, even while the camera keeps delivering
+# After a line ends, keep the Bose FIFO closed for a grace window: reopening it flips the
+# card from a2dp-sink back to HFP, and the Bose beeps on that profile switch right after
+# Mishe speaks (2027-01-01 04:12:38 line -> 04:12:56 restore a2dp -> 04:13:16 HFP selected
+# -> room: "пискнула вот ровно сейчас как только ты закончила говорить" at 04:13:24). The
+# camera stays the fallback microphone during the grace, as it already is whenever the
+# FIFO's source floor judges the Bose mic silent.
+FIFO_AFTER_SPEAKING_S = 120.0
 GAIN_EVERY_S = 30.0  # how often the held FIFO's source volume is checked (set only when it differs)
 GAIN_RETRY_S = 5.0  # after a failed check, read the source again sooner
 LOUD_RMS_MIN = 800.0  # gate-passed segments at/above this level are the ones that can judge transcriber yield
@@ -1325,6 +1332,7 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
     if fifo_floor is None:
         fifo_floor = SourceFloor()
     fifo_skip_until = 0.0  # monotonic time before which the FIFO is not retried
+    after_speaking = False  # a speaking lock was just released; hold the FIFO out a grace window
     gain_next = 0.0  # monotonic time of the next Bose source gain check while the FIFO is held
     try:
         while not stop.is_set():
@@ -1338,6 +1346,8 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
             if stop_until is not None or speak_until is not None:
                 stop_proc(proc)
                 proc = None
+                if speak_until is not None:
+                    after_speaking = True
                 state = "SUSPENDED"
                 cause = "household_stop" if stop_until is not None else "speaking"
                 waited = time.monotonic()
@@ -1349,6 +1359,9 @@ def capture_loop(site: Path, ledger: Ledger, q: queue.Queue, device: str, stop: 
             else:
                 state = "LISTENING"
                 cause = None
+                if after_speaking:
+                    fifo_skip_until = max(fifo_skip_until, mono + FIFO_AFTER_SPEAKING_S)
+                    after_speaking = False
                 ledger.add("wall", delta)
                 if proc is not None and not using_fifo and capture_fifo and mono >= fifo_skip_until:
                     if gbt_capture_ready(Path(capture_fifo)):

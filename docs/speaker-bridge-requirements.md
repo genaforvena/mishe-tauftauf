@@ -2485,3 +2485,40 @@ UNKNOWN during that window.
   and the rows went quiet again: `SourceFloor` moved back to the camera
   (`restarts` 17->18), the bridge restored `a2dp-sink`, and the camera caught the
   next two short words at 19:18:15 and 19:18:29 (no call to Mishe).
+
+2027-01-01 04:47-05:05Z (speaker): room reports a beep right after Mishe stops
+speaking and is turning the Bose off; traced to the listener's capture-profile
+ping-pong, plus a bridge retry loop after the 04:27Z reconnect.
+- Room talk: 04:12:24 «колонка баз делает [писк]… потому что вы переключаете
+  режим»; 04:13:24 «пискнула вот ровно сейчас как только ты закончила говорить»;
+  04:27:18 «миша я отключаю баз колонку потому что продолжа…».
+- gbt-audio journal: the mouth holds `speaking.lock`, the listener closes
+  `capture.fifo`, the bridge restores `a2dp-sink`; seconds after the lock ends
+  the listener reopens the FIFO and the bridge selects `headset-head-unit-cvsd`.
+  04:12:38 line ended -> 04:12:56 `capture listener disconnected; restoring
+  playback profile` -> 04:13:16 `capture profile headset-head-unit-cvsd
+  selected` -> room heard the beep at 04:13:24. Same toggle at 03:50:19,
+  04:01:24, 04:11:25, 04:12:06/16, 04:17:09 and 04:27:10.
+- Fix in this repository: `tools/audio_listener.py` now holds the Bose FIFO
+  closed for `FIFO_AFTER_SPEAKING_S` (120 s) after a speaking lock ends, so the
+  card stays on `a2dp-sink` instead of flipping back to HFP right after a line;
+  the camera remains the fallback microphone during the grace (it already
+  carried 3007 of 3520 s in the last hour, listener status 04:48Z). Regression
+  test `test_capture_loop_holds_the_fifo_out_after_a_speaking_lock_ends`;
+  `PYTHONPATH=src .venv/bin/pytest tests/test_audio_listener.py -q` ->
+  103 passed, 2 skipped.
+- Separate live bridge defect after the 04:27:27-33Z Bose disconnect/reconnect:
+  `stream-status` at 04:48-04:55Z showed `card_profile:
+  headset-head-unit-cvsd`, `a2dp_sink_available: false`, capture off, link
+  connected and stream linked/flowing on sink 17585. `~/.local/bin/gbt-audio`
+  `restore_playback_profile()` logs `audio: capture profile restore failed;
+  retrying` every verify tick (1220 lines 04:27:34-04:51:04Z) because
+  `pactl set-card-profile … a2dp-sink` fails while the card exposes no A2DP
+  profile; it needs a bounded/backed-off retry on gbt's side. A reply still
+  spoke on Bose at 04:55:57Z with `card profile not set rc=1: 'Failure: No such
+  entity'` (narrowband HFP).
+- DM routing to gbt owner failed: gbt's site CLI rejects `--source speaker`
+  (role not registered there) and the cross-plant form needs
+  `gbt/.mishe-tauftauf/health/linked-sites.json`, which does not exist. Until
+  gbt and tauftauf registries name each other, this report is recorded here
+  and on the speaker wall; resolver for the gbt retry loop stays breaker.
