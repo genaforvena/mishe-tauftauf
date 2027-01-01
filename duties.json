@@ -728,6 +728,21 @@
       "covers": "a containment guard trip or an unstarted guard io-probe timeout (subprocess timed out after 5 s with empty stderr, never printed phase=start: fork/exec or interpreter startup starvation, not a /var/tmp wait) in the last 24 h, read from /var/lib/mishe-containment tripped*/emergency*/pressure-* receipts; RED names each trip time and reason and the unstarted receipts with memory/io pressure; a pressure receipt whose probe started is a /var/tmp stall left to vartmp-fs-stall; UNKNOWN when the state directory is unreadable or has no readable receipts. Added 2026-12-26 after two slice-killing trips (01:55:26Z and 02:29:44Z) from unstarted io probes were only an excluded footnote on vartmp-fs-stall and woke health no earlier than the 24 h/1 h signal schedule"
     },
     {
+      "name": "host-absence",
+      "command": [
+        "{python}",
+        "{repo}/checks/host-absence.py"
+      ],
+      "every": 300,
+      "timeout": 30,
+      "max_age": 900,
+      "red_codes": [2],
+      "unknown_codes": [3],
+      "resolver": "health",
+      "replaces": [],
+      "covers": "host absence (poweroff, reboot, crash or suspension) longer than 10 min whose current boot started in the last 24 h, measured from journalctl --list-boots first/last entry times and the previous boot's final journal lines (clean poweroff/reboot/shutdown or no clean shutdown record); RED names the gap bounds and how the previous boot ended; UNKNOWN when the boot list is unreadable or holds no earlier boot. Added 2027-01-01 after a 171 min clean power-key poweroff (00:38:16-03:29:37Z) stalled delivery 3.6 h with no signal; only genome's retrospective delivery-time split found it at 06:30Z"
+    },
+    {
       "name": "host-load-headroom",
       "command": [
         "{python}",
