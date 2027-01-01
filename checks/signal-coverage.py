@@ -703,6 +703,21 @@ def _expired_healthy_dispositions(home: Path, sigdir: Path, registry: dict, now:
     return len(matching), sorted(matching), unreadable
 
 
+def _held_by_unfunded_decision(repo: Path, home: Path, now: float) -> bool:
+    """True when the repo-change producer's own funding hold is the reason its reading is stale.
+
+    Reuses repo_change_signal.decision_rung_unfunded, the producer's predicate, so the two cannot
+    disagree. Any import or read failure returns False: the stale reading then stays RED."""
+    src = str(Path(repo) / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    try:
+        from mishe_tauftauf.repo_change_signal import decision_rung_unfunded
+        return bool(decision_rung_unfunded(Path(home), now=now))
+    except Exception:
+        return False
+
+
 def run(home: Path, now: float, *, repo: Path | None = None,
         sigdir: Path | None = None) -> tuple[int, dict]:
     repo = repo or Path(__file__).resolve().parent.parent
@@ -766,6 +781,15 @@ def run(home: Path, now: float, *, repo: Path | None = None,
                                   f"registration needs a reoffer and a subscriber "
                                   f"(yielding.py:220)")
                     identities.append(f"unserveable:{name}:{answer.get('owner')}")
+                continue
+            if name == "repo-change-system1" and _held_by_unfunded_decision(repo, home, now):
+                # The producer runs and deliberately holds this reading while the RouterAI decision
+                # rung is unfunded (repo_change_signal.observe_system1). Not a missed cadence; it
+                # resumes on the first funded reading. Fresh budget evidence only, so a broken budget
+                # producer keeps this RED.
+                counts["ok"] += 1
+                counts["notes"].append(f"{name}: held by design, RouterAI decision rung unfunded "
+                                       "(fresh budget reading below minimum); producer runs, reading held")
                 continue
             counts["stale"] += 1
             units = [name]

@@ -1506,3 +1506,26 @@ def test_gate_skip_lookup_filters_the_journal_by_the_named_unit(monkeypatch):
     monkeypatch.setattr(mod.subprocess, "run", fake_run)
     assert mod._gate_skips("devto", 0, 10, "tgft") == 1
     assert seen[-1][-1] == "tgft-producer-devto.service"
+
+
+def _routerai_decision(home, balance, observed_at=NOW - 60):
+    (home / "engine").mkdir(exist_ok=True)
+    (home / "engine" / "budget.json").write_text(json.dumps(
+        {"routerai": {"decision": {"state": "FRESH", "balance": balance,
+                                   "observed_at": observed_at}}}))
+
+
+def test_unfunded_decision_rung_holds_the_system1_signal(tmp_path):
+    # Producer hold: fresh reading below the RouterAI minimum is a deliberate hold, not a missed cadence.
+    _routerai_decision(tmp_path, -0.0008)
+    assert mod._held_by_unfunded_decision(Path(__file__).parent.parent, tmp_path, NOW) is True
+
+
+def test_funded_decision_rung_does_not_hold_the_system1_signal(tmp_path):
+    _routerai_decision(tmp_path, 5.0)
+    assert mod._held_by_unfunded_decision(Path(__file__).parent.parent, tmp_path, NOW) is False
+
+
+def test_missing_budget_never_counts_as_a_held_signal(tmp_path):
+    # Broken or absent budget evidence keeps the stale signal RED (no silent hold).
+    assert mod._held_by_unfunded_decision(Path(__file__).parent.parent, tmp_path, NOW) is False
