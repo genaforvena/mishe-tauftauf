@@ -90,6 +90,28 @@ DEVICES = (
     ("android-c8555260fe2d8f99", "192.168.8.184", "D0:22:BE:BB:98:DF"),
 )
 
+# Other (address, MAC) pairs a device has held. The probe pings the first candidate the kernel's
+# neighbour table holds live, so a rotation is followed without an edit. 2027-01-01 17:23Z: the
+# iPad's lease and ARP were back at .201 / 6C:4A:85:D4:CA:1E (ping 2/2 answered) while the probe
+# kept pinging the stale .235 entry, which read FAILED and made the row UNKNOWN for hours.
+DEVICE_ALTERNATES = {
+    "iPad-Rozalia": (("192.168.8.201", "6C:4A:85:D4:CA:1E"),),
+}
+LIVE_NEIGHBOUR_STATES = ("REACHABLE", "STALE", "DELAY", "PROBE")
+
+
+def live_address(name, address, mac):
+    """The (address, MAC) this device is on right now: the first candidate the neighbour table holds, else the listed one.
+
+    A candidate the table does not hold (FAILED, UNKNOWN or absent) is skipped, so a device that
+    has left every address keeps its listed address and its silence still reads as silence.
+    """
+    candidates = [(address, mac), *DEVICE_ALTERNATES.get(name, ())]
+    for cand_address, cand_mac in candidates:
+        if neighbour_state(cand_address) in LIVE_NEIGHBOUR_STATES:
+            return cand_address, cand_mac
+    return address, mac
+
 
 def ping(address, pings=BURST_PINGS, interval=None, timeout=BURST_TIMEOUT_S):
     """Run a few pings to one device; a failure to run is a failed row, never a pass.
@@ -276,6 +298,7 @@ RUN_DEADLINE_S = 45
 
 
 def _probe_device(home, name, address, mac, now):
+    address, mac = live_address(name, address, mac)
     # The back-to-back burst first: it is the loss check and the fast verdict on a silent link.
     result = ping(address, BURST_PINGS)
     # Then the spaced pass. Its keys are prefixed so both shapes live in one row and no reader

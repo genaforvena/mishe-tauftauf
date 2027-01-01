@@ -457,12 +457,16 @@ class DeviceDetector(unittest.TestCase):
             return {"ok": True, "avg_ms": 1.0, "loss_pct": 0.0}
 
         original_ping, original_wifi = devices.ping, devices.wifi_state
+        original_neigh = devices.neighbour_state
         devices.ping, devices.wifi_state = instant_ping, lambda *a, **k: "ASSOCIATED"
+        # The table is the host's live state; pin it so this test reads the listed addresses, not the iPad's rotation.
+        devices.neighbour_state = lambda address, *a, **k: "REACHABLE"
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 out = devices.run(Path(tmp), now=NOW - 6 * 3600)
         finally:
             devices.ping, devices.wifi_state = original_ping, original_wifi
+            devices.neighbour_state = original_neigh
         self.assertEqual(set(seen), {address for _, address, _ in devices.DEVICES})
         self.assertTrue(all(r["ok"] for r in out["devices"].values()),
                         {n: r for n, r in out["devices"].items() if not r["ok"]})
@@ -748,3 +752,45 @@ class SleepLookbackRetention(unittest.TestCase):
         phrase = devices.nb.device_sleep_pattern(kept, self.NAME, now)
         self.assertIn("looks asleep (answers 04 to 21Z)", phrase)
         self.assertIn("silent at 05Z past its usual wake hour", phrase)
+
+
+class RotatedAddress(unittest.TestCase):
+    """The probe pings the address the kernel holds live, so an iPad that rotated back is not read as silent."""
+
+    NAME = "iPad-Rozalia"
+    STALE = "192.168.8.235"
+    LIVE = "192.168.8.201"
+
+    def _probe(self, table):
+        seen = {"ping": [], "tcp": [], "wifi_mac": []}
+        orig = (devices.neighbour_state, devices.ping, devices.tcp_alive, devices.wifi_state, devices.radio_place)
+        devices.neighbour_state = lambda address, *a, **k: table.get(address, "UNKNOWN")
+        devices.ping = lambda address, *a, **k: seen["ping"].append(address) or {"ok": True, "avg_ms": 2.0, "loss_pct": 0.0}
+        devices.tcp_alive = lambda address, *a, **k: seen["tcp"].append(address) or True
+        devices.wifi_state = lambda home, name, mac=None, **k: seen["wifi_mac"].append(mac) or "ASSOCIATED"
+        devices.radio_place = lambda *a, **k: "UNKNOWN"
+        try:
+            out = devices._probe_device(Path("."), self.NAME, self.STALE, "2A:D9:79:2A:70:D3", NOW)
+        finally:
+            (devices.neighbour_state, devices.ping, devices.tcp_alive, devices.wifi_state, devices.radio_place) = orig
+        return out, seen
+
+    def test_a_rotated_back_device_is_pinged_at_its_live_address(self):
+        out, seen = self._probe({self.STALE: "FAILED", self.LIVE: "REACHABLE"})
+        self.assertTrue(seen["ping"] and set(seen["ping"]) == {self.LIVE}, seen)
+        self.assertEqual(seen["wifi_mac"], ["6C:4A:85:D4:CA:1E"])
+        self.assertEqual(out["neigh"], "REACHABLE")
+
+    def test_the_listed_address_is_kept_when_no_candidate_is_live(self):
+        out, seen = self._probe({self.STALE: "FAILED"})
+        self.assertEqual(set(seen["ping"]), {self.STALE})
+        self.assertEqual(seen["wifi_mac"], ["2A:D9:79:2A:70:D3"])
+
+    def test_a_single_address_device_never_changes(self):
+        orig = devices.neighbour_state
+        devices.neighbour_state = lambda address, *a, **k: "FAILED"
+        try:
+            got = devices.live_address("Redmi-10", "192.168.8.203", "CA:DC:F3:77:04:53")
+        finally:
+            devices.neighbour_state = orig
+        self.assertEqual(got, ("192.168.8.203", "CA:DC:F3:77:04:53"))
