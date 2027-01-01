@@ -188,9 +188,8 @@ bound is flagged *ignored*. Either flag turns `signal-coverage` itself RED, whic
 registered subscribers (steward and health). A wake that is only queued behind a running wake does not count as
 unattended.
 
-The `signal-coverage` check also looks for RED readings left unattended for more
-than 15 minutes. It counts a subscriber's wake if that wake was active at or after
-the RED's turn. A started owner wake unit queued behind a live dispatch holder (a running
+The exact counting rule behind the unattended flag: a subscriber's wake counts as
+attending the RED if that wake was active at or after the RED's turn. A started owner wake unit queued behind a live dispatch holder (a running
 wake or a delivery holding the plant's dispatch lock) is pending rather than unattended,
 unless a skip was recorded at or after that start, the start outlived the wake's
 30-minute lock-wait bound, or the unit is no longer active
