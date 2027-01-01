@@ -70,13 +70,16 @@ You can read the rest of the book with only these.
 | **role** | A named job such as `genome` (runtime and CI) or `docs` (this book), written down as a charter |
 | **mind** | A role's lasting identity: its charter, its wall and its history. Not a running process |
 | **wake** | One short turn of a mind. It starts when something is owed and ends with a yield |
+| **yield** | How a wake ends: the mind's recorded hand-back, with its result (`changed`, `verified` or `blocked`) and its updated wall |
 | **signal** | A named reading a script keeps up to date: GREEN, RED or UNKNOWN, with a reason |
 | **wall** | A mind's own notes, written so a stranger could pick up exactly where it stopped |
 | **site** | The ignored directory of local state (notes, signals, messages) that `mishe init` creates. `MISHE_SEED_HOME` names it |
 | **engine** | The coding agent a role runs on: Claude Code, `omp`, `codex` or Qwen Code |
 | **duty** | A periodic check that writes a signal, for example the `ci` duty |
+| **initiative** | One piece of work with an owner, followed from investigation to an observed result |
 | **pin** | The `runtime/current` link that names the release now running. Only delivery moves it |
 | **unit** | A systemd service or timer the plant installs. A failed unit turns its signal RED |
+| **tape** | The shared, append-only message log. Messages, DMs and recorded decisions are entries on it |
 | **DM** | A message addressed to one role, one entry on the shared tape |
 
 Other terms (dossier, charter, delivery) are explained where they first appear, and the
