@@ -279,6 +279,42 @@ def test_missing_remote_frame_after_successful_capture_is_not_unreachable(monkey
     assert out["status"] == "unavailable"
     assert out["reason_code"] == "mac_capture_incomplete"
     assert "No such file or directory" in out["reason"]
+    assert "remote capture printed: nothing" in out["reason"]
+
+
+def test_remote_capture_no_frame_reports_swift_message(monkeypatch):
+    # 2027-01-01: the Mac briefly answered, swift printed a capture error and exited 0,
+    # so the pane only showed scp "No such file or directory". The swift script now
+    # exits 4 with its reason, which must reach the UNKNOWN reason intact.
+
+    def no_frame(args, **kwargs):
+        if args[0] == "scp":
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, 4, "capturefailed: Error Domain=AVFoundationErrorDomain\n", "")
+
+    monkeypatch.setattr(cam.subprocess, "run", no_frame)
+    out = cam.run("mac", "ilya@192.168.8.214", "", None)
+    assert out["status"] == "unavailable"
+    assert out["reason_code"] == "mac_capture_incomplete"
+    assert "remote capture reported no frame (rc=4)" in out["reason"]
+    assert "capturefailed: Error Domain=AVFoundationErrorDomain" in out["reason"]
+
+
+def test_missing_remote_frame_keeps_what_the_remote_capture_printed(monkeypatch):
+    # Old swift script path: rc=0 then scp missing. Its stdout tail must survive in the reason.
+
+    def rc0_then_missing(args, **kwargs):
+        if args[0] == "scp" and any(arg.startswith("ilya@192.168.8.214:/tmp/") and arg.endswith(".jpg")
+                                      for arg in args):
+            return subprocess.CompletedProcess(args, 1, "", "scp: /tmp/mishe-cam-x.jpg: No such file or directory")
+        if args[0] == "ssh" and "swiftc" in args[-1]:
+            return subprocess.CompletedProcess(args, 0, "err Error Domain=AVFoundationErrorDomain\n", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(cam.subprocess, "run", rc0_then_missing)
+    out = cam.run("mac", "ilya@192.168.8.214", "", None)
+    assert out["reason_code"] == "mac_capture_incomplete"
+    assert "remote capture printed: err Error Domain=AVFoundationErrorDomain" in out["reason"]
 
 
 def test_remote_capture_failure_is_not_unreachable(monkeypatch):

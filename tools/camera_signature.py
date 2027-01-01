@@ -372,6 +372,14 @@ def _capture_mac(out: Path, host: str) -> None:
             capture_output=True, text=True, timeout=180)
         if run.returncode == 255:  # ssh's own failure code: no connection to the Mac
             raise DeviceUnreachable("remote_capture: ssh exited 255", stage="remote_capture")
+        if run.returncode == 4:
+            # mac_camera_snap.swift exits 4 when the camera answered but produced no
+            # frame (callback error, write failure, or 10 s timeout without a callback).
+            # That is missing camera input (UNKNOWN), and its own message says why.
+            text = (run.stderr or "").strip() or (run.stdout or "").strip()
+            tail = " | ".join(text.splitlines()[-3:])[-300:]
+            raise DeviceCaptureIncomplete(
+                "remote capture reported no frame (rc=4)" + (f": {tail}" if tail else ""))
         if run.returncode != 0:
             # Keep the Mac's own stderr tail: an rc alone cannot tell a swiftc error from a camera refusal.
             # 2026-11-27: rc=2 with empty stderr left the RED unit bare; fall back to the stdout tail.
@@ -388,9 +396,11 @@ def _capture_mac(out: Path, host: str) -> None:
             raise DeviceUnreachable("frame_fetch: scp exited 255", stage="frame_fetch")
         if fetched.returncode != 0:
             text = (fetched.stderr or "").strip() or (fetched.stdout or "").strip()
-            tail = " | ".join(text.splitlines()[-3:])[-300:]
+            tail = " | ".join(text.splitlines()[-3:])[-130:]
+            said = " | ".join(((run.stdout or "") + (run.stderr or "")).strip().splitlines()[-2:])[-90:]
             raise DeviceCaptureIncomplete(
-                f"fetching remote frame failed rc={fetched.returncode}" + (f": {tail}" if tail else ""))
+                f"fetching remote frame failed rc={fetched.returncode}" + (f": {tail}" if tail else "")
+                + "; remote capture printed: " + (said or "nothing"))
     finally:
         # Nothing remote exists to remove when the upload itself failed; an ssh
         # cleanup against an unreachable Mac only burns its ConnectTimeout.
