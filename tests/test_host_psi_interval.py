@@ -60,6 +60,18 @@ def test_exactly_the_cut_interval_is_red():
     assert code == interval.RED, line
 
 
+def test_interval_starting_under_at_the_cut_avg60_is_not_a_disagreement():
+    """avg60 already at/above 5% at the previous tick: decide() flagged the pressure,
+    so the interval ending under 5% is its tail, not a stall the average missed."""
+    rows = series()
+    rows[-2]["observation"]["memory_full"] = 14.39
+    rows[-2]["state"] = "LIMITED"
+    rows[-1]["observation"]["memory_full_total_us"] += int(0.08 * 137.0 * 1e6)
+    rows[-1]["observation"]["memory_full"] = 4.43
+    code, line = interval.judge(rows, 0, NOW)
+    assert code == interval.OK and "none reached 5% interval full" in line, line
+
+
 def test_avg60_at_the_cut_is_not_a_disagreement():
     rows = series()
     rows[-1]["observation"]["memory_full_total_us"] += int(0.06 * 137.0 * 1e6)

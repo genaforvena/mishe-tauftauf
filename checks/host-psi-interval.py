@@ -13,10 +13,12 @@ from consecutive totals:
     interval_full_pct = (full_total_now - full_total_prev)
                         / ((checked_at_now - checked_at_prev) * 1e6) * 100
 
-and reports RED when an interval reaches 5% while that tick's avg60
-`memory_full` stayed below 5 — the counterexample the 2026-11-01 host-capacity
-metric review asked for. The interval `some` fraction is reported for health's
-calibration; no `some` threshold is set here.
+and reports RED when an interval reaches 5% while the avg60 `memory_full`
+stayed below 5 at both the tick before the interval and its ending row — the
+counterexample the 2026-11-01 host-capacity metric review asked for. An
+interval that starts with avg60 already at the cut is the tail of pressure
+`decide()` already flagged, not a stall it missed. The interval `some`
+fraction is reported for health's calibration; no `some` threshold is set here.
 
 The check reads only the last TAIL_ROWS lines of the tape (rows older than that
 are outside the bounded replay) and judges disagreements whose ending row is
@@ -148,11 +150,12 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
             resets += 1
             continue
         avg = row.get("observation", {}).get("memory_full")
-        if not _number(avg):
+        prev_avg = previous.get("observation", {}).get("memory_full")
+        if not (_number(avg) and _number(prev_avg)):
             gaps += 1
             continue
         intervals.append((row, dt, d_full / (dt * 1e6) * 100.0,
-                          d_some / (dt * 1e6) * 100.0, float(avg)))
+                          d_some / (dt * 1e6) * 100.0, float(avg), float(prev_avg)))
     intervals = [item for item in intervals
                  if item[0]["checked_at"] >= now - WINDOW_S]
     if not intervals:
@@ -165,9 +168,9 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
                          f" in the last {WINDOW_S / 3600:.0f} h"
                          + (f" ({', '.join(detail)})" if detail else ""))
     hits = [item for item in intervals
-            if item[2] >= MAX_FULL_PCT and item[4] < MAX_FULL_PCT]
+            if item[2] >= MAX_FULL_PCT and item[4] < MAX_FULL_PCT and item[5] < MAX_FULL_PCT]
     if hits:
-        row, dt, full_pct, some_pct, avg = hits[-1]
+        row, dt, full_pct, some_pct, avg, prev_avg = hits[-1]
         hit_stamp = time.strftime("%H:%M:%SZ", time.gmtime(row["checked_at"]))
         return RED, (f"{hit_stamp}: interval memory full {full_pct:.2f}% over {dt:.0f} s "
                      f"reached the {MAX_FULL_PCT:g}% cut while avg60 full was {avg:.2f}% "

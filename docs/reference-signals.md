@@ -359,9 +359,11 @@ counters `host_capacity.observe()` records beside avg60 (`memory_full_total_us`,
 `memory_some_total_us`): `(total_now - total_prev) / ((checked_at_now -
 checked_at_prev) * 1e6) * 100`. The kernel exports `total` for exactly this —
 short stalls the 60-second average dilutes. It is RED when an interval
-`memory_full` in the last 24 h reaches `decide()`'s own 5% cut while that row's
-avg60 `memory_full` stayed below 5, naming the tick and the interval `some`
-fraction; the `some` fraction is reported for calibration, with no `some`
+`memory_full` in the last 24 h reaches `decide()`'s own 5% cut while avg60
+`memory_full` stayed below 5 at both the tick before the interval and its ending
+row (an interval that starts with avg60 already at the cut is the tail of
+pressure `decide()` already flagged, not a miss), naming the tick and the
+interval `some` fraction; the `some` fraction is reported for calibration, with no `some`
 threshold set. The 24 h window matches the filesystem stall detectors: one
 transient stall stays visible for a day and then ages out, instead of holding
 the signal RED for the ~6-day 4096-row tail; the tail is read to bound file I/O,
