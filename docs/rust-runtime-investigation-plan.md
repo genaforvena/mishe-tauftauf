@@ -10988,10 +10988,46 @@ children 0.764 = 1.016 CPU-s / 67 MB / 30,366 entries, live 0.167 CPU-s view
 equal, cache hit. `rust-plan-progress` is GREEN after the wall refresh.
 
 Structural gap still open: pin promotion does not rebuild non-component
-crates that path-depend on a changed component, and `01c8e8bca`'s Cargo.lock
-drift gate catches only a stale lock, not a synced lock whose binary was never
-rebuilt. Candidate repair: delivery rebuild/install affected non-component
-Rust binaries on pin promotion and verify `binary_provenance` before
-recording delivery. That is a delivery-mechanism change and needs the strong
-path (fresh review, deterministic activation, revert and reapply), so it was
-not made in this wake.
+path-dependents that changed only through a component's source; `01c8e8bca`
+gates stale Cargo.lock only, not a synced lock whose binary was never
+rebuilt. Delivery-mechanism candidate (needs fresh review + deterministic
+activation/revert/reapply): rebuild/install affected non-component Rust
+binaries on pin promotion and verify `binary_provenance` before the delivery
+record is written.
+
+### 10.359 Warm-store `--home` profile (10.357 unknown) — no Rust seam crosses threshold (2027-01-01)
+
+10.357 left the warm-store `--home` profile UNKNOWN because the frozen
+snapshot's `records.verified.sqlite3` was stale on both profiling runs, so it
+measured the cold verification/miss path (7,025,884,665 Ir). This wake
+measured the steady-state warm path on the same frozen slice
+(`/var/tmp/rp-ab-20261225/home`, `chat.log` first 20 MB, store already
+populated; `decisions=25125/337/11365`, verified=25462, view_digest
+`8c557df5460b1b92` identical to no-home).
+
+- Wall: `/usr/bin/time` 0.09u+0.07s = **0.16 CPU-s**, elapsed 0.39 s, RSS
+  **44,656 KB** (bounded cgroup 500M/100%). No-home same slice: 0.00+0.00 CPU-s,
+  0.01 s, 3,072 KB, same digest — fold-only is negligible; cost is the store
+  verification path.
+- Callgrind (same argv, 1200M/100% cgroup, `/tmp/rp-warm-cg.out`): **594,601,437 Ir**
+  (11.8x smaller than the 10.357 cold/miss 7,025,884,665 Ir).
+- Top self (Ir): `sqlite3VdbeExec` 176,861,033 (29.74%), `sqlite3_column_value`
+  48,863,640 (8.22%), `mishe_role_view::main` 39,403,950 (6.63%),
+  `mishe_records::store::Store::row` 30,237,649 (5.09%), hashbrown insert/rehash
+  35,564,275 (6.0%), `core::str::converts::from_utf8` 17,334,606 (2.92%),
+  `FastLines::next_line` 14,244,652 (2.40%), `store::key_avx2` 11,521,011 (1.94%),
+  `sha2::sha256::compress256` 11,465,054 (1.93%), `find_record_avx2` 9,009,617 (1.52%).
+
+Conclusion: the warm steady-state is well under the 5.0 CPU-s / 200 MB
+standing threshold and is dominated by sqlite3's own index scan/row decode
+(>43% in sqlite3 + row/key hashing), not by a Rust-owned seam with a
+plausible local fix. The 10.357 envelope-`Value` parse candidate
+(`serde_json::Value` map/skip_to_escape/memset) is a **cold-miss** cost
+(58.2%+17.8% of the 7.03B Ir stale-store run) and does not appear on the warm
+path; it remains a valid target only for cold rebuild/miss storms, with the
+golden contract already pinned
+(`tests/test_mishe_records_verify.py::test_envelope_verify_contract_golden_cases`).
+No code changed. Next measured question remains structural/open: the
+10.358 delivery-mechanism gap (rebuild non-component path-dependents on pin
+promotion) needs a strong-path design (fresh review + deterministic
+activation/revert/reapply), not a hot-path micro-optimization.
