@@ -3253,3 +3253,22 @@ def test_motion_hint_omits_age_when_the_room_has_no_timestamp(monkeypatch):
     assert hv.motion_hint_line(now) == (
         "  hint only: most recent motion in the living room camera (index 7.5), "
         "which does not say who")
+
+
+def test_fit_closing_note_counts_only_content_rows_it_cut():
+    # Live 2027-01-01: the closing fallback note counted blank separator rows
+    # as cut lines ("18 more" where fewer content lines were removed).
+    lines = ["PHONES", "  signal ok"]
+    lines += [f"  phone detail {i}" for i in range(30)]
+    lines += ["", "", "", "SOUND, VOICE", "  mouth quiet"]
+    lines += [""] * 6
+    lines += [f"  room {i}" for i in range(30)]
+    lines += ["DAYLIGHT", "  closing"]
+    out = hv._fit_lines(lines, 20)
+    notes = [r for r in out if "cut to fit the pane" in r]
+    assert len(notes) == 1
+    cut = int(notes[0].split("... ")[1].split(" more")[0])
+    content_before = sum(1 for r in lines if r.strip())
+    content_after = sum(1 for r in out if r.strip())
+    # the note itself is content but is not one of the source lines
+    assert cut == content_before - (content_after - 1)

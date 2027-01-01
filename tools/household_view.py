@@ -2943,14 +2943,15 @@ def _fit_lines(lines, max_rows):
             head = head[:drop] + head[end:]
             head_cont = head_cont[:drop] + head_cont[end:]
         if len(head) + len(transcript) + 1 + len(tail) <= max_rows:
-            cut = len(rows) - len(head) - len(transcript) - len(tail)
+            kept = head + transcript + tail
+            cut = sum(1 for r in rows if r.strip()) - sum(1 for r in kept if r.strip())
             note = ("  ... %d more lines cut to fit the pane (middle sections above/below; "
                     "DAYLIGHT and the closing lines are below)" % cut)[:MAX_COLS]
             return head + transcript + [note] + tail
         return (head + transcript + tail)[:max_rows]
     tail_n = min(12, max(1, max_rows - 2))
     head_n = max(1, max_rows - 1 - tail_n)
-    cut = len(rows) - head_n - tail_n
+    cut = sum(1 for r in rows[head_n:len(rows) - tail_n] if r.strip())
     note = ("  ... %d more lines cut to fit the pane (middle sections above/below; "
             "DAYLIGHT and the closing lines are below)" % cut)[:MAX_COLS]
     return rows[:head_n] + [note] + rows[-tail_n:]
