@@ -69,6 +69,28 @@ def test_a_receipt_from_the_retry_after_a_timeout_is_not_the_row_s_hand_back(tmp
     assert "1x no first output" in msg
 
 
+def test_a_retry_settling_inside_the_slack_is_not_the_timeout_s_own_receipt(tmp_path):
+    # 2027-01-01 19:35:38Z senses: first-output cut on the tokenrouter free candidate, retried
+    # on the claude safety net and yielded 50 s later under the same wake key. The receipt fell
+    # inside the 60 s clock-order slack, so the row read "timeout after yield receipt".
+    (tmp_path / "wakes").mkdir()
+    (tmp_path / "wakes" / "retried.yield.json").write_text(
+        json.dumps({"result": "verified", "settled_at": NOW - 50}))
+    events = [ev(wake="retried", cut="first_output", reason="no first output within 120s", at=NOW - 100),
+              ev(wake="retried", outcome="yielded", reason="", at=NOW - 45)]
+
+    code, msg, _ = mod.evaluate(events, tmp_path, NOW)
+    assert code == 2
+    assert "1x no first output" in msg
+    assert "timeout after yield receipt" not in msg
+
+    # The fleet 24 h line counts it as retried-and-settled, not receipted by the cut itself.
+    note = mod.fleet_day_note(events, NOW, tmp_path)
+    assert "1x first_output" in note or "1x no first output" in note
+    assert "1 receipted" not in note
+    assert "1 retried and settled" in note
+
+
 def test_a_live_tool_wait_past_grace_is_not_named_no_output(tmp_path):
     # The witness wake 2026-12-08 14:50Z was cut at the tool-wait grace bound with live jobs; that is
     # a separate class from a provider that went silent.

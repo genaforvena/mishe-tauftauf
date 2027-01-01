@@ -114,6 +114,9 @@ docs' at 10:45:56Z (5 min). A receipt stamped after the row is the retry's settl
 wake under the same key, so the row is a timeout that was recovered, not a hand-back
 lost after the wake had already yielded; only a receipt at or before the row (plus
 this slack for clock order between the two writes) is the runner's settle of that run.
+A later ``yielded`` outcome row under the same wake decides it too: a first-output
+fallthrough can yield inside the slack (2027-01-01 19:36Z senses: 50 s), and that
+receipt is the retry's (``retried_timeouts``).
 """
 
 
@@ -1003,7 +1006,7 @@ def fleet_day_note(events, now, home=None, run=None, wakes=None):
             settled = ev.get("yield_receipt")
             if settled is None and home is not None:
                 settled = has_yield_receipt(home, ev["wake"], ev["at"])
-            if settled:
+            if settled and (ev["wake"], ev["at"]) not in retried:
                 receipted += 1
             elif (ev["wake"], ev["at"]) in retried:
                 resettled += 1
@@ -1068,6 +1071,7 @@ def evaluate(events, home, now):
     incidents = {}
     unavailable = []
     malformed = 0
+    retried = retried_timeouts(events)
     for ev in events:
         if ev is None:
             # A rejected ledger row has no trusted timestamp or outcome to rule it out.
@@ -1077,7 +1081,12 @@ def evaluate(events, home, now):
             continue
         timed_out = ev["outcome"].startswith(("timeout", "terminated"))
         if timed_out:
-            ev["yield_receipt"] = has_yield_receipt(home, ev["wake"], ev["at"])
+            # A later ``yielded`` row for the same wake is the router's retry under that key;
+            # its receipt is not this cut's, even when it lands inside the clock-order slack
+            # (2027-01-01 19:35:38Z senses first-output cut, retried on claude, yielded 50 s
+            # later: read as "timeout after yield receipt").
+            ev["yield_receipt"] = (has_yield_receipt(home, ev["wake"], ev["at"])
+                                   and (ev["wake"], ev["at"]) not in retried)
         key = ev["key"]
         try:
             stream, size = stream_size(home, ev["wake"])
