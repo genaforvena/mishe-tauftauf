@@ -307,8 +307,10 @@ def tool_call_outcomes(stream):
     """Yield ``(model, tool, outcome)`` for each finished tool call in an OMP wake stream.
 
     ``outcome`` is ``"rejected"`` when the harness refused the arguments before running the
-    tool, ``"failed"`` when the tool ran and reported an error, else ``"ok"``. Lines that do
-    not decode are skipped: a stream still being written ends in a partial line.
+    tool, ``"skipped"`` when the harness did not run it because a queued background completion
+    was handled first (``wait`` returns this instead of waiting; not a model mistake),
+    ``"failed"`` when the tool ran and reported an error, else ``"ok"``. Lines that do not
+    decode are skipped: a stream still being written ends in a partial line.
     """
     model = None
     with open(stream, "rb") as handle:
@@ -326,6 +328,8 @@ def tool_call_outcomes(stream):
                     outcome = "ok"
                 elif first.startswith("Validation failed"):
                     outcome = "rejected"
+                elif first.startswith("Skipped due to a queued background completion"):
+                    outcome = "skipped"
                 else:
                     outcome = "failed"
                 yield model, str(event["toolName"]), outcome

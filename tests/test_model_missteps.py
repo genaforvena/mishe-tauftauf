@@ -10,10 +10,11 @@ CHECK = Path(__file__).resolve().parents[1] / "checks" / "model-missteps.py"
 
 
 def stream(home: Path, name: str, model: str, tool: str, ok: int, failed: int = 0,
-           rejected: int = 0, age_s: float = 0) -> None:
+           rejected: int = 0, skipped: int = 0, age_s: float = 0) -> None:
     events = []
     results = ([(False, "fine")] * ok + [(True, "could not apply")] * failed
-               + [(True, 'Validation failed for tool "x":')] * rejected)
+               + [(True, 'Validation failed for tool "x":')] * rejected
+               + [(True, "Skipped due to a queued background completion (job or supervised process).")] * skipped)
     for n, (is_error, text) in enumerate(results):
         events.append({"type": "message_end", "message": {"role": "assistant", "model": model}})
         events.append({"type": "tool_execution_end", "toolCallId": str(n), "toolName": tool,
@@ -48,6 +49,13 @@ def test_failing_edits_are_red(tmp_path):
     result = run(tmp_path)
     assert result.returncode == 1, result.stdout
     assert "weak edit failed 5/20" in result.stdout
+
+
+def test_a_wait_skipped_for_a_queued_completion_is_not_a_misstep(tmp_path):
+    # Real case 2027-01-01: deepseek wait 10/36 "failed" were all harness skips, not model errors.
+    stream(tmp_path, "wake-a-1", "deepseek", "wait", ok=26, skipped=10)
+    result = run(tmp_path)
+    assert result.returncode == 0, result.stdout
 
 
 def test_too_few_calls_say_nothing_about_a_model(tmp_path):
