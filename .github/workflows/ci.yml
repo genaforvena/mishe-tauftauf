@@ -123,6 +123,11 @@ jobs:
       # docs/operating.md, neither of which 237db71f leaves in the public
       # tree.  The link gate could not see it: neither was a link.
       - run: python checks/shipped-book-paths.py --home . --repo .
+      # A backticked repository path is a file a reader will go looking for.
+      # Measured 2027-01-01 at HEAD f71034923: 22 such spans in the rust plan
+      # pages and speaker-bridge-requirements named files that were removed
+      # or never committed, and no gate read them.  Disposed in 4d3beb23a.
+      - run: python checks/shipped-book-stale-paths.py --home . --repo .
       # A reachable destination is not a kept promise.  A page that says "see
       # X for the commands that write a wall and settle a wake" claims
       # something about X's contents, and a link that resolves says nothing
