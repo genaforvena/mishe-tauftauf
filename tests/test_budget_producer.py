@@ -260,6 +260,31 @@ def test_a_probe_that_stamps_its_reading_ahead_does_not_flap_codex_a_to_stale(tm
     assert out["produced_at"] == NOW + 8.0
 
 
+def test_a_stale_rollout_row_does_not_hide_a_live_fresh_engine_codex_reading(tmp_path: Path, capsys, monkeypatch):
+    # 2027-01-01: the codex CLI was logged out, so the rollout row was STALE, while the engine's own codex-a
+    # credential read FRESH (1d remaining 1.0). The STALE rollout row must not overwrite the live engine row.
+    from mishe_tauftauf import codex_usage
+
+    budget = tmp_path / "operator" / "budget"
+    budget.mkdir(parents=True)
+    (budget / "quota.json").write_text(json.dumps({"accounts": {"codex-a": {
+        "provider": "openai-codex", "state": "FRESH", "observed_at": NOW,
+        "windows": {"1d": {"remaining": 1.0, "reset_at": NOW + 86400, "observed_at": NOW, "state": "FRESH"}}}}}))
+
+    def stale_rollout(now, **kwargs):
+        old = NOW - 90000
+        return {"provider": "openai-codex", "state": "STALE", "observed_at": old, "windows": {
+            "1440m": {"remaining": 0.04, "reset_at": NOW - 3000, "observed_at": old, "state": "STALE"}}}
+
+    monkeypatch.setattr(bp.time, "time", lambda: NOW)
+    monkeypatch.setattr(codex_usage, "refresh", lambda now, **kwargs: False)
+    monkeypatch.setattr(codex_usage, "account_row", stale_rollout)
+    assert bp.main(tmp_path) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["accounts"]["codex-a"]["state"] == "FRESH"
+    assert "1d" in out["accounts"]["codex-a"]["windows"]
+
+
 def test_routing_without_routes_file_is_unknown_not_green(tmp_path: Path):
     payload = bp.build_budget(None, tap(), NOW)
     routing = bp.build_routing(tmp_path, payload, NOW)

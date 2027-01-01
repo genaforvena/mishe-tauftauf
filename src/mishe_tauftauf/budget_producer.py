@@ -991,6 +991,11 @@ def main(home: Path, out: Path | None = None) -> int:
     if probed:
         now = max(now, time.time())
     codex = codex_usage.account_row(now)
+    # A STALE rollout row (the codex CLI is logged out) must not hide a live FRESH reading from the engine's own
+    # codex-a credential (omp store): 2027-01-01 the engine read codex-a FRESH at 14:39Z while the rollout row said STALE.
+    engine_codex = ((status or {}).get("accounts") or {}).get(codex_usage.CODEX_ALIAS)
+    if codex is not None and codex.get("state") != "FRESH" and isinstance(engine_codex, dict) and engine_codex.get("state") == "FRESH":
+        codex = None
     if codex is not None:
         status = dict(status or {}, accounts=dict((status or {}).get("accounts") or {}, **{codex_usage.CODEX_ALIAS: codex}))
     append_codex_history(home, now, codex)
