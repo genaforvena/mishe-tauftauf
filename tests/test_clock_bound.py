@@ -761,6 +761,55 @@ class ByteWitnessTests(unittest.TestCase):
         self.assertEqual(pairing.paired_rows + pairing.unpaired_rows,
                          len(rows))
 
+    def test_a_replay_decoy_is_rejected_when_the_true_window_has_longer_agreement(self):
+        # A damaged receipt's byte count fits several windows (the retry/replay
+        # shape: the same payload size recurs).  The count window at the tail is
+        # wrong, so the walk must repair; but only one candidate's start is
+        # consistent with the receipts before it.  The others are decoys that
+        # agree for a receipt or two and then contradict an earlier witness.
+        # The repair must pick the uniquely longest-agreeing window, not guess
+        # and not declare the lane ambiguous.
+        rows = clock_bound.parse_rows(_rows([
+            (1, 1000, "aa"),   # 8
+            (2, 1000, "bbb"),  # 9
+            (3, 1000, "c"),    # 7
+            (4, 1000, "dd"),   # 8
+            (5, 1000, "eee"),  # 9
+            (6, 1000, "f"),    # 7
+            (7, 1000, "gg"),   # 8
+            (8, 1000, "hhh"),  # 9
+            (9, 1000, "i"),    # 7
+            (10, 1000, "jj"),  # 8
+        ]))
+
+        def receipt(moment, start, stop):
+            return clock_bound.Receipt(
+                moment, stop - start, "redmi10", "observations",
+                sum(clock_bound.post_body_bytes(row)
+                    for row in rows[start:stop]))
+
+        # True ownership: R0 rows 0-1, R1 rows 2-3, R2 rows 4-5, R3 rows 6-7.
+        # R3's journal byte count is preserved but its count window at the tail
+        # is wrong (tail rows 8-9 have sum 15, not 17), so the walk must locate
+        # R3 by bytes.  Byte sum 17 with count 2 matches starts 0,3,6; only
+        # start 6 agrees with R2,R1,R0 all the way back.
+        damaged = clock_bound.Receipt(1005.4, 2, "redmi10", "observations",
+                                      sum(clock_bound.post_body_bytes(row)
+                                          for row in rows[6:8]))
+        receipts = [receipt(1005.1, 0, 2), receipt(1005.2, 2, 4),
+                    receipt(1005.3, 4, 6), damaged]
+        pairing = clock_bound.pair_lane(rows, receipts)
+        self.assertEqual([row.seq for row in pairing.chunks[0].rows], [1, 2])
+        self.assertEqual([row.seq for row in pairing.chunks[1].rows], [3, 4])
+        self.assertEqual([row.seq for row in pairing.chunks[2].rows], [5, 6])
+        self.assertEqual([row.seq for row in pairing.chunks[3].rows], [7, 8])
+        self.assertEqual(pairing.unpaired_rows, 2)
+        self.assertEqual(pairing.interior_rows, 2)
+        self.assertEqual([r["resolution"] for r in pairing.repairs],
+                         ["realigned"])
+        self.assertEqual(clock_bound.verify_pairing(pairing.chunks)["status"],
+                         "verified")
+
     def test_a_lost_receipt_with_no_earlier_row_owner_does_not_read_receipts_minus_one(self):
         # receipt[0] owns no rows; receipt[1] mismatches its count window but
         # its byte count matches an earlier window.  Every receipt before
