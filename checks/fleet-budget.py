@@ -50,9 +50,19 @@ if code == 0 and not args.no_findings:
         _mirror_plants = list(_cfg.get("plants") or [])
     except (OSError, ValueError):
         _mirrors, _mirror_plants = [], []
+    # The per-plant usage line is soft: a pinned library without usage_text still gets the
+    # findings verdict, just without the line (no pin-lag UNKNOWN for a detail).
+    _usage = ""
+    if hasattr(fleet_budget, "usage_text"):
+        try:
+            _usage = fleet_budget.usage_text(fleet_budget.wake_usage(time.time(), unit_dir=args.unit_dir))
+        except (OSError, ValueError):
+            _usage = "usage 1h: UNKNOWN (wake streams unreadable)"
+    _kw = {"usage": _usage} if _usage and "usage" in inspect.signature(fleet_budget.fleet_verdict).parameters else {}
     fcode, ftext = fleet_budget.fleet_verdict(
         fleet_budget.fleet_findings(time.time(), unit_dir=args.unit_dir,
-                                    mirror_signals=_mirrors, mirror_plants=_mirror_plants), plants_seen=_n)
+                                    mirror_signals=_mirrors, mirror_plants=_mirror_plants),
+        plants_seen=_n, **_kw)
     if fcode != 0:
         code, text = fcode, ftext
 print(text)

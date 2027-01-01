@@ -1498,15 +1498,32 @@ def fleet_findings(now: float, *, plants: dict | None = None, unit_dir=None, run
     return findings
 
 
-def fleet_verdict(findings: list[str], *, plants_seen: int = 1) -> tuple[int, str]:
+def usage_text(wake: dict) -> str:
+    """One line naming each plant's 1 h wake usage, largest burner first ("" when none).
+
+    ``wake`` is :func:`wake_usage`'s result.  A plant that burned a shared window shows in
+    the fleet-budget text itself, not only in engine/plant-usage.json.
+    """
+    rows = (wake or {}).get("by_plant") or {}
+    if not rows:
+        return ""
+    ranked = sorted(rows.items(), key=lambda kv: -int(kv[1].get("tokens") or 0))
+    parts = [f"{plant} {int(row.get('tokens') or 0)} tok/{int(row.get('wakes') or 0)} wakes"
+             for plant, row in ranked]
+    return "usage 1h: " + ", ".join(parts)
+
+
+def fleet_verdict(findings: list[str], *, plants_seen: int = 1, usage: str = "") -> tuple[int, str]:
     """(exit code, text) for ``checks/fleet-budget.py``: 0 GREEN, 2 RED, 3 no plants.
 
     The boundary adapter maps 2 to RED and 3 to UNKNOWN (see the unit's
     ``--red-codes 2 --unknown-codes 3``), so a finding is RED and an empty plant set is
-    UNKNOWN, never GREEN by absence of evidence.
+    UNKNOWN, never GREEN by absence of evidence.  ``usage`` (see :func:`usage_text`) is
+    appended to a GREEN or RED text, never to the UNKNOWN one.
     """
     if plants_seen <= 0:
         return 3, "fleet UNKNOWN: no plant is bound in the registry"
+    suffix = f"; {usage}" if usage else ""
     if not findings:
-        return 0, "fleet green: every plant has failed units 0 and a yield in 24h"
-    return 2, "; ".join(findings)
+        return 0, "fleet green: every plant has failed units 0 and a yield in 24h" + suffix
+    return 2, "; ".join(findings) + suffix

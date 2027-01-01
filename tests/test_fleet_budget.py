@@ -1417,3 +1417,24 @@ def test_fleet_findings_name_free_role_gated_by_registered_paid_signal(tmp_path)
     findings = fleet_budget.fleet_findings(now, plants={"a": str(home)}, runner=_fake_systemctl(""))
     line = next(f for f in findings if "budget-codex" in f and "free-model role" in f)
     assert "'novice'" in line and "paid-account gate" in line, line
+
+
+def test_usage_text_names_the_largest_burner_first():
+    wake = {"by_plant": {"gk": {"tokens": 81285, "wakes": 5}, "mishe": {"tokens": 9761928, "wakes": 10},
+                         "gbt": {"tokens": 0, "wakes": 8}}}
+    assert fleet_budget.usage_text(wake) == (
+        "usage 1h: mishe 9761928 tok/10 wakes, gk 81285 tok/5 wakes, gbt 0 tok/8 wakes")
+
+
+def test_usage_text_empty_when_no_plant_has_wakes():
+    assert fleet_budget.usage_text({"by_plant": {}}) == ""
+    assert fleet_budget.usage_text({}) == ""
+
+
+def test_fleet_verdict_appends_usage_to_green_and_red_but_not_unknown():
+    line = "usage 1h: a 1 tok/1 wakes"
+    assert fleet_budget.fleet_verdict([], usage=line) == (
+        0, "fleet green: every plant has failed units 0 and a yield in 24h; " + line)
+    assert fleet_budget.fleet_verdict(["x: finding"], usage=line) == (2, "x: finding; " + line)
+    assert fleet_budget.fleet_verdict([], plants_seen=0, usage=line)[0] == 3
+    assert "usage" not in fleet_budget.fleet_verdict([], plants_seen=0, usage=line)[1]
