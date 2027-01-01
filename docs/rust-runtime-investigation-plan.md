@@ -11164,6 +11164,13 @@ Checks: 20/20 `mishe-records` Rust tests; 20/20
 accepted/rejected/malformed/duplicate-key cases, both with and without
 `--payloads`: identical exit/stdout/stderr (fresh store per run). Capped cgroup
 build (`MemoryMax=2G`, `CPUQuota=100%`, `CARGO_BUILD_JOBS=1`, scratch target).
-Committed, not yet promoted/installed or profiled; callgrind A/B and the
-`mishe-records` component promotion + `tools/install-rust-binaries.sh` are the
-next wake.
+
+Delivered: `mishe component promote mishe-records 7d8390543966...` under a
+1500M cgroup returned `phase: promoted`, verify GREEN, install sha256
+`8ae038d5...` (previous `d04c156f...`). The path-dependent locks
+(`rust/mishe-role-view/Cargo.lock`, `rust/mishe-snapshot/Cargo.lock`) were
+synced (`37e73faec`), then `tools/install-rust-binaries.sh` rebuilt and
+installed the non-component binaries at HEAD (role-view `7016df04...`,
+snapshot `bf1463e8...`); `binary_provenance` on the live site reports
+checked 9, all clean. Not yet profiled: a paired callgrind A/B of the envelope
+parse cut on a stale-store snapshot belongs to the next calm-host wake.
