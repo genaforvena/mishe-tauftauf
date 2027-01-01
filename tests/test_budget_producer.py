@@ -955,6 +955,28 @@ def test_producer_write_reobserves_routing_signal(tmp_path):
     assert row["observed_at"] >= produced["produced_at"]
 
 
+def test_producer_routing_view_sees_the_routerai_balance_it_builds(tmp_path, monkeypatch):
+    # The routing section is built from the same payload the producer writes. When it was built
+    # before payload["routerai"] existed, every role's view trail said "routerai balance unreadable"
+    # even though the live router read the balance and skipped the candidate as below minimum.
+    from mishe_tauftauf import engine_router as er
+
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    cand = {"engine": "omp", "model": "routerai/tencent/hy4.1-flash", "account": None}
+    (engine / er.ROUTES).write_text(json.dumps({"version": 1, "roles": {"health": [cand]}}))
+    real = bp.build_routerai
+    monkeypatch.setattr(bp, "build_routerai", lambda home, now: real(home, now, fetch=lambda: 12.5))
+    out = tmp_path / "budget.json"
+    assert bp.main(tmp_path, out=out) == 0
+    produced = json.loads(out.read_text())
+    role = produced["routing"]["roles"]["health"]
+    row = next(t for t in role["trail"] if t["key"] == er.candidate_key(cand))
+    assert role["selected"] == er.candidate_key(cand)
+    assert "routerai balance 12.5" in row["reason"]
+    assert "unreadable" not in row["reason"]
+
+
 def test_dry_run_does_not_observe_routing_signal(tmp_path, capsys):
     from mishe_tauftauf import engine_router as er, signal_store
 

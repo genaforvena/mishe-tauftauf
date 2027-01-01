@@ -995,6 +995,12 @@ def main(home: Path, out: Path | None = None) -> int:
         status = dict(status or {}, accounts=dict((status or {}).get("accounts") or {}, **{codex_usage.CODEX_ALIAS: codex}))
     append_codex_history(home, now, codex)
     payload = build_budget(status, tap, now, load_burn_history(home, now))
+    # RouterAI must be built before routing: build_routing() reads the whole payload through
+    # status_from_payload(), which takes the RouterAI balance from payload["routerai"]["llm"].
+    # Building it afterwards made the view's trail (and the observed engine-routing signal) say
+    # "routerai balance unreadable" even while the live router read a funded/overdrawn balance.
+    payload["routerai"] = build_routerai(home, now)
+    append_routerai_balance(home, now, payload["routerai"]["llm"]["balance"])
     payload["routing"] = build_routing(home, payload, now)
     payload["cooling"] = build_cooling(home, now)
     ledger = build_ledger(home, now)
@@ -1004,8 +1010,6 @@ def main(home: Path, out: Path | None = None) -> int:
     payload["retired_models"] = ledger["retired_models"]
     payload["per_mind"] = ledger["per_mind"]
     payload["ledger"] = ledger["ledger"]
-    payload["routerai"] = build_routerai(home, now)
-    append_routerai_balance(home, now, payload["routerai"]["llm"]["balance"])
     payload["unknowns"] = payload["unknowns"] + ledger["ledger_unknowns"]
     if out:
         write_atomic(Path(out), payload)
