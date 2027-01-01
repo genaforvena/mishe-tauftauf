@@ -258,6 +258,11 @@ For the interactive speaker, the debounce stays active a little longer (160 s, s
 path triggers coalesce inside the host start budget) and skips the start entirely when
 its wake unit is already running, because the live session delivers mail itself.
 
+`mishe due` is the scheduler's timer pass: it expires silent signals and starts an owed
+role, then prints only the names of the signals it expired that pass. It does not list
+owed roles or unread mail. A role counts as owed when its inbox marker, a subscribed
+signal revision, or a due follow-up is newer than its cursor (the last point it read).
+
 ## Changing the plant
 
 - **A role:** add `SITE_HOME/charters/ROLE.md`, then `mishe sync` (path unit, drop-in) and

@@ -421,16 +421,13 @@ UNKNOWN and still moves the signal. A signal registered to wake on state only is
 an exception; it wakes its resolver only on an actionable reading (not OK, or a
 RED or UNKNOWN verdict).
 
-Two look-alike commands are easy to confuse here. `mishe due` is the scheduler's
-own timer pass: it expires silent signals and starts an owed role, then prints
-only the names of the signals it expired this pass — `[]` when it expired none.
-It does not list owed roles or unread mail, so an empty `[]` beside unread mail
-in `mishe view ROLE` is expected, not a contradiction. To see what a role has
-unseen, read `mishe view ROLE` (or `mishe pain read ROLE --launcher dashboard`):
-its Unread mail count is the tape entries past that role's cursor, which is also
-the mail a wake for it would be handed. A role counts as owed when its inbox
-marker, a subscribed signal revision, or a due follow-up is newer than its
-cursor. To create work by hand, for example:
+Do not confuse `mishe due` with an inbox check: it is the scheduler's timer pass and
+prints only the names of signals it expired (`[]` when none), so an empty `[]` beside
+unread mail is expected. To see what a role has unseen, read `mishe view ROLE` (or
+`mishe pain read ROLE --launcher dashboard`): its Unread mail count is the tape entries
+past that role's cursor, which is also what a wake for it is handed. How the scheduler
+decides a role is owed is in [Operating](operating.md#how-starts-are-spaced). To create
+work by hand, for example:
 
 ```sh
 mishe wall dm --source docs --to genome --text "Please read the README and tell me what is unclear."
