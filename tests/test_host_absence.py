@@ -62,6 +62,34 @@ def test_single_boot_is_unknown_never_green():
     assert "UNKNOWN" in lines[0]
 
 
+def test_long_absence_survives_a_later_reboot_inside_the_window():
+    prev_last = NOW - 300 * 60
+    cur_first = prev_last + 171 * 60
+    rows = [
+        {"index": -2, "first_entry": prev_last - 3600, "last_entry": prev_last, "boot_id": "a"},
+        {"index": -1, "first_entry": cur_first, "last_entry": cur_first + 600, "boot_id": "b"},
+        {"index": 0, "first_entry": cur_first + 900, "last_entry": NOW, "boot_id": "c"},
+    ]
+    code, lines = mod.evaluate(rows, "Reached target poweroff.target.\n", NOW)
+    assert code == 2
+    assert "171.0 min" in lines[0]
+    assert "clean poweroff" in lines[0]
+    assert mod.recent_long_absence(rows, NOW) == (rows[0], rows[1])
+
+
+def test_old_long_absence_followed_by_recent_short_boot_is_green():
+    a_last = NOW - 3 * DAY
+    b_first = a_last + 171 * 60
+    rows = [
+        {"index": -2, "first_entry": b_first - 3600, "last_entry": a_last, "boot_id": "a"},
+        {"index": -1, "first_entry": b_first, "last_entry": NOW - 700, "boot_id": "b"},
+        {"index": 0, "first_entry": NOW - 600, "last_entry": NOW, "boot_id": "c"},
+    ]
+    code, lines = mod.evaluate(rows, "", NOW)
+    assert code == 0
+    assert "GREEN" in lines[0]
+
+
 def test_parse_boot_list_accepts_wrapped_and_jsonl_and_rejects_malformed():
     rows = [{"index": -1, "boot_id": "a", "first_entry": 1_000_000, "last_entry": 2_000_000},
             {"index": 0, "boot_id": "b", "first_entry": 3_000_000, "last_entry": 4_000_000}]

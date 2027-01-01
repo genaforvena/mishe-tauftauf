@@ -22,8 +22,8 @@ Evidence read (read-only):
 Exit status:
   0  no host absence longer than --max-gap-seconds within the recent window, or
      the last long absence is older than the window
-  2  a host absence longer than --max-gap-seconds whose current boot started
-     within the window
+  2  a host absence longer than --max-gap-seconds whose resume is within the
+     window (any boot transition, so a later reboot does not hide it)
   3  the boot list cannot be read or holds no earlier boot (absence is not
      measurable), never GREEN on missing evidence
 """
@@ -99,10 +99,29 @@ def classify_tail(text: str) -> str:
     return "no clean shutdown record (crash or power loss)"
 
 
+def recent_long_absence(boots: list[dict], now: float,
+                        max_gap: float = MAX_GAP_SECONDS,
+                        window: float = WINDOW_S) -> tuple[dict, dict] | None:
+    """Most recent (previous, current) boot pair with an over-bound gap whose resume is still inside the window."""
+    qualifying = [(prev, cur) for prev, cur in zip(boots, boots[1:])
+                  if cur["first_entry"] - prev["last_entry"] > max_gap
+                  and now - cur["first_entry"] <= window]
+    return qualifying[-1] if qualifying else None
+
+
 def evaluate(boots: list[dict], previous_tail: str, now: float,
              max_gap: float = MAX_GAP_SECONDS, window: float = WINDOW_S) -> tuple[int, list[str]]:
     if len(boots) < 2:
         return 3, ["host-absence: UNKNOWN: no earlier boot in the journal; host absence is not measurable"]
+    pair = recent_long_absence(boots, now, max_gap, window)
+    if pair is not None:
+        prev, cur = pair
+        gap = cur["first_entry"] - prev["last_entry"]
+        ended = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(prev["last_entry"]))
+        started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(cur["first_entry"]))
+        minutes = gap / 60.0
+        ending = classify_tail(previous_tail)
+        return 2, [f"host-absence: RED host absent {minutes:.1f} min between {ended} and {started}; previous boot ended: {ending}"]
     prev, cur = boots[-2], boots[-1]
     gap = cur["first_entry"] - prev["last_entry"]
     ended = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(prev["last_entry"]))
@@ -110,10 +129,7 @@ def evaluate(boots: list[dict], previous_tail: str, now: float,
     minutes = gap / 60.0
     if gap <= max_gap:
         return 0, [f"host-absence: GREEN last absence {minutes:.1f} min between {ended} and {started} (bound {max_gap / 60.0:.0f} min)"]
-    if now - cur["first_entry"] > window:
-        return 0, [f"host-absence: GREEN last absence {minutes:.1f} min between {ended} and {started} is older than {window / 3600.0:.0f} h"]
-    ending = classify_tail(previous_tail)
-    return 2, [f"host-absence: RED host absent {minutes:.1f} min between {ended} and {started}; previous boot ended: {ending}"]
+    return 0, [f"host-absence: GREEN last absence {minutes:.1f} min between {ended} and {started} is older than {window / 3600.0:.0f} h"]
 
 
 def journal_boot_list() -> str:
@@ -146,14 +162,16 @@ def main() -> int:
     if len(boots) < 2:
         print("host-absence: UNKNOWN: no earlier boot in the journal; host absence is not measurable")
         return 3
-    prev = boots[-2]
+    now = time.time()
+    pair = recent_long_absence(boots, now, args.max_gap_seconds)
+    prev = pair[0] if pair is not None else boots[-2]
     try:
         tail = (open(args.previous_tail_file, encoding="utf-8").read()
                 if args.previous_tail_file else journal_prev_tail(prev["index"]))
     except (OSError, subprocess.SubprocessError) as exc:
         tail = ""
         print(f"host-absence: note: previous boot tail unreadable: {exc}", file=sys.stderr)
-    code, lines = evaluate(boots, tail, time.time(), args.max_gap_seconds)
+    code, lines = evaluate(boots, tail, now, args.max_gap_seconds)
     for line in lines:
         print(line)
     return code

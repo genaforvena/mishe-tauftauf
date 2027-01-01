@@ -740,7 +740,7 @@
       "unknown_codes": [3],
       "resolver": "health",
       "replaces": [],
-      "covers": "host absence (poweroff, reboot, crash or suspension) longer than 10 min whose current boot started in the last 24 h, measured from journalctl --list-boots first/last entry times and the previous boot's final journal lines (clean poweroff/reboot/shutdown or no clean shutdown record); RED names the gap bounds and how the previous boot ended; UNKNOWN when the boot list is unreadable or holds no earlier boot. Added 2027-01-01 after a 171 min clean power-key poweroff (00:38:16-03:29:37Z) stalled delivery 3.6 h with no signal; only genome's retrospective delivery-time split found it at 06:30Z"
+      "covers": "host absence (poweroff, reboot, crash or suspension) longer than 10 min whose absence ended (next boot began) in the last 24 h, read from every journalctl --list-boots transition (so a later reboot does not hide a long absence still in the window; the most recent qualifying gap is named) and that previous boot's final journal lines (clean poweroff/reboot/shutdown or no clean shutdown record); RED names the gap bounds and how the previous boot ended; UNKNOWN when the boot list is unreadable or holds no earlier boot. Added 2027-01-01 after a 171 min clean power-key poweroff (00:38:16-03:29:37Z) stalled delivery 3.6 h with no signal; only genome's retrospective delivery-time split found it at 06:30Z"
     },
     {
       "name": "host-load-headroom",
