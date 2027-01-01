@@ -125,16 +125,17 @@ def test_suite_temp_env_override_wins(tmp_path, monkeypatch):
     assert dc.suite_temp() == tmp_path / "custom"
 
 
-def test_suite_temp_prefers_disk_and_feed_tests_take_the_ram_tmpfs(monkeypatch):
-    # The suite's general temp is on disk (scratch first); the feed tests' fsync-heavy
-    # trees go to the RAM tmpfs through MISHE_FEED_TMPDIR (measured 222 s on disk, 6 s on tmpfs).
+def test_suite_temp_uses_the_ram_tmpfs_when_the_cgroup_budget_has_room(monkeypatch):
+    # An unconstrained unit keeps the suite's temp on RAM tmpfs (the suite runs ~220 s
+    # there against ~640 s on disk when fsync journal commits block the workers); the
+    # feed tests' fsync-heavy trees also go to the RAM tmpfs through MISHE_FEED_TMPDIR.
     monkeypatch.delenv("MISHE_TEST_TMPDIR", raising=False)
     monkeypatch.delenv("MISHE_FEED_TMPDIR", raising=False)
     monkeypatch.setattr(dc.os.path, "ismount", lambda p: p in (dc.RAM_TMP_MOUNT, dc.SCRATCH_MOUNT))
     monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
     monkeypatch.setattr(dc.shutil, "disk_usage",
                         lambda p: SimpleNamespace(free=dc.RAM_TMP_MIN_FREE_BYTES))
-    assert dc.suite_temp() == dc.SCRATCH_MOUNT / "t"
+    assert dc.suite_temp() == dc.RAM_TMP_MOUNT / "t"
     assert dc.feed_temp_dir() == dc.RAM_TMP_MOUNT / "feed"
 
 
@@ -195,7 +196,7 @@ def test_feed_temp_keeps_ram_tmpfs_when_the_cgroup_limit_has_room(monkeypatch):
     monkeypatch.setattr(dc.os, "access", lambda p, mode: True)
     monkeypatch.setattr(dc.shutil, "disk_usage",
                         lambda p: SimpleNamespace(free=dc.RAM_TMP_MIN_FREE_BYTES))
-    assert dc.suite_temp() == dc.SPARE_TMP_MOUNT / "t"
+    assert dc.suite_temp() == dc.RAM_TMP_MOUNT / "t"
     assert dc.feed_temp_dir() == dc.RAM_TMP_MOUNT / "feed"
 
 

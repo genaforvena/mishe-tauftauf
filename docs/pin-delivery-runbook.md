@@ -238,28 +238,33 @@ temp moved to disk does not stay charged to the plant slice forever.
 One timeout therefore no longer leaves the slice above `memory.high` and makes
 later checks crawl to their own timeouts.
 
-The suite's general temp now goes to disk: `suite_temp()` takes the scratch
-mount, then the spare drive, and uses the RAM tmpfs (`/dev/shm/t`) only when
-neither is writable (commit `68cff76c8`). The suite's ~2.18 GiB peak had sat in
-tmpfs shmem inside the delivery cgroup, which is why it moved off RAM. The feed
-tests are the exception: `feed_temp_dir()` puts their per-append fsync-heavy
-trees on the RAM tmpfs at `/dev/shm/feed` (exported as `MISHE_FEED_TMPDIR`),
-because disk takes 222 s against 6 s on tmpfs. It gives that up when the unit's
-smallest finite cgroup limit is below 3 GiB (`TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES`,
-commit `7211f2503`). Those feed trees are not under `/dev/shm/t`, so the stale-tree
-reclaim above does not cover them; UNKNOWN whether a killed feed run leaves one
-behind. The earlier evidence for leaving the suite off tmpfs still holds: the tmpfs
-tree is charged as shmem to the same cgroup as the xdist workers; in the
-sibling plant's `rtail-moving-pin-delivery` unit (1.5 GiB high, 2 GiB max)
-four workers plus the tmpfs tree reached 1.73 GiB and 98,000 high events on
-2026-12-25. Disk temp is slower (feed tests 222 s versus 6 s) but stays under
-the ceiling. On the same constrained unit the disk-temp suite still pinned
-`memory.current` at the 1.5 GiB floor with four workers (19 min, 161,741 high
-events, faulthandler timeouts on 2026-12-25): each xdist worker holds about
-190 MB anonymous plus the pytest controller and charged page cache.
-`suite_workers()` therefore runs two workers (`SUITE_WORKERS_CONSTRAINED`) when
-the unit's smallest finite limit is below the same 3 GiB bound and four
-otherwise (commit `b7a548abc`).
+The suite's general temp uses the RAM tmpfs (`/dev/shm/t`) when the unit's
+smallest finite cgroup limit is at least 3 GiB and the tmpfs has 4 GiB free;
+otherwise it takes the scratch mount, then the spare drive (commit
+`68cff76c8`, corrected by the 2027-01-01 measurement below). Commit `68cff76c8`
+had sent every unit's general temp to disk because the suite's ~2.18 GiB peak
+sat in tmpfs shmem inside the delivery cgroup. On the main plant (16 GiB
+limit) that cost the suite its speed: the delivery records show the suite
+going from ~210–250 s (11077 tests, 2026-12-31) to ~640 s (11265 tests,
+2027-01-01 12:00Z) while the 4 xdist workers blocked in `jbd2_log_wait_commit`
+under ~9% full io pressure; check stage went from ~4 min to ~11 min. Constrained
+units (below 3 GiB) still run the suite on disk. The feed tests always keep the
+RAM tmpfs through `feed_temp_dir()` at `/dev/shm/feed` (exported as
+`MISHE_FEED_TMPDIR`), because disk takes 222 s against 6 s on tmpfs; that is
+also refused below the same 3 GiB limit (`TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES`,
+commit `7211f2503`). Those feed trees are not under `/dev/shm/t`, so the
+stale-tree reclaim above does not cover them; UNKNOWN whether a killed feed run
+leaves one behind. The earlier evidence for keeping temp off tmpfs on a
+constrained unit still holds: the tmpfs tree is charged as shmem to the same
+cgroup as the xdist workers; in the sibling plant's `rtail-moving-pin-delivery`
+unit (1.5 GiB high, 2 GiB max) four workers plus the tmpfs tree reached
+1.73 GiB and 98,000 high events on 2026-12-25. On the same constrained unit the
+disk-temp suite still pinned `memory.current` at the 1.5 GiB floor with four
+workers (19 min, 161,741 high events, faulthandler timeouts on 2026-12-25):
+each xdist worker holds about 190 MB anonymous plus the pytest controller and
+charged page cache. `suite_workers()` therefore runs two workers
+(`SUITE_WORKERS_CONSTRAINED`) when the unit's smallest finite limit is below
+the same 3 GiB bound and four otherwise (commit `b7a548abc`).
 
 A healthy check can also crawl under a host memory cap rather than a timeout:
 the protected host drop-in matches a transient delivery unit

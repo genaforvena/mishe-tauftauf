@@ -291,10 +291,13 @@ def suite_temp() -> Path | None:
         return Path(override)
     limit = cgroup_memory_limit_bytes()
     ram_ok = limit is None or limit >= TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES
-    # The suite's general temp lives on disk (scratch, then spare drive): the tmpfs shmem it
-    # would take sat in the 2.18 GiB delivery_check peak. The feed tests keep the RAM tmpfs
-    # through MISHE_FEED_TMPDIR (see feed_temp_dir). RAM is the fallback when no disk is writable.
-    mount = scratch_mount() or spare_tmp_mount() or (ram_tmp_mount() if ram_ok else None)
+    # A unit with a cgroup memory budget >= TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES keeps the
+    # suite temp on the RAM tmpfs when it has free RAM: measured on the main plant
+    # (16 GiB limit, 2027-01-01) moving the suite's general temp to disk took the suite
+    # from ~220 s to ~640 s (FS journal commits), tripling every delivery's check stage.
+    # A constrained unit (< 3 GiB, e.g. rtail's 1.5 GiB high / 2 GiB max) cannot afford
+    # the shmem and uses disk (scratch, then spare drive). RAM is the last fallback.
+    mount = (ram_tmp_mount() if ram_ok else None) or scratch_mount() or spare_tmp_mount()
     return mount / "t" if mount is not None else None
 
 
