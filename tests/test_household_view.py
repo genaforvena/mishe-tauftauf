@@ -1937,6 +1937,50 @@ def test_sound_lines_names_when_unheard_gaps_happened_and_containment_trips(tmp_
     assert "containment trip" not in short_listener
 
 
+def test_sound_lines_names_a_gap_covered_by_mishes_own_speaking(tmp_path, monkeypatch):
+    import json
+    import os
+    now = 1795998000.0
+    status = tmp_path / "audio-listener-status.json"
+    status.write_text(json.dumps({"state": "LISTENING", "coverage_state": "GREEN"}))
+    os.utime(status, (now - 5, now - 5))
+    monkeypatch.setattr(hv, "AUDIO_STATUS", status)
+    trips = tmp_path / "containment"
+    trips.mkdir()
+    monkeypatch.setattr(hv, "CONTAINMENT_DIR", trips)
+    ws = int(now) - 24 * 3600
+    hole_a = (now - 7200, now - 6900)
+    hole_b = (now - 3600, now - 3390)
+    ts = [t for t in range(ws, int(now) + 1, 30)
+          if not (hole_a[0] < t < hole_a[1]) and not (hole_b[0] < t < hole_b[1])]
+    audio = tmp_path / "audio.jsonl"
+    audio.write_text("\n".join(json.dumps({
+        "room": "livingroom", "source": "mic", "rms": 500, "status": "NO_SPEECH", "t": t})
+        for t in ts) + "\n")
+    monkeypatch.setattr(hv, "AUDIO", audio)
+    (trips / "tripped-0.json").write_text(json.dumps({"at": (hole_a[0] + hole_a[1]) / 2, "reason": "probe"}))
+    responder = tmp_path / "responder.jsonl"
+    monkeypatch.setattr(hv, "RESPONDER_FILE", responder)
+    # A spoken line holds the mute for hole_b (5 s slack at each end, inside the 30 s bound).
+    responder.write_text(json.dumps({"kind": "spoken", "t": hole_b[0] + 5, "end": hole_b[1] - 5}) + "\n")
+    listener = hv.sound_lines(now)[0]
+    assert "a containment trip record falls inside 1 of 2 gaps" in listener
+    assert "1 of 2 is Mishe's own speaking pause" in listener
+    # A line covering only a small part of the gap does not explain it.
+    responder.write_text(json.dumps({"kind": "spoken", "t": hole_b[0] + 5, "end": hole_b[0] + 40}) + "\n")
+    assert "speaking pause" not in hv.sound_lines(now)[0]
+    # Missing responder history stays unattributed (no claim from silence).
+    responder.unlink()
+    assert "speaking pause" not in hv.sound_lines(now)[0]
+    # Every notable gap covered by spoken/ack rows reads as Mishe's own pause.
+    (trips / "tripped-0.json").unlink()
+    responder.write_text("\n".join(json.dumps(r) for r in (
+        {"kind": "spoken", "t": hole_a[0] + 5, "end": hole_a[1] - 5},
+        {"kind": "ack", "t": hole_b[0] + 5, "end": hole_b[1] - 5},
+    )) + "\n")
+    assert "each is Mishe's own speaking pause" in hv.sound_lines(now)[0]
+
+
 def test_mouth_line_quiet_unknown_reads_as_quiet_not_broken(tmp_path, monkeypatch):
     from mishe_tauftauf import signal_store
     now = 1797744262.0

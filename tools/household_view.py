@@ -49,6 +49,10 @@ MAP_STATE_FILE = SITE / "senses" / "map" / "map-state.json"
 RSSI_FP_FILE = SITE / "senses" / "map" / "rssi-fingerprint.json"
 MAP_PRIORS_FILE = SITE / "senses" / "map" / "priors.json"
 PATTERNS_FILE = SITE / "spatial" / "work" / "household" / "patterns.json"
+RESPONDER_FILE = SITE / "spatial" / "work" / "household" / "responder.jsonl"
+# A spoken/ack clip holds speaking.lock a few seconds before its start; the listener
+# resumes capture one ~8 s segment after the lock is released.
+SPEAKING_GAP_SLACK_S = 30.0
 MAP_EVIDENCE_MAX_AGE_S = 1800
 # Same source-freshness and held-out gates as tools/map_priors.py and
 # tools/map_render.py; learned priors expire with their source.
@@ -1898,13 +1902,59 @@ def containment_trip_times():
     return times
 
 
+def _speaking_covered_gaps(gaps):
+    """How many of ``gaps`` coincide with Mishe's own speaking pause, from retained utterances.
+
+    The listener mutes itself while the mouth holds speaking.lock (a spoken line or ack
+    clip plays), so that blind spell is by design, not a lost observation. Reads the
+    responder log's spoken/ack rows and attributes a gap only when their intervals cover
+    all but SPEAKING_GAP_SLACK_S of it; missing, unreadable or partial rows attribute none.
+    """
+    rows = read_rows(RESPONDER_FILE, limit=2000)
+    if not rows:
+        return 0
+    intervals = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") not in ("spoken", "ack"):
+            continue
+        start, end = row.get("t"), row.get("end")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                   for v in (start, end)) or end < start:
+            continue
+        intervals.append((float(start), float(end)))
+    if not intervals:
+        return 0
+    intervals.sort()
+    matched = 0
+    for gap_start, gap_end in gaps:
+        covered = 0.0
+        cur_start = cur_end = None
+        for start, end in intervals:
+            start, end = max(start, gap_start), min(end, gap_end)
+            if end <= start:
+                continue
+            if cur_start is None:
+                cur_start, cur_end = start, end
+            elif start <= cur_end:
+                cur_end = max(cur_end, end)
+            else:
+                covered += cur_end - cur_start
+                cur_start, cur_end = start, end
+        if cur_start is not None:
+            covered += cur_end - cur_start
+        if (gap_end - gap_start) - covered <= SPEAKING_GAP_SLACK_S:
+            matched += 1
+    return matched
+
+
 def _unheard_gap_clause(now, gaps):
     """Name notable blind gaps' count, worst length and latest end, and containment trips inside them.
 
     Never infers a cause from silence alone: a containment trip is named only when a
     retained trip record's own timestamp falls inside the gap interval; the wording says a
     trip record falls inside the gap, not that the trip caused the whole gap (one record can
-    sit inside a much longer host-downtime gap).
+    sit inside a much longer host-downtime gap). A gap covered by retained spoken/ack rows
+    is likewise named as Mishe's own speaking pause, not left as an unexplained outage.
     """
     notable = [g for g in gaps if g[1] - g[0] >= AUDIO_UNHEARD_NOTABLE_GAP_S]
     if not notable:
@@ -1925,6 +1975,15 @@ def _unheard_gap_clause(now, gaps):
             text += "; a containment trip record falls inside each gap"
         elif matched:
             text += "; a containment trip record falls inside %d of %d gaps" % (matched, len(notable))
+    speaking = _speaking_covered_gaps(notable)
+    if speaking:
+        if speaking == len(notable) == 1:
+            text += "; it is Mishe's own speaking pause (listener muted while a line plays; not a fault)"
+        elif speaking == len(notable):
+            text += "; each is Mishe's own speaking pause (listener muted while a line plays; not a fault)"
+        else:
+            text += "; %d of %d %s Mishe's own speaking pause (listener muted while a line plays; not a fault)" % (
+                speaking, len(notable), "is" if speaking == 1 else "are")
     return text + ")"
 
 
