@@ -2156,6 +2156,12 @@ gap` or `a containment trip record falls inside 1 of 2 gaps`. The wording
 states only where the record sits, never that the trip caused the whole gap:
 one brief trip inside a 19-hour host-downtime gap is recorded there and says
 nothing about the rest of the silence.
+A notable gap that the responder log's spoken and ack rows cover, all but 30 seconds
+of it, is named as Mishe's own speaking pause (`it is Mishe's own speaking pause
+(listener muted while a line plays; not a fault)`; `each is ...` when every notable
+gap is one, and `N of M are ...` for a mix). The listener mutes itself while
+`speaking.lock` holds, so that blind spell is by design. A gap the rows do not cover
+gets no such name and is still reported as unheard time.
 A fully heard day adds nothing; a readable log with no row in the window reports
 the whole day unheard, and an unreadable log prints `unheard UNKNOWN (audio log
 unreadable)` rather than zero. The stale-row `UNKNOWN` line carries the same
