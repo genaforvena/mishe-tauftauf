@@ -627,7 +627,13 @@ sits in tier 2 with `max_parallel` 1 in every role. Its limits are 1000 requests
 tokens a day, so expect 429 cool-offs. The service is ad-funded (it may put sponsored offers into model
 context), says it may retain prompts, and runs DeepSeek V4.1 Flash. Keep or retire by 2027-01-07 on the
 routing ledger's yield share for `omp:kado/kado:-`; retiring means removing the route rows, the key,
-the provider block and the `engine_omp._API_KEY_ENV` entry.
+the provider block and the `engine_omp._API_KEY_ENV` entry. Read the share at the attempt level,
+not from `event=outcome` rows alone: the ledger closes a selection that fails before any tool call
+with a `fallback` row and no `outcome` row. Measured 2027-01-01 14:12Z, all-time: 40 selects =
+5 outcomes (4 yielded) + 35 fallbacks, every fallback since 2026-12-31T16:13:25Z carrying
+`429 ... Kado Holidays Usage credit balance is exhausted`. Outcome-only yield share would read
+4/5 = 80%; attempt-level share is 4/40 = 10%, and no usable trial evidence has accrued since the
+credit was exhausted (note: `SITE_HOME/artifacts/research-methods-kado-trial-20270101.md`).
 
 ## RouterAI, pay-as-you-go (set up 2026-12-31)
 
