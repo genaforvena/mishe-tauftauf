@@ -70,6 +70,36 @@ def test_listed_posts_are_not_duplicated():
     assert text.count("[One](https://dev.to/u/one)") == 2  # list line and conversation line
 
 
+def test_a_2027_dated_row_counts_as_listed():
+    # Mutation: match list rows by the hard-coded "- 2026-" prefix -> a post
+    # dated 2027 is treated as missing and appended again on every rebuild
+    # (2027-01-01: the live index held 797 rows for 757 posts).
+    page = (
+        "- 2026-01-01 — [One](https://dev.to/u/one) — tag\n"
+        "- 2027-01-01 — [Three](https://dev.to/u/three) — tag\n\n"
+        "**Conversations (biggest first, reader comments):**\n\n"
+        "- [One](https://dev.to/u/one) — 2 reader comments\n")
+    articles = [a for a in ARTICLES if a["published"]]
+    text, added = refresh.rebuild(page, articles, COUNTS, "2027-01-01")
+    assert added == 1  # only Two is missing; Three's 2027 row is already listed
+    assert text.count("- 2027-01-01 — [Three](https://dev.to/u/three) — tag") == 1
+
+
+def test_duplicate_dated_rows_collapse_to_one():
+    # Mutation: keep every dated row as written -> a page that already holds a
+    # duplicate stays duplicated on every rebuild (40 duplicate rows observed).
+    page = (
+        "- 2026-01-01 — [One](https://dev.to/u/one) — tag\n"
+        "- 2026-01-03 — [Three](https://dev.to/u/three) — tag\n"
+        "- 2026-01-03 — [Three](https://dev.to/u/three) — tag\n\n"
+        "**Conversations (biggest first, reader comments):**\n\n"
+        "- [One](https://dev.to/u/one) — 2 reader comments\n")
+    articles = [a for a in ARTICLES if a["published"]]
+    text, added = refresh.rebuild(page, articles, COUNTS, "2026-01-05")
+    assert added == 1  # only Two is missing
+    assert text.count("- 2026-01-03 — [Three](https://dev.to/u/three) — tag") == 1
+
+
 def test_post_sharing_a_title_with_a_listed_one_is_added():
     # Mutation: key "listed" on the title -> the second post of a title pair is
     # never listed, though the account holds both.
