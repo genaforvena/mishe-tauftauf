@@ -125,3 +125,16 @@ def test_contradictory_snapshot_is_unknown_not_green(tmp_path):
     assert code == 3
     assert message.startswith("UNKNOWN:")
     assert "not GREEN" in message
+
+
+def test_redmi10_lost_interior_receipt_is_red_on_its_own_lane(tmp_path):
+    body = tmp_path / "android-body"
+    write_batched_lane(body, [
+        ["1 100 a", "2 100 bb"],
+        ["3 105 ccc", "4 105 dddd"],
+        ["5 110 eeeee", "6 110 ffffff"],
+    ], omit_receipt=1, node="redmi10")
+    code, message = check.evaluate(body, "redmi10")
+    assert code == 2
+    assert message.startswith("RED: 2 interior rows unpaired in lane for redmi10")
+    assert check.main(["--home", str(body), "--node", "redmi10"]) == 2

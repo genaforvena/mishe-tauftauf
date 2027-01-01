@@ -1418,7 +1418,7 @@
         ],
         "wake_on": "state"
       },
-      "covers": "whether the Bose capture path through gbt strands while the listener holds its FIFO (gbt row 4.5 recovers an external card-profile reset with bounded blind re-selects; when they run out the bridge keeps the listener attached with no EOF and publishes capture_error/capture_flowing:false in ~/.config/goluboytooth/stream-status, so nothing transcribes and only a journal reader notices): reads audio-listener-status.json and stream-status together. GREEN when the listener is not holding the bridge FIFO (camera fallback or SUSPENDED; idle, not a health claim) or when the FIFO is held and the bridge status is fresh with capture_flowing true, no capture_error and a headset-* card_profile. UNKNOWN when either status is missing, stale or malformed, or on the first unhealthy sample (confirmation window). RED when the listener holds the FIFO and the bridge fault (capture_error non-null, capture_flowing false, or a non-capture card_profile) persists across two runs; the RED wakes speaker to ask gbt's owner (breaker) to act",
+      "covers": "whether the Bose capture path through gbt strands while the listener holds its FIFO (gbt row 4.5 recovers an external card-profile reset with bounded blind re-selects; when they run out the bridge keeps the listener attached with no EOF and publishes capture_error/capture_flowing:false in ~/.config/goluboytooth/stream-status, so nothing transcribes and only a journal reader notices): reads audio-listener-status.json and stream-status together. GREEN when the listener is not holding the bridge FIFO (camera fallback or SUSPENDED) and the bridge's fresh status shows link connected with a2dp_sink_available true and an a2dp-sink card_profile (or link not connected: speaker off is gbt-speaker-usage's reading), or when the FIFO is held and the bridge status is fresh with capture_flowing true, no capture_error and a headset-* card_profile. UNKNOWN when either status is missing, stale or malformed, or on the first unhealthy sample (confirmation window). RED when the listener holds the FIFO and the bridge fault (capture_error non-null, capture_flowing false, or a non-capture card_profile) persists across two runs, or when the listener is idle from the FIFO and a fresh connected bridge reports a2dp_sink_available false or a non-a2dp-sink card_profile on two runs (the 04:27-08:52Z 2027-01-01 narrowband loss); the RED wakes speaker to ask gbt's owner (breaker) to act",
       "replaces": []
     },
     {
@@ -3260,6 +3260,29 @@
       "resolver": "discover",
       "replaces": [],
       "covers": "the note3 delivered lane has no interior gap: no run of delivered rows whose host receipt is missing from writes.jsonl. GREEN when every delivered row is owned by a receipt or is a host-written head row, RED when an interior gap exists (one per check run, names the count), UNKNOWN when the queue or journal is unreadable."
+    },
+    {
+      "name": "redmi10-body-interior-rows",
+      "command": [
+        "{python}",
+        "{repo}/checks/body-interior-rows.py",
+        "--home",
+        "{home}",
+        "--node",
+        "redmi10"
+      ],
+      "every": 300,
+      "timeout": 120,
+      "max_age": 900,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "discover",
+      "replaces": [],
+      "covers": "the redmi10 delivered lane has no interior gap: no run of delivered rows whose host receipt is missing from writes.jsonl. GREEN when every delivered row is owned by a receipt or is a host-written head row, RED when an interior gap exists (one per check run, names the count), UNKNOWN when the queue or journal is unreadable. Five historical runs (162 rows) from 2026-10-15 to 2026-12-16 predate this duty and stand as a known RED, like the note3 batch; a count above 162 or a new run is a new loss."
     },
     {
       "name": "novice-unaided",
