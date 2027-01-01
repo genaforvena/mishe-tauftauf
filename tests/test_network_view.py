@@ -20,8 +20,40 @@ def load(path, name):
     return mod
 
 
+import pytest
+
 sys.path.insert(0, str(REPO / "tools"))
 view = load(REPO / "tools" / "network_view.py", "network_view_under_test")
+
+
+@pytest.fixture(autouse=True)
+def isolated_site(tmp_path, monkeypatch):
+    """Point the view's default site files at an empty test site, never the live one.
+
+    The view binds SITE from MISHE_SEED_HOME at import; every test that calls draw() otherwise
+    reads the live probe/router/device logs and runs journal lookups for live device silences
+    (five pane-layout tests spent ~8-12 s each there, and their outcome varied with host data).
+    """
+    network = tmp_path / "network"
+    network.mkdir()
+    monkeypatch.setattr(view, "SITE", tmp_path)
+    monkeypatch.setattr(view, "SITE_PATH", tmp_path)
+    monkeypatch.setattr(view, "PROBE", network / "probe.jsonl")
+    monkeypatch.setattr(view, "TRANSFER_RUN_FILE", network / "transfer-run.json")
+    monkeypatch.setattr(view, "WINDOW_STATE", network / "window.json")
+    monkeypatch.setattr(view, "_PAUSE_FILE", network / "pause-cache.json")
+    monkeypatch.setattr(view, "ROUTER_LOG", network / "router.jsonl")
+    monkeypatch.setattr(view, "WIFI_RATE_STEP_STATE", network / "link-rate-steps.json")
+    monkeypatch.setattr(view, "EGRESS_FILES",
+                        [tmp_path / "health" / f"egress-{client}.json" for client in view.EGRESS_CLIENTS])
+    monkeypatch.setattr(view, "DEVICES_LOG", network / "devices.jsonl")
+    monkeypatch.setattr(view, "ENDPOINT_RTT_LOG", network / "endpoint-rtt.jsonl")
+    monkeypatch.setattr(view, "DIRECT_HANDSHAKE_LOG", network / "direct-handshake.jsonl")
+    monkeypatch.setattr(view, "SINGBOX_LOG", tmp_path / "analysis" / "router-singbox-stream.log")
+    monkeypatch.setattr(view, "SINGBOX_STATUS", tmp_path / "analysis" / "router-singbox-stream.status.json")
+    # draw() would otherwise run a live 10 MB tunnel/direct speed pair on the first draw test.
+    monkeypatch.setattr(view, "transfer_line",
+                        lambda **kwargs: "tunnel 5.97 MB/s vs direct 19.8 MB/s")
 
 
 def test_view_verdict_down_when_no_secure_site_answers():
