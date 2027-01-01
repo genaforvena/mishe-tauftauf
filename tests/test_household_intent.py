@@ -52,6 +52,7 @@ def test_a_chat_call_is_a_spoken_reply_not_a_wake_and_is_logged(tmp_path):
     rows = [json.loads(line) for line in (tmp_path / hi.LOG_PATH).read_text().splitlines()]
     assert rows[-1]["intent"] == "chat" and rows[-1]["model"] == hi.MODEL
     assert rows[-1]["latency_s"] == 1.4 and rows[-1]["action"] == "speak"
+    assert rows[-1]["confidence"] == 0.8
 
 
 def test_a_task_wakes_with_the_stated_task_and_long_lived_confirms(tmp_path):

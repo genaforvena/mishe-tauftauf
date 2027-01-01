@@ -14,10 +14,12 @@ gbt's site home; a speaker link that reads `not-connected` is named as a disconn
 RED, not UNKNOWN, even when no `pw-play` is running because there is no sink for the bridge to
 play to — distinct from a bridge misroute to the default sink), `checks/household-mouth.py` (which output a line actually reached),
 `tools/household_responder.py` (the mouth: Bose first, Note3 fallback),
-`tools/household_call_watcher.py` (sends a call and its text-around-us context heard since the last
-answered call as a DM that wakes the `speaker` mind like any other role), and the `speaker` role's
-interactive omp session (`src/mishe_tauftauf/engine_omp_rpc.py`), which receives new room talk and
-addressed messages as text updates while it is awake and answers through the mouth.
+`tools/household_call_watcher.py` (first asks `tools/household_intent.py` what a call naming Mishe
+needs — fixed device phrases act directly, chat answers aloud, `nothing` stays silent — and only
+`task`, confirmed `long_lived` and `unsure` or failed intent play the "Yes" clip and send the call
+as a DM that wakes the `speaker` mind), and the `speaker` role's interactive omp session
+(`src/mishe_tauftauf/engine_omp_rpc.py`), which receives new room talk and addressed messages as
+text updates while it is awake and answers through the mouth.
 
 
 ## R1 — Volume is controllable and stays where it was set
@@ -48,9 +50,12 @@ installed netaudio had no `volume` subcommand and the installed bridge forced 10
 fresh builds the journal reads `audio: speaker sink found; volume 40%` and a set to 35% reached
 the sink within one verify pass.
 
-Mishe's side: a spoken request reaches the `speaker` mind through the call watcher's DM
-with its text-around-us context; the answering mind sets the level with `netaudio volume N`,
-and a live set reaches the sink within one verify pass. There is no fixed volume ceiling:
+Mishe's side: fixed volume phrases ("громче", "тише", "громкость N") are System 0 and the call
+watcher applies them directly with `netaudio volume N` without waking a mind; so is any request the
+intent step labels `device`. A request it labels `task` reaches the `speaker` mind through the call
+watcher's DM with its text-around-us context; the answering mind sets the level with
+`netaudio volume N`, and a live set reaches the sink within one verify pass. There is no fixed
+volume ceiling:
 the household asked on 2026-12-20 to drop the earlier 50% cap and have the speaker a bit louder (70% chosen then), so
 the voice follows the level they ask for across the sink's 0..100 range without clamping spoken
 requests to 50.

@@ -17,8 +17,11 @@ Terms used below:
 
 - **Residual**: a case that no System 0 rule settles.
 - **Escalate**: hand a case to a mind (System 2) instead of answering it with a model.
-- **Commit-risk**: the one live System 1 decision. It labels each new commit's risk class (`routine`, `delivery-path`, `dispatch-path`, `ordinary`),
-  advises a mind, and never gates delivery. See [its section](#commit-risk-question-criteria-and-threshold) below.
+- **Commit-risk**: the one live RouterAI System 1 decision. It labels each new commit's risk
+  class (`routine`, `delivery-path`, `dispatch-path`, `ordinary`), advises a mind, and never
+  gates delivery. The speaker call-intent pre-screen is a second rung-shaped decision running
+  on Haiku while RouterAI has no balance; see [the registry](#registry). See
+  [its section](#commit-risk-question-criteria-and-threshold) below.
 - **Ledger**: a JSON-lines log, one row per answer, in the site's `decision-log/` directory (commit-risk writes `commit-risk.jsonl`). Decision
   services append rows; commit-risk pairs outcomes in the same hourly duty pass, rewriting the file atomically without changing row order (see below).
   Every commit-risk writer (the append, the final-label pairing and the outcome fill) holds an exclusive
@@ -117,11 +120,28 @@ when it names one commit.
 Each System 1 decision has a registry entry: its question, its criteria text, the model, a confidence threshold, and a log of every answer. The log
 keeps `outcome` null until a later real outcome is joined, so the threshold is calibrated from evidence, not assumed.
 
-Commit-risk is the only live System 1 entry. It is advisory: it never gates delivery. A missing or failing decision service degrades to the mind path
+Commit-risk is the only live RouterAI System 1 entry. It is advisory: it never gates delivery.
+A missing or failing decision service degrades to the mind path
 and leaves the signal UNKNOWN, but no `escalate` row is written for a commit it did not answer: `record_new` leaves that commit out of the ledger so a
 later pass asks again. Work does not stop. When the service answers but stays below the threshold, or picks the escape option, the row keeps `label:
 null` and records the offered answer as `proposed_label` with its `probabilities`; a mind still reads the commit. Escalation rows written before
 2026-11-30 lack those fields.
+
+A second rung-shaped decision runs beside it: the speaker call-intent pre-screen
+(`tools/household_intent.py`, called from `tools/household_call_watcher.py`) decides what a
+room call needs before any mind wakes or sound plays. Labels are `nothing`, `device`, `chat`,
+`task`, `long_lived` and the escape `unsure`; fixed device phrases are System 0 and call no
+model, and any model failure, timeout or unreadable answer becomes `unsure` and wakes the
+mind as before. Because RouterAI returned HTTP 402 (no balance) on 2027-01-01, the live
+classifier runs on Haiku (`claude-haiku-5-5`, 9 s timeout), an installed mind engine asked
+for one JSON label and a confidence, not a RouterAI typed decision model; it has no
+per-option probabilities and no confidence threshold yet. Every decision (call time, intent,
+action, model, latency, confidence) is logged to
+`SITE/spatial/work/household/intent.jsonl`, later right/wrong verdicts join the row in place,
+and `spatial/work/household/intent.off` is the reversible off switch. The registered
+experiment `speaker-intent-routing` (decision due 2027-01-07) decides from at least 20 judged
+real calls whether it stays live; moving the question to a RouterAI decision model is the
+step a RouterAI top-up enables.
 
 ## Commit-risk: question, criteria and threshold
 
@@ -1239,7 +1259,7 @@ standalone `--write` measurement stays opt-in for backfill and replay.
 
 ## Budget view
 
-The live budget pane (`SITE_HOME/operator/budget/budget_view.py`, looped by `budget_pane.sh`) shows the one live System 1 entry's daily call cap and
+The live budget pane (`SITE_HOME/operator/budget/budget_view.py`, looped by `budget_pane.sh`) shows the RouterAI System 1 entry's daily call cap and
 spend under `SYSTEM ONE DECISION BUDGET`. It reads only `engine/budget.json` -> `routerai.decision`, which the budget producer writes from the
 decision provider's config and ledger. The view computes no budget: a missing, stale or malformed row reads UNKNOWN, STALE or MALFORMED and shows no
 live numbers, and it never reads or prints the provider key. `spend` is reserved decision cost from the ledger, not the shared RouterAI key balance;

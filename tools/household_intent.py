@@ -155,6 +155,9 @@ def decision_row(decision: dict, call_t: float, now: float) -> dict:
     row = {"t": round(now, 3), "call_t": round(call_t, 3), "intent": decision["intent"],
            "action": decision["action"], "model": decision.get("model"),
            "latency_s": decision.get("latency_s")}
+    conf = decision.get("confidence")
+    if isinstance(conf, (int, float)) and not isinstance(conf, bool):
+        row["confidence"] = round(float(conf), 3)
     if decision.get("reply"):
         row["reply"] = decision["reply"]
     if decision.get("task"):
