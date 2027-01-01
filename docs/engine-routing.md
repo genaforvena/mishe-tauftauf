@@ -620,20 +620,15 @@ shows the dead-claude login had already caused 127 spill selects before the
 router dead-login block reached the pin, which is why `budget-claude` stays
 UNKNOWN rather than a working safety net.
 
-## Kado free candidate (added 2026-12-31)
+## Kado free candidate (retired 2027-01-01)
 
-`omp` model `kado/kado` (provider in `~/.omp/agent/models.yml`, key `KADO_API_KEY` in the route env)
-sits in tier 2 with `max_parallel` 1 in every role. Its limits are 1000 requests and 2M effective
-tokens a day, so expect 429 cool-offs. The service is ad-funded (it may put sponsored offers into model
-context), says it may retain prompts, and runs DeepSeek V4.1 Flash. Keep or retire by 2027-01-07 on the
-routing ledger's yield share for `omp:kado/kado:-`; retiring means removing the route rows, the key,
-the provider block and the `engine_omp._API_KEY_ENV` entry. Read the share at the attempt level,
-not from `event=outcome` rows alone: the ledger closes a selection that fails before any tool call
-with a `fallback` row and no `outcome` row. Measured 2027-01-01 14:12Z, all-time: 40 selects =
-5 outcomes (4 yielded) + 35 fallbacks, every fallback since 2026-12-31T16:13:25Z carrying
-`429 ... Kado Holidays Usage credit balance is exhausted`. Outcome-only yield share would read
-4/5 = 80%; attempt-level share is 4/40 = 10%, and no usable trial evidence has accrued since the
-credit was exhausted (note: `SITE_HOME/artifacts/research-methods-kado-trial-20270101.md`).
+The `omp` model `kado/kado` was retired in `88f69917a`: its free credit was permanently exhausted
+(35 consecutive `credit balance exhausted` fallbacks since 2026-12-31 16:13Z; attempt-level yield
+share 4/40 = 10%). The code no longer has a `kado` entry in `engine_omp._API_KEY_ENV`, and the route
+rows in the site home were removed. The decision and its evidence are in
+`SITE_HOME/artifacts/research-methods-kado-trial-20270101.md`. Reverting `88f69917a` restores the route
+in code, but the credit would still need to be topped up. When you read a free candidate's yield share,
+use attempt-level selects (fallbacks included), not `event=outcome` rows alone.
 
 ## RouterAI, pay-as-you-go (set up 2026-12-31)
 

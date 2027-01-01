@@ -116,7 +116,9 @@ regenerated, and it exits non-zero.
 
 `mishe signal register NAME --subscribers ...` regenerates the units the same way when the
 subscriber list changes, and takes the same `--unit-dir`/`--no-systemctl` scratch flags; a
-re-register with an unchanged list writes no units.
+re-register with an unchanged list writes no units. The registration is written either way. If the
+unit directory belongs to another site or to no bound site, the register warns that the units were not
+regenerated and still exits 0; any other regeneration failure exits non-zero.
 
 Retiring removes the signal's registration, its stored reading and the unit's
 memory record (`NAME.memory.json`, the memory floor its last run left under);
