@@ -4538,3 +4538,40 @@ def test_outage_names_whether_the_boot_log_was_kept():
     assert "boot log could not be kept" in failed and "UNKNOWN" in failed, failed
     plain = view.outage_lines(data, reboots=[reboot])[0]
     assert "boot log" not in plain, plain
+
+
+def _lease_row(ts, host, ip, ok=True):
+    return {"ts": ts, "ok": ok, "leases": [{"host": host, "ip": ip}] if ip else []}
+
+
+def test_lease_move_says_same_device_moved_without_showing_addresses():
+    now = 1_798_842_854.0
+    rows = [
+        _lease_row(now - 7200, "iPad", "192.168.8.235"),
+        _lease_row(now - 3600, "iPad", "192.168.8.235"),
+        _lease_row(now - 1800, "iPad", "192.168.8.201"),
+        _lease_row(now - 600, "iPad", "192.168.8.201"),
+    ]
+    text = view.lease_move_text("iPad-Rozalia", now, rows=rows)
+    assert text.startswith("moved to a new address at "), text
+    assert "192.168" not in text, text
+
+
+def test_lease_move_is_silent_when_address_never_changed_or_read_failed():
+    now = 1_798_842_854.0
+    steady = [_lease_row(now - 600 * k, "iPad", "192.168.8.201") for k in range(4)]
+    assert view.lease_move_text("iPad-Rozalia", now, rows=steady) == ""
+    # A failed read and a read with no lease for the device are skipped, not counted as moves.
+    gappy = [_lease_row(now - 900, "iPad", "192.168.8.201"),
+             _lease_row(now - 800, "iPad", "192.168.8.201", ok=False),
+             _lease_row(now - 700, "Redmi-10", "192.168.8.203"),
+             _lease_row(now - 600, "iPad", "192.168.8.201")]
+    assert view.lease_move_text("iPad-Rozalia", now, rows=gappy) == ""
+
+
+def test_lease_move_older_than_a_day_is_not_named():
+    now = 1_798_842_854.0
+    old = [_lease_row(now - 3 * 86400, "Redmi-10", "192.168.8.203"),
+           _lease_row(now - 2 * 86400, "Redmi-10", "192.168.8.210"),
+           _lease_row(now - 2 * 86400 + 600, "Redmi-10", "192.168.8.210")]
+    assert view.lease_move_text("Redmi-10", now, rows=old) == ""

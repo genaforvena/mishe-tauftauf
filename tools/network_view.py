@@ -1132,6 +1132,45 @@ def router_rows():
     return nb.decode_router_rows(text)
 
 
+LEASE_MOVE_WINDOW_S = 24 * 3600  # a device that changed address within a day says so in the window
+
+
+def _lease_host_matches(host, name):
+    """Whether a DHCP lease hostname is this device: the full label, or its first word (iOS's short name)."""
+    have = "".join(ch for ch in str(host or "").lower() if ch.isalnum())
+    want = "".join(ch for ch in str(name).lower() if ch.isalnum())
+    first = re.split(r"[^a-z0-9]+", str(name).lower().strip())[0]
+    return bool(have) and have in (want, first)
+
+
+def lease_move_text(name, now=None, rows=None):
+    """'moved to a new address at HH:MMZ' when the router's lease for this device changed within a day.
+
+    The same device keeps its label while DHCP hands it another address (the iPad's private MAC
+    rotates). The addresses themselves are not shown: only that it moved, and when. A read with
+    no lease for the device is skipped, not counted as a move; fewer than two distinct leases
+    in the window say nothing. Returns "" when there is nothing to say.
+    """
+    now = time.time() if now is None else now
+    rows = router_rows() if rows is None else rows
+    seen = []  # (ts, address) each time the lease address changes, across good reads
+    for row in rows:
+        leases = row.get("leases") if row.get("ok") else None
+        if not isinstance(leases, list):
+            continue
+        ip = next((lease["ip"] for lease in leases
+                   if isinstance(lease, dict) and lease.get("ip")
+                   and _lease_host_matches(lease.get("host"), name)), None)
+        if ip is not None and (not seen or seen[-1][1] != ip):
+            seen.append((row["ts"], ip))
+    if len(seen) < 2:
+        return ""
+    moved_at = seen[-1][0]
+    if moved_at > now or now - moved_at > LEASE_MOVE_WINDOW_S:
+        return ""
+    return f"moved to a new address at {nb.since_clock(moved_at, now)}"
+
+
 FROZEN_READS = 6  # a client identical across this many good reads is worth a look
 
 
@@ -2116,6 +2155,11 @@ def devices_line(now=None):
             day_trend = device_day_trend_text(rows, name, now)
             if day_trend:
                 trends.append(day_trend)
+            # Same device, new address: the DHCP lease moved. A trend clause, not the head, so the
+            # pane cut keeps the loss and latency a reader needs first.
+            moved = lease_move_text(name, now)
+            if moved:
+                trends.append(f"{name} {moved}")
             # A lossy device is the one a reader must see before a healthy one fits in the
             # same narrow row: at 80 columns live 2026-12-22 10:21Z the prefix cut kept
             # android off Wi-Fi and healthy Redmi-10, and hid iPad-Rozalia at 85/75% loss.
