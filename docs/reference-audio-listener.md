@@ -156,7 +156,10 @@ transcript would otherwise look like a quiet room. When the call watcher logged 
 point at the call path: inside the 660-second reply grace window it says no line yet (a
 spoken answer can take several minutes, observed up to about 10 minutes after a call), and
 after the window it says no line followed after the reply window, not a fault of the call
-path. With no such call in the window (or an
+path. When the call watcher instead logged its own `silent` decision for that heard call (an
+`action` of `silent` with an `intent`, keyed by the call's time), the reason names that judged
+silence, the intent, and says "a judged silence, not a call-path fault": a call the watcher
+chose not to answer is a decision, not a broken path. With no such call in the window (or an
 unreadable transcript) the reason names when and where the last line in
 the retained log played (UTC time, dated when not today, target and age), or says there is no
 line in the retained log, and ends "quiet room, nothing to judge, not a fault" so a quiet evening
