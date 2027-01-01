@@ -620,8 +620,9 @@ Ilya's and Rozalia's Telegram. The call router reads the same list, so Mishe can
 
 Ilya and Rozalia agreed to a trial that tells voices apart without naming anyone. The speech worker
 compares 2-second stretches with a local model (`~/.mesh/models/redimnet2-plus/redimnet2-plus.onnx`,
-SHA-256 `06e28a36296921f6bef9eb9bbfa7c56db4322f07cb2b8bc6fc94d136f4a4ee7f`, from the Hugging Face repo
-`chrissmartin/redimnet2-plus-onnx`) and marks transcript rows `[A]`, `[B]`, `[A+B]`. Voice centroids stay
-in the worker's memory and are dropped after ten minutes of silence. Removing the model file and
-restarting the listener turns the marks off. On 2027-01-04 the marks are kept or removed, by whether they
-matched who was really talking.
+SHA-256 `06e28a36296921f6bef9eb9bbfa7c56db4322f07cb2b8bc6fc94d136f4a4ee7f`, from the Hugging Face
+repo `chrissmartin/redimnet2-plus-onnx`) and marks transcript rows with letters: `[A]`, `[B]`, then
+`[C]` to `[F]` for further voices, `[?]` past six voices, and combinations such as `[A+B]` when
+several voices speak in one stretch. Voice centroids stay in the worker's memory and are dropped
+after ten minutes of silence. Removing the model file and restarting the listener turns the marks
+off. On 2027-01-04 the marks are kept or removed, by whether they matched who was really talking.
