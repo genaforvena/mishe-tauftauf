@@ -103,6 +103,16 @@
    "decision": "routerai/tencent/hy4.1-flash is a tier-2 candidate admitted only while budget.json holds a fresh RouterAI balance of at least 0.1 credits. The account was empty at setup and had not answered a request; after the first top-up, check its first routing-ledger outcomes and keep or retire it by 2027-01-31.",
    "consumer_or_evidence": "Engine routing tier-2 candidate; budget.json routerai balance and routing ledger outcomes.",
    "paths": []
+  },
+  {
+   "id": "speaker-intent-routing",
+   "owner": "speaker",
+   "started": "2027-01-01",
+   "decision_due": "2027-01-07",
+   "status": "running",
+   "decision": "Owner request 2027-01-01 (steward DM #318727): before waking a full speaker mind, decide from recent room talk what a call needs - nothing, a System 0 device command, quick chat by a small model, a one-off speaker-mind task, or a long-lived task confirmed aloud before handoff - and fall back to today's wake on uncertainty, failure or slowness. Build live on household_call_watcher's one call path, log every call (time, intent, action, model, latency, later right/wrong) to SITE/spatial/work/household/intent.jsonl, and keep a reversible off switch. RouterAI Jev returned HTTP 402 (no balance) at 2027-01-01 05:07Z, so the live classifier must use an available measured model (Haiku has quota) or wait for a top-up; keep the model choice on measured latency. Review by 2027-01-07 with >=20 real routed calls judged right or wrong, including latency and wake share; keep, revise (e.g. thresholds/labels) or retire and tell the owner what misrouted. Replaces the retired 2026-12-31 front-reply trial (05c473e11).",
+   "consumer_or_evidence": "tools/household_call_watcher.py call path; SITE/spatial/work/household/intent.jsonl; initiatives speaker-intent-routing-live (due 2027-01-03) and speaker-intent-routing-judged (due 2027-01-07).",
+   "paths": []
   }
  ]
 }
