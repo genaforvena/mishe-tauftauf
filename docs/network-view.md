@@ -374,9 +374,14 @@ also refreshes the cached line; a failed one keeps the older number.
   gets an indented line with that duty's own first reason, cut to one
   line at a word boundary, for at most three clients, so an UNKNOWN or RED client says why it is
   not GREEN (for example "the client could not be reached: …"). When that client is still in the
-  newest recorded router read, the line instead names the fact a household can see for itself —
-  `may be asleep (on Wi-Fi at -29 dBm); not answering ssh` — because an associated device
-  that has gone to sleep and a real connectivity fault produce the same `No route to host`. An
+  newest recorded router read, the line instead names the fact a household can see for itself,
+  cross-checked against the newest fresh per-device ping reading: a client that answered its
+  latest LAN ping reads `awake, ssh not answering (on Wi-Fi at -29 dBm; LAN reply 2 min ago)`,
+  while a silent one reads `may be asleep, ssh not answering (Wi-Fi -29 dBm; LAN reply 4.2 h ago)`
+  with the age of its last LAN reply, because an associated device that has gone to sleep and a
+  real connectivity fault produce the same `No route to host`. Without a fresh ping reading (or
+  when it never answered in the retained log) it keeps the older
+  `may be asleep (on Wi-Fi at -29 dBm); not answering ssh`. An
   older read (over 15 minutes) or a failed read (`ok` false) is not used for that, so a stale or
   failed listing cannot explain a live fault. Device names match the way the view matches them:
   case and punctuation do not matter. UNKNOWN when the file is missing, unreadable or over 15 minutes old.

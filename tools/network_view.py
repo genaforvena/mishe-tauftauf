@@ -1653,6 +1653,72 @@ def wifi_presence(now=None, path=ROUTER_LOG):
     return out
 
 
+REASON_CLIENTS = 3       # at most this many non-GREEN clients get their cause spelled out
+REASON_CHARS = 70        # one cause per line, so the window keeps its width
+
+
+def device_ping_presence(now=None, path=None):
+    """plain_name -> (answered_now, last_answered_ts) from the newest fresh per-device ping reading.
+
+    Lets the EXIT NODE row say whether a client that does not answer ssh is awake on the LAN or
+    asleep: a device that answered the newest LAN ping is awake and its ssh is the failure, while
+    a silent one may be asleep and the last reply says how long it has been quiet. A missing,
+    unreadable or stale ping log means no evidence ({}), never "asleep".
+    """
+    now = time.time() if now is None else now
+    path = DEVICES_LOG if path is None else path
+    try:
+        rows_ = nb.read_device_ping_rows(path)
+    except (OSError, ValueError):
+        return {}
+    devices, _age, problem = nb.device_ping_sample(rows_, now)
+    if problem or not devices:
+        return {}
+    last_ok = {}
+    for row in rows_:
+        if not isinstance(row, dict) or not nb._nonnegative_number(row.get("ts")):
+            continue
+        ts = row["ts"]
+        if ts > now:
+            continue
+        for dev, result in (row.get("devices") or {}).items():
+            if isinstance(result, dict) and nb.device_ping_answered(result):
+                last_ok[dev] = ts
+    return {plain_name(dev): (nb.device_ping_answered(result), last_ok.get(dev))
+            for dev, result in devices.items() if isinstance(result, dict)}
+
+
+def _reply_age(seconds, now):
+    """`just now` under a minute, otherwise the covered span plus `ago`."""
+    return "just now" if seconds < 60 else f"{covered(max(seconds, 0))} ago"
+
+
+def _wifi_sleep_clause(dbm, ping, now):
+    """The indented EXIT NODE clause for a silent client still on Wi-Fi, or its fallback text.
+
+    `ping` is the client's (answered_now, last_answered_ts) from device_ping_presence, or None.
+    """
+    if ping is not None:
+        awake, last_ok = ping
+        if awake and last_ok is not None:
+            return (f"awake, ssh not answering (on Wi-Fi at {dbm} dBm; "
+                    f"LAN reply {_reply_age(now - last_ok, now)})")
+        if last_ok is not None:
+            return (f"may be asleep, ssh not answering (Wi-Fi {dbm} dBm; "
+                    f"LAN reply {_reply_age(now - last_ok, now)})")
+    return f"may be asleep (on Wi-Fi at {dbm} dBm); not answering ssh"
+
+
+def _bounded_words(text, limit=REASON_CHARS):
+    """`text` cut to `limit` characters at a word boundary, broader cut marked with an ellipsis."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1]
+    space = cut.rfind(" ")
+    return (cut[:space] if space > 0 else cut) + "…"
+
+
 def exit_entries(now, paths):
     """One entry per client across the per-client files, plus the oldest reading's age in minutes.
 
@@ -1691,13 +1757,15 @@ def exit_entries(now, paths):
     return entries, ages
 
 
-def exit_line(now=None, paths=None, presence=None):
+def exit_line(now=None, paths=None, presence=None, ping=None):
     """EXIT NODE in plain words: each client's tailscale exit-node state from the egress duties' files.
 
     Read-only. A missing, unreadable or stale file is UNKNOWN, never a calm all-GREEN. A client that
     is still in the Wi-Fi listing while it does not answer is explained that way: the duty's ssh
     detail (`No route to host`) reads like a fault, but an associated client that is simply asleep
-    looks the same, and the household sees its name in the Wi-Fi line right above.
+    looks the same, and the household sees its name in the Wi-Fi line right above. The per-device
+    ping log separates the two: a client that answered its latest LAN ping is awake and its ssh is
+    what fails, while a silent one may be asleep and says how long since its last LAN reply.
     """
     now = time.time() if now is None else now
     entries, ages = exit_entries(now, EGRESS_FILES if paths is None else paths)
@@ -1719,21 +1787,18 @@ def exit_line(now=None, paths=None, presence=None):
     tail = f"; oldest {max(ages):.0f} min old" if ages else ""
     lines = [f"{head}: " + ", ".join(states) + tail]
     wifi = (wifi_presence(now) if presence is None else presence) if bad else {}
+    pings = (device_ping_presence(now) if ping is None else ping) if bad else {}
     for e in bad[:REASON_CLIENTS]:
         name = e["client"][:24]
         dbm = wifi.get(plain_name(name))
         if dbm is not None:
-            lines.append(" " * 17 + f"{name} {e['state']}: may be asleep (on Wi-Fi at {dbm} dBm); "
-                                    "not answering ssh")
+            clause = _wifi_sleep_clause(dbm, pings.get(plain_name(name)), now)
+            lines.append(" " * 17 + f"{name} {e['state']}: {_bounded_words(clause)}")
             continue
         why = first_reason(e)
         if why:
             lines.append(" " * 17 + f"{name} {e['state']}: {why}")
     return "\n".join(lines)
-
-
-REASON_CLIENTS = 3       # at most this many non-GREEN clients get their cause spelled out
-REASON_CHARS = 70        # one cause per line, so the window keeps its width
 
 
 ADB_ABSENT = re.compile(r"adb: device '[^']*' not found")
@@ -1756,11 +1821,7 @@ def plain_reason(text):
 def first_reason(result):
     """The producer's own words for a non-GREEN client, one line, bounded; '' when it gave none."""
     for reason in result.get("reasons") or []:
-        text = plain_reason(" ".join(str(reason).split()))
-        if len(text) > REASON_CHARS:
-            cut = text[:REASON_CHARS - 1]
-            space = cut.rfind(" ")
-            text = (cut[:space] if space > 0 else cut) + "…"
+        text = _bounded_words(plain_reason(" ".join(str(reason).split())))
         if text:
             return text
     return ""

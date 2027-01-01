@@ -88,7 +88,7 @@ def test_a_client_still_on_wifi_is_explained_that_way(tmp_path):
         {"client": "imac-rozalia", "state": "UNKNOWN",
          "reasons": ["the client could not be reached: ssh: connect to host 192.168.8.214 port 22: No route to host"]},
     ])
-    detail = view.exit_line(now=now, paths=[path], presence={"imacrozalia": -29}).split("\n")[1]
+    detail = view.exit_line(now=now, paths=[path], presence={"imacrozalia": -29}, ping={}).split("\n")[1]
     assert "imac-rozalia UNKNOWN: may be asleep (on Wi-Fi at -29 dBm)" in detail
     assert "not answering ssh" in detail
     assert "No route to host" not in detail
@@ -108,6 +108,63 @@ def test_an_absent_phone_is_plain_words_without_its_serial(tmp_path):
     detail = view.exit_line(now=now, paths=[path], presence={}).split("\n")[1]
     assert detail.strip() == "note3 UNKNOWN: the phone is not connected over USB"
     assert "4d00553d61ab90b7" not in detail
+
+
+def test_a_client_that_answered_its_lan_ping_is_called_awake_not_asleep(tmp_path):
+    # Live 2027-01-01 07:42Z: iMac-Rozalia answered a LAN ping (0% loss, REACHABLE) between two
+    # egress runs that both failed ssh. Saying "may be asleep" then hides that ssh is the fault.
+    path, now = write(tmp_path, [
+        {"client": "mesh-home", "state": "GREEN"},
+        {"client": "imac-rozalia", "state": "UNKNOWN",
+         "reasons": ["the client could not be reached: ssh: connect to host 192.168.8.214 port 22: No route to host"]},
+    ])
+    detail = view.exit_line(now=now, paths=[path], presence={"imacrozalia": -27},
+                            ping={"imacrozalia": (True, now - 120)}).split("\n")[1]
+    assert "imac-rozalia UNKNOWN: awake, ssh not answering" in detail
+    assert "-27 dBm" in detail and "LAN reply 2 min ago" in detail
+    assert "may be asleep" not in detail
+    assert len(detail) <= 17 + 24 + 2 + view.REASON_CHARS
+
+
+def test_a_silent_client_names_its_last_lan_reply_age(tmp_path):
+    path, now = write(tmp_path, [
+        {"client": "imac-rozalia", "state": "UNKNOWN",
+         "reasons": ["the client could not be reached: ssh: connect to host 192.168.8.214 port 22: No route to host"]},
+    ])
+    detail = view.exit_line(now=now, paths=[path], presence={"imacrozalia": -27},
+                            ping={"imacrozalia": (False, now - 4.2 * 3600)}).split("\n")[1]
+    assert "may be asleep, ssh not answering" in detail
+    assert "-27 dBm" in detail and "LAN reply 4.2 h ago" in detail
+    assert len(detail) <= 17 + 24 + 2 + view.REASON_CHARS
+
+
+def test_lan_reply_under_a_minute_reads_just_now(tmp_path):
+    path, now = write(tmp_path, [
+        {"client": "imac-rozalia", "state": "UNKNOWN",
+         "reasons": ["the client could not be reached: ssh: connect to host 192.168.8.214 port 22: No route to host"]},
+    ])
+    detail = view.exit_line(now=now, paths=[path], presence={"imacrozalia": -27},
+                            ping={"imacrozalia": (True, now - 10)}).split("\n")[1]
+    assert "LAN reply just now" in detail
+
+
+def test_device_ping_presence_reads_fresh_log_and_rejects_stale(tmp_path):
+    log = tmp_path / "devices.jsonl"
+    now = 2_000_000.0
+    rows = [
+        {"ts": now - 600, "devices": {
+            "iMac-Rozalia": {"ok": True, "avg_ms": 2.0, "loss_pct": 0.0},
+            "iPad-Rozalia": {"ok": False, "loss_pct": 100.0, "why": "no reply"}}},
+        {"ts": now - 240, "devices": {
+            "iMac-Rozalia": {"ok": False, "loss_pct": 100.0, "why": "no reply"},
+            "iPad-Rozalia": {"ok": False, "loss_pct": 100.0, "why": "no reply"}}},
+    ]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    got = view.device_ping_presence(now=now, path=log)
+    assert got["imacrozalia"] == (False, now - 600)
+    assert got["ipadrozalia"] == (False, None)
+    assert view.device_ping_presence(now=now + view.nb.DEVICE_PING_MAX_AGE_S + 1, path=log) == {}
+    assert view.device_ping_presence(now=now, path=tmp_path / "absent.jsonl") == {}
 
 
 def test_a_client_not_on_wifi_keeps_its_cause(tmp_path):
