@@ -2896,7 +2896,7 @@ def wifi_quality_line(now=None):
             # denominator the share divides) rides after the verdict so a narrow pane keeps the
             # verdict first, and as its own short clause so it still fits where the longer
             # clauses do not.
-            text += f", {tries_txt} tx/s"
+            text += f", {tries_txt} sends/s"
         # Short form: at 80 columns the hour+verdict leaves ~13 chars, and the
         # 30-char "of attempts failed" was dropped whole live (2026-12-14
         # 12:36Z: 2.4 GHz kept "worse (usual 12.5%)" but lost its 12.5%
@@ -2907,7 +2907,7 @@ def wifi_quality_line(now=None):
 
         garbled = _radio_crc_window(reads, band, now - 3600, now)
         if garbled is None:
-            text += "; RX with CRC UNKNOWN"
+            text += "; received frames with errors UNKNOWN"
         else:
             crc, received, _span = garbled
             share = 100.0 * crc / received
@@ -2926,19 +2926,19 @@ def wifi_quality_line(now=None):
             # radio rejecting more frames (network/wifi-crc-volume-2026-12-19.md).
             rate = crc / _span  # at least 10 min of counters, so this is frames per second
             rate_txt = f"{rate:.1f}" if rate < 1 else f"{rate:.0f}"  # never print a real rate as 0
-            text += f"; RX with CRC {share:.1f}% last hour ({rate_txt}/s rejected)"
+            text += f"; received frames with errors {share:.1f}% last hour ({rate_txt}/s rejected)"
             text += wifi_usuality(rate, _hour_crc_reject_rates(reads, band, now),
                                   lifetime_rx_rate, unit="/s", severity=_wifi_crc_rate_severity)
             if _band_clients_healthy(band, now):
                 text += ", but this band's clients answer"
         if isinstance(per, (int, float)):
-            text += f"; driver TX PER {per:.1f}%"
+            text += f"; sent-frame failure rate (radio driver) {per:.1f}%"
             per_seen = True
             per_check = _per_rests_on_lifetime(reads, band)
             if per_check is not None and (per_worst is None or per_check[1] > per_worst[1]):
                 per_worst = per_check
         else:
-            text += "; driver TX PER UNKNOWN"
+            text += "; sent-frame failure rate (radio driver) UNKNOWN"
         parts.append(text)
     named = {radio.get("band") for radio in last["radios"] if isinstance(radio, dict)}
     for band in nb.EXPECTED_BANDS:
@@ -2951,11 +2951,12 @@ def wifi_quality_line(now=None):
     tail = [f"radio {max(temps)} C" if temps else "radio temperature UNKNOWN"]
     if per_seen:
         if per_worst is not None and per_worst[1] <= PER_AGREE_POINTS:
-            tail.append(f"driver TX PER rests on lifetime attempts (within {PER_AGREE_POINTS:g} "
+            tail.append(f"sent-frame failure rate (radio driver) rests on lifetime attempts "
+                        f"(within {PER_AGREE_POINTS:g} "
                         f"pt of the since-boot share on {per_worst[0]} reads), its averaging "
                         f"window unknown")
         else:
-            tail.append("driver TX PER averaging window unknown")
+            tail.append("sent-frame failure rate (radio driver) averaging window unknown")
     tail.append(f"read {ago:.0f} s ago")
     return "\n".join(parts + ["; ".join(tail)])
 
@@ -5297,7 +5298,7 @@ def _value_first(row, max_cols):
             if " " in core:
                 core = core[:core.rfind(" ")]
             return (core.rstrip() + marker + tail + stale)[:max_cols].rstrip()
-    pieces, room = [], budget - len(core) - 2
+    pieces, room = [], budget - len(core)
     # The head's own remainder comes next: a sparkline ("▇▇  failed in last
     # 10: 0") or the rest of a reading ("TCP segments sent in the last 57 min
     # were retransmissions"). A bar run is a shape and may be shortened; the
@@ -5366,9 +5367,9 @@ def _value_first(row, max_cols):
         if clause in seen:
             continue
         seen.add(clause)
-        if len(clause) + 2 <= room:
+        if len(clause) <= room:
             pieces.append(clause)
-            room -= len(clause) + 2
+            room -= len(clause)
     # Each clause kept its own leading separator ("; ", ", ") from the split,
     # so the row reads as it was written; the head's own remainder had none
     # and is joined with a space, as it stood in the row.

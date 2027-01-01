@@ -3057,7 +3057,7 @@ def _overfull_with_outages(n=40):
             + episodes + [span]
             + ["  WI-FI         8 clients; read 1 s ago"]
             + ["  WI-FI RADIO   2.4 GHz ch 13; read 1 s ago",
-               "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; RX with CRC 40% last hour",
+               "  WI-FI QUALITY 2.4 GHz 22.5% of attempts failed; received frames with errors 40% last hour",
                "                 5 GHz 10.0% of attempts failed; driver's error rate 0.8%",
                "                 radio 59 C; read 1 s ago"]
             + ["  VPN           sing-box running", "  note: closing line"])
@@ -4283,8 +4283,8 @@ def test_narrow_live_frame_keeps_device_ping_upload_and_vpn_over_span_and_rate_s
             "  (over the last 1440 probes in 3.4 days (12-23 01:26Z to 12-26 11:40Z))",
             "  WI-FI         5 clients (2.4 GHz 3; 5 GHz 2); read 34 s ago",
             "  WI-FI RADIO   2.4 GHz ch 13; 5 GHz ch 48; noise -58 dBm; read 75 s ago",
-            "  WI-FI QUALITY 2.4 GHz 27.4% last 55 min, about usual, 4.0 tx/s; read 1 s ago",
-            "                5 GHz 5.4% last 55 min, about usual, 6.3 tx/s",
+            "  WI-FI QUALITY 2.4 GHz 27.4% last 55 min, about usual, 4.0 sends/s; read 1 s ago",
+            "                5 GHz 5.4% last 55 min, about usual, 6.3 sends/s",
             "                rate iPad 2.4GHz 180/146→114/137, since 12-25 16Z",
             "                rate Redmi-10 5GHz 380/433→292/433, since 12-26 07Z",
             "  EXIT NODE     2 of 3 not GREEN: note3 UNKNOWN; oldest 5 min old",

@@ -78,9 +78,9 @@ def test_line_shows_received_garbled_share_last_hour(tmp_path, monkeypatch):
     line = view.wifi_quality_line(now=NOW)
     # 1000 garbled over the 2940 s span is the rejected rate beside the ratio: the share alone
     # moves with how much good traffic the band carried (network/wifi-crc-volume-2026-12-19.md)
-    assert "2.4 GHz" in line and "RX with CRC 10.0% last hour (0.3/s rejected)" in line, line
+    assert "2.4 GHz" in line and "received frames with errors 10.0% last hour (0.3/s rejected)" in line, line
     # the 5 GHz fixture band carries no rx counters: named UNKNOWN, never a quiet radio
-    assert "5 GHz" in line and "RX with CRC UNKNOWN" in line, line
+    assert "5 GHz" in line and "received frames with errors UNKNOWN" in line, line
 
 
 def test_received_garbled_is_unknown_after_a_reboot(tmp_path, monkeypatch):
@@ -91,7 +91,7 @@ def test_received_garbled_is_unknown_after_a_reboot(tmp_path, monkeypatch):
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=NOW)
-    assert "RX with CRC UNKNOWN" in line, line
+    assert "received frames with errors UNKNOWN" in line, line
 
 
 def test_each_band_is_its_own_line_and_carries_the_drivers_frame_loss(tmp_path, monkeypatch):
@@ -105,10 +105,11 @@ def test_each_band_is_its_own_line_and_carries_the_drivers_frame_loss(tmp_path, 
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     lines = view.wifi_quality_line(now=NOW).split("\n")
     assert len(lines) == 3, lines
-    assert lines[0].startswith("2.4 GHz ") and "driver TX PER 3.3%" in lines[0], lines
-    assert lines[1].startswith("5 GHz ") and "driver TX PER 0.1%" in lines[1], lines
+    assert lines[0].startswith("2.4 GHz ") and "sent-frame failure rate (radio driver) 3.3%" in lines[0], lines
+    assert lines[1].startswith("5 GHz ") and "sent-frame failure rate (radio driver) 0.1%" in lines[1], lines
     # the caveat and the age sit on their own trailing line so no band line overflows the pane
-    assert lines[2] == "radio 61 C; driver TX PER averaging window unknown; read 60 s ago", lines
+    assert lines[2] == ("radio 61 C; sent-frame failure rate (radio driver) "
+                        "averaging window unknown; read 60 s ago"), lines
     # a read without the driver's PER keeps the attempts figure, invents no rate, and says UNKNOWN
     # rather than dropping the clause: an absent number must not read as a quiet radio
     rows[-1]["radios"][0]["stats"].pop("tx_per")
@@ -116,7 +117,7 @@ def test_each_band_is_its_own_line_and_carries_the_drivers_frame_loss(tmp_path, 
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     line = view.wifi_quality_line(now=NOW)
     assert "since boot" in line, line
-    assert line.count("driver TX PER UNKNOWN") == 2, line
+    assert line.count("sent-frame failure rate (radio driver) UNKNOWN") == 2, line
 
 
 def test_the_caveat_names_the_lifetime_share_only_when_the_per_matches_it(tmp_path, monkeypatch):
@@ -135,7 +136,8 @@ def test_the_caveat_names_the_lifetime_share_only_when_the_per_matches_it(tmp_pa
     rows[-1]["radios"][0]["stats"]["tx_per"] = 4.0
     write_rows(tmp_path, monkeypatch, rows)
     tail = view.wifi_quality_line(now=NOW).split("\n")[2]
-    assert tail.endswith("driver TX PER averaging window unknown; read 60 s ago"), tail
+    assert tail.endswith("sent-frame failure rate (radio driver) averaging window unknown; "
+                         "read 60 s ago"), tail
 
 
 def test_line_is_unknown_when_the_counters_are_missing(tmp_path, monkeypatch):
@@ -343,17 +345,17 @@ def test_line_shows_the_attempt_rate_the_share_divides(tmp_path, monkeypatch):
     # The failed share is failures / attempts, so a radio that goes quiet can fall to its
     # usual share with less load, not less trouble (live 2026-12-25 01Z: 5 GHz fell from ~21%
     # to 9.5% while successful transmissions fell from ~4700 to 164 per minute). The attempt
-    # rate rides beside the share: 60600 attempts over 2940 s is 21 tx/s.
+    # rate rides beside the share: 60600 attempts over 2940 s is 21 sends/s.
     rows = [router_row(NOW - 3000, 5000, {"tx_ok": 100000, "tx_fail": 3000}),
             router_row(NOW - 60, 7940, {"tx_ok": 160000, "tx_fail": 3600, "temp_c": 61})]
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=NOW).split("\n")[0]
-    assert "1.0% last 49 min" in line and "21 tx/s" in line, line
+    assert "1.0% last 49 min" in line and "21 sends/s" in line, line
 
 
 def test_a_quiet_band_reports_its_low_attempt_rate_beside_a_calm_share(tmp_path, monkeypatch):
-    # Same 5% failed share at two volumes: 1000 attempts per 300 s step is 3.3 tx/s, while
-    # 200 attempts per step is 0.7 tx/s. A calm share on a nearly silent band must not read
+    # Same 5% failed share at two volumes: 1000 attempts per 300 s step is 3.3 sends/s, while
+    # 200 attempts per step is 0.7 sends/s. A calm share on a nearly silent band must not read
     # like the same calm on a busy one.
     def counter_volume(now, hours, sends_per_step):
         rows, c24, c5 = [], {"tx_ok": 0, "tx_fail": 0}, {"tx_ok": 0, "tx_fail": 0}
@@ -370,10 +372,10 @@ def test_a_quiet_band_reports_its_low_attempt_rate_beside_a_calm_share(tmp_path,
 
     write_rows(tmp_path, monkeypatch, counter_volume(USUAL_NOW, 12, 1000))
     busy = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "3.3 tx/s" in busy, busy
+    assert "3.3 sends/s" in busy, busy
     write_rows(tmp_path, monkeypatch, counter_volume(USUAL_NOW, 12, 200))
     quiet = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "0.7 tx/s" in quiet, quiet
+    assert "0.7 sends/s" in quiet, quiet
 
 
 def test_narrow_pane_keeps_the_verdict_and_the_attempt_rate(tmp_path, monkeypatch):
@@ -384,7 +386,7 @@ def test_narrow_pane_keeps_the_verdict_and_the_attempt_rate(tmp_path, monkeypatc
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
     short = view._value_first("  WI-FI QUALITY " + line, 80)
-    assert "worse (usual 10.0%)" in short and "3.3 tx/s" in short, short
+    assert "worse (usual 10.0%)" in short and "3.3 sends/s" in short, short
 
 
 def test_duration_counts_only_the_unbroken_run():
@@ -494,7 +496,7 @@ def test_a_garbled_hour_is_named_against_its_own_usual(tmp_path, monkeypatch):
     rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.30 if t >= now - 3900 else 0.05)
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "RX with CRC 30.0% last hour" in line, line
+    assert "received frames with errors 30.0% last hour" in line, line
     # compared on the rejected rate (frames/s), not the share: 1.0/s against its 0.2/s usual
     assert "much worse" in line and "(usual 0.2/s)" in line, line
 
@@ -503,7 +505,7 @@ def test_an_ordinary_garbled_hour_says_about_usual(tmp_path, monkeypatch):
     rows = rx_history(USUAL_NOW, 12, lambda t, now: 0.32)
     write_rows(tmp_path, monkeypatch, rows)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "about usual" in line.split("RX with CRC")[1], line
+    assert "about usual" in line.split("received frames with errors")[1], line
 
 
 def test_a_quiet_hour_raises_the_share_without_raising_the_rejected_rate(tmp_path, monkeypatch):
@@ -527,8 +529,8 @@ def test_a_quiet_hour_raises_the_share_without_raising_the_rejected_rate(tmp_pat
     log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "RX with CRC 20.0% last hour" in line, line
-    assert "about usual" in line.split("RX with CRC")[1], line
+    assert "received frames with errors 20.0% last hour" in line, line
+    assert "about usual" in line.split("received frames with errors")[1], line
 
 
 def test_a_garbled_band_says_its_clients_answer_when_they_do(tmp_path, monkeypatch):
@@ -543,7 +545,7 @@ def test_a_garbled_band_says_its_clients_answer_when_they_do(tmp_path, monkeypat
         "iPad-Rozalia": {"ok": True, "avg_ms": 30.0, "loss_pct": 2.0, "radio": "2.4 GHz -30 dBm"}}}) + "\n")
     monkeypatch.setattr(view, "DEVICES_LOG", devices)
     line = view.wifi_quality_line(now=USUAL_NOW).split("\n")[0]
-    assert "RX with CRC 60.0% last hour" in line, line
+    assert "received frames with errors 60.0% last hour" in line, line
     assert line.count("but this band's clients answer") == 1, line
 
 
@@ -564,7 +566,7 @@ def test_a_garbled_band_with_no_device_read_makes_no_client_claim(tmp_path, monk
     write_rows(tmp_path, monkeypatch, rows)
     monkeypatch.setattr(view, "DEVICES_LOG", tmp_path / "missing.jsonl")
     line = view.wifi_quality_line(now=USUAL_NOW)
-    assert "RX with CRC" in line and "clients answer" not in line, line
+    assert "received frames with errors" in line and "clients answer" not in line, line
 
 
 def band_history(now, hours, share24, share5, step=300):

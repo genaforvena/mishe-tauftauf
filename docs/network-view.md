@@ -1015,21 +1015,21 @@ the affected device.
   ch 48 (APs whose primary is ch 36, 40 or 44 share the block). The width comes from the same `iwinfo`
   line's `HT Mode`; a read whose width is missing shows the same-channel count only (overlap
   UNKNOWN, never a guess). This is the population the CRC counter also receives frames from, so it
-  is the number to read beside a high `RX with CRC` share; it does not prove which network caused
+  is the number to read beside a high `received frames with errors` share; it does not prove which network caused
   a garbled frame, and our own AP may be counted among them. A band whose survey yielded nothing
   reads `neighbours UNKNOWN` (never 0), and `network-wifi` turns UNKNOWN when the survey carries
   no count for a band.
 - `WI-FI QUALITY`: one line per radio — the share of transmit attempts that failed over the last
   hour (the difference between two recorded counter reads, at least 10 minutes apart) with its
   usual comparison, the share that failed since the router booted as the trailing context, and
-  the driver's `Rx with CRC` share over the last hour from the same reads (`RX with CRC N% last
-  hour (N/s rejected)`, or UNKNOWN when the driver printed no rx counters or a reboot restarted
+  the driver's receive-with-errors share over the last hour from the same reads (`received frames
+  with errors N% last hour (N/s rejected)`, or UNKNOWN when the driver printed no rx counters or a reboot restarted
   them). The share is a ratio and moves with how much good traffic the band carries: over 249
   ten-minute buckets it tracked the received-frames rate (r = -0.69; median share 74% under 38
   good frames/s against 12% over 152), so the rejected rate rides beside it and a high share at
   little traffic reads as that, not as a worse band
   (`network/wifi-crc-volume-2026-12-19.md`). The transmit attempts the failed share divides ride
-  beside it as `N tx/s` (attempts per second over the same window, one decimal below 10/s): a
+  beside it as `N sends/s` (attempts per second over the same window, one decimal below 10/s): a
   radio that goes quiet can fall back to its usual share because it sent little, not because the
   air improved (2026-12-25 01Z: 5 GHz's failed share fell from ~21% to 9.5% as its successful
   transmissions fell from ~4700 to 164 per minute). The hour
@@ -1071,8 +1071,8 @@ the affected device.
   boot when no calm hour is left), so a busy radio reads `worse 1h+ (usual 182.0/s)` while a quiet
   hour whose share jumps only because good traffic stopped stays `about usual`. The share itself is
   still printed beside the rate.
-  and the driver's transmit PER (`driver TX PER N%`, the `PER` the driver prints after its transmit
-  fail counter) — then a short trailing line with the highest radio temperature, the caveat
+  and the driver's transmit failure rate (`sent-frame failure rate (radio driver) N%`, the
+  driver's own `tx_per` after its transmit fail counter) — then a short trailing line with the highest radio temperature, the caveat
   below and the age of the reading, so no band line overflows the pane. Read from the driver's own
   `iwpriv <radio> stat` counters. On 2026-12-12, 479 recorded steps: on 2.4 GHz the garbled share
   tracked the failed-attempt share (per-step correlation 0.45; median failed attempts 26.7% when
@@ -1088,8 +1088,8 @@ since-boot failed-attempt share (fail / (ok + fail)) on both bands to within 0.1
 points at worst and 0.05 points on average, which is the resolution at which the
 driver prints it (one decimal) -- so PER is the driver's lifetime figure, not the
 hour, while the last-hour share differed from it by up to 30.7 points (2.4 GHz)
-and 13.1 points (5 GHz). The trailing line says `driver TX PER averaging window
-unknown` when a read disagrees, and otherwise `driver TX PER rests on lifetime
+and 13.1 points (5 GHz). The trailing line says `sent-frame failure rate (radio driver) averaging window
+unknown` when a read disagrees, and otherwise `sent-frame failure rate (radio driver) rests on lifetime
 attempts (within 0.1 pt of the since-boot share on N reads), its averaging window
 unknown` -- it never invents a period finer than the measured agreement (the
 `since boot` wording of 2026-11-18 was withdrawn the same day). N counts the
@@ -1097,9 +1097,9 @@ reads that carry both the driver's PER and its transmit counters, over every
 radio, and the comparison is the worst band's; a tail naming only some of the
 reads the paragraph above measured would overstate what it checked. The old
 disagreement with the counters (14.5% attempts against PER 3.4% on 2.4 GHz, 6.2%
-against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause is a number when the
-  newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `driver TX
-  PER UNKNOWN` when the newest read has no `tx_per` — a read written before that field
+against 0.1% on 5 GHz) came from an hour against a lifetime. The failure-rate clause is a number when the
+  newest read carries `tx_per` (recorded since the 2026-11-18 05:17Z router read), and `sent-frame
+  failure rate (radio driver) UNKNOWN` when the newest read has no `tx_per` — a read written before that field
   existed, or a driver that stopped printing it, is never shown as a quiet radio. UNKNOWN when the
   newest read carries no counters on any radio (a
   band whose counters are missing from the newest read is named "UNKNOWN (missing from the newest
