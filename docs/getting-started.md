@@ -589,6 +589,11 @@ mishe signal run weeds-check --red-codes 1 -- /absolute/path/to/weeds-check.sh
 - `--red-codes 1` makes the check's exit status 1 a RED reading; the check after `--` runs
   unchanged from `SITE_HOME`, so give it an absolute path. Operating notes and a full example are in
   [operating](operating.md).
+- The registration's wake rule defaults to `change` (any new reading wakes the subscribers);
+  `mishe signal register` has no flag for the other two rules. A check whose reading drifts on
+  every sample is declared `wake_on: state`, and a watch whose RED fires are routine is
+  `wake_on: note`; both are set under `signal` in a duty in `duties.json`, not on this command.
+  What each rule wakes on is in [the signal reference](reference-signals.md).
 
 ## Writing a wall, an outcome, a message
 
