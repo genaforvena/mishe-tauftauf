@@ -10950,6 +10950,11 @@ Next seam candidate: in `rust/mishe-records/src/envelope.rs::verify`, avoid
 building the full `Value` tree (e.g. validate envelope fields with a borrowed
 or streaming parse, keeping exact Python failure text and payload ordering) —
 needs a golden contract over accepted/rejected envelopes and payload bytes
-before any change. A true warm-store `--home` profile remains UNKNOWN: the
-snapshot store was stale for this slice both at 23:18Z and 23:59Z, so the
-fold-only ranking after the sha2 change is not yet measured.
+before any change. Contract fixture pinned this wake:
+`tests/test_mishe_records_verify.py::test_envelope_verify_contract_golden_cases`
+(accepted version 1/1.0/true, extra fields ignored, duplicate-key last-value,
+nested canonical payload bytes; rejected envelope shape/text; malformed JSON
+prefix) passes against the installed binary. A true warm-store `--home`
+profile remains UNKNOWN: the snapshot store was stale for this slice both at
+23:18Z and 23:59Z, so the fold-only ranking after the sha2 change is not yet
+measured.

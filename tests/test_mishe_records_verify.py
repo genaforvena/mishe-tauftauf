@@ -509,3 +509,69 @@ def test_kill_between_flushes_keeps_the_store_consistent(tmp_path):
     assert decisions(stdout) == [(1, "V"), (501, "N")]
     assert emitted_payloads(stdout) == {1: PAYLOADS[0], 501: PAYLOADS[1]}
     assert store_rows(site) == sorted([first_digest, second_digest])
+
+def test_envelope_verify_contract_golden_cases(tmp_path):
+    """Golden contract for envelope::verify (plan 10.357 seam).
+
+    Pins accepted/rejected cases and exact payload/fault bytes so a borrowed or
+    streaming parse can be differentially checked without changing the contract.
+    Canonical payload bytes are `serde_json::to_vec` of the payload object:
+    keys sorted recursively, `(",", ":")` separators, UTF-8 preserved.
+    """
+    site = tmp_path / "site"
+    (site / "records").mkdir(parents=True)
+
+    def run_record(raw: bytes, *, ref_digest: str | None = None):
+        digest = hashlib.sha256(raw).hexdigest()
+        (site / "records" / f"{digest}.json").write_bytes(raw)
+        ref = f"[record] records/{ref_digest or digest}.json sha256={ref_digest or digest}"
+        stdout, status, stderr = run_verify(site, [(1, ref)], "--payloads")
+        return status, stdout, stderr
+
+    accepted = [
+        (b'{"version":1,"kind":"note","payload":{"b":2,"a":1}}', "note", b'{"a":1,"b":2}'),
+        (b'{"version":true,"kind":"note","payload":{"x":1}}', "note", b'{"x":1}'),
+        (b'{"version":1.0,"kind":"note","payload":{"x":1}}', "note", b'{"x":1}'),
+        (b'{"version":1,"kind":"note","payload":{"x":1},"extra":9}', "note", b'{"x":1}'),
+        # Duplicate key: serde_json keeps the last value; payload still canonical.
+        (b'{"version":1,"kind":"note","payload":{"a":1,"a":2}}', "note", b'{"a":2}'),
+        # Unicode preserved; nested objects sorted, arrays keep order.
+        ('{"version":1,"kind":"note","payload":{"t":"caf\u00e9"}}'.encode(), "note", '{"t":"caf\u00e9"}'.encode()),
+        (b'{"version":1,"kind":"note","payload":{"z":{"b":2,"a":1},"a":[3,2]}}', "note", b'{"a":[3,2],"z":{"a":1,"b":2}}'),
+    ]
+    for raw, kind, payload in accepted:
+        status, stdout, stderr = run_record(raw)
+        assert status == 0, (stderr, raw)
+        assert decision_rows(stdout) == [("N", 1, kind)]
+        assert emitted_payloads(stdout) == {1: json.loads(payload)}, raw
+        # The wire bytes are the canonical JSON exactly (not just semantically equal).
+        lines = stdout.splitlines()
+        p_index = lines.index(next(line for line in lines if line.startswith("P 1 ")))
+        assert lines[p_index + 1].encode() == payload, raw
+
+    rejected = [
+        (b'[1,2]', "invalid immutable record envelope"),
+        (b'{"version":2,"kind":"note","payload":{"x":1}}', "invalid immutable record envelope"),
+        (b'{"version":"1","kind":"note","payload":{"x":1}}', "invalid immutable record envelope"),
+        (b'{"version":1,"kind":"","payload":{"x":1}}', "invalid immutable record envelope"),
+        (b'{"version":1,"payload":{"x":1}}', "invalid immutable record envelope"),
+        (b'{"version":1,"kind":3,"payload":{"x":1}}', "invalid immutable record envelope"),
+        (b'{"version":1,"kind":"note"}', "invalid immutable record envelope"),
+        (b'{"version":1,"kind":"note","payload":[1]}', "invalid immutable record envelope"),
+        (b'{"version":1,"kind":"note","payload":null}', "invalid immutable record envelope"),
+    ]
+    for raw, text in rejected:
+        status, stdout, stderr = run_record(raw)
+        assert status == 2, (status, stdout, stderr, raw)
+        assert stdout == ""
+        assert stderr == text, raw
+
+    # Malformed JSON keeps the parser's diagnostic; pin the class/text prefix.
+    for raw, prefix in [
+        (b'{"version":1,', "record is not JSON: EOF while parsing a value"),
+        (b'{"version":1,"kind":"note","payload":{}}x', "record is not JSON: trailing characters"),
+    ]:
+        status, stdout, stderr = run_record(raw)
+        assert status == 2
+        assert stdout == ""
+        assert stderr.startswith(prefix), stderr
