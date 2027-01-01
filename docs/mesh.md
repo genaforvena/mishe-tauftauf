@@ -197,9 +197,10 @@ pending rather than unattended, unless one of these holds:
 - the start outlived the wake's 30-minute lock-wait bound;
 - the unit is no longer active (unmeasured unit state counts as not active).
 
-An active verdict-coverage known
-disposition for a `state` signal counts as attended when the same RED word repeats,
-so this check does not wake the owner and defeat the damping that answer asked for.
+An active verdict-coverage known disposition on a `wake_on=state` signal does not make a RED
+attended. When the same verdict word repeats, the check records the RED as dispositioned and
+does not count it as unattended, so it does not wake the owner again and undo the damping that
+answer asked for. A new verdict word still counts as unattended.
 
 When no subscriber is registered, any role's wake counts for this measurement only;
 counting it does not subscribe the role or route the original signal to it.
