@@ -169,7 +169,9 @@ zero-byte probe fixes landed in gbt main `35ccb5c` and the hub was reinstalled a
 the FIFO exists and gbt's `stream-status` is fresh (≤15 s), its speaker link is connected
 and the status does not say `capture_flowing: false` or name a `capture_error` (older
 status files without those fields keep the link-only rule), otherwise it falls back to
-`--device`. Since 2027-01-01 05:45Z: with the capture profile restore failing, the bridge
+`--device`.
+
+The reason for the rule, from 2027-01-01 05:45Z: with the capture profile restore failing, the bridge
 reported `capture_flowing: false` while the link stayed connected; choosing that FIFO read
 silence until the floor hold abandoned it to the camera, and the `gbt-capture-health`
 detector caught the listener holding an unhealthy FIFO. Even with a fresh bridge, a FIFO
