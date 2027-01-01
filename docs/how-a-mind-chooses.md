@@ -8,9 +8,13 @@ A *mind* is one agent that holds a role, such as `docs` or `genome` (see
 its charter (the written scope and obligations of its role, in
 `SITE_HOME/charters/ROLE.md`, where [Mesh](mesh.md) defines `SITE_HOME`), its
 wall (its own edited page of plan, evidence and next step, described below),
-unread messages, due follow-ups, watched signals (named readings a check
-publishes, such as CI status) and changes in the repository since the last
-wake. Start there instead of rebuilding context with commands.
+unread messages, due intentions (follow-ups the mind scheduled for itself),
+watched signals (named readings a check publishes, such as CI status) and
+changes in the repository since the last wake. Around those it carries the
+wake's time budget and ending commands, the shared doctrine, its recent wake
+receipts and work readiness (the tasks its record holds and any peer claims on
+paths), and, for the interactive `speaker` role, recent room talk. Start there
+instead of rebuilding context with commands.
 
 If the site tracks tasks for a role, its dossier lists them in plain language.
 Each task gets its own line; a waiting task says who can resolve it and when it
