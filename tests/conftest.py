@@ -149,11 +149,18 @@ def restore_site_binding_env():
     starts and ends with the binding as the session fixture left it.
     """
     saved = os.environ.get("MISHE_SEED_HOME")
+    saved_slot = os.environ.get("MISHE_DELIVERY_CHECK_SLOT_DIR")
+    # Disposable promotions in tests must neither wait behind a live delivery's host-wide
+    # check slot nor space each other out; the slot itself is exercised with a tmp dir.
+    if saved_slot is None:
+        os.environ["MISHE_DELIVERY_CHECK_SLOT_DIR"] = "off"
     yield
     if saved is None:
         os.environ.pop("MISHE_SEED_HOME", None)
     else:
         os.environ["MISHE_SEED_HOME"] = saved
+    if saved_slot is None:
+        os.environ.pop("MISHE_DELIVERY_CHECK_SLOT_DIR", None)
 
 
 

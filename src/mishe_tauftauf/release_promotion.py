@@ -300,6 +300,94 @@ def closure(source, env):
     if result["code"] != 0: raise ValueError("committed import closure failed: " + result["output"])
 
 
+HOST_CHECK_SPACING_S = 300.0
+"""Quiet seconds after one plant's delivery check ends before the next plant's check starts.
+
+All plants on this host share the user manager and the 16G ``memory.high`` slice, and each
+promotion's check runs the whole suite in a clean worktree (~2.1-2.3G peak, 7-13 min). The
+cadence skips while a sibling promotion unit is live, but a sibling tick landing seconds after
+one finished launched at once: on 2027-01-01 14:22-15:14Z four plants' deliveries ran
+back-to-back with gaps of 39/10/105 s, holding memory FULL PSI avg60 at 26.9-30.7 and
+dragging a genome wake's full-suite pytest to its 35-min hard cap. This spacing lets the
+previous peak's memory be reclaimed before the next check allocates its own.
+"""
+
+
+def _host_check_slot_dir() -> Path | None:
+    """Directory holding the host-wide delivery-check lock and stamp, or None when disabled.
+
+    ``MISHE_DELIVERY_CHECK_SLOT_DIR=off`` disables the slot (tests set it so disposable
+    promotions neither wait on a live delivery nor delay each other); any other value
+    overrides the directory. Default is the caller's user runtime dir, where every plant
+    of this user on this host meets.
+    """
+    override = os.environ.get("MISHE_DELIVERY_CHECK_SLOT_DIR")
+    if override == "off":
+        return None
+    if override:
+        return Path(override)
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        return Path(runtime)
+    getuid = getattr(os, "getuid", None)
+    return Path(f"/run/user/{getuid()}") if getuid is not None else None
+
+
+def host_check_wait(last_end: float | None, now: float, spacing: float) -> float:
+    """Seconds a delivery check must wait before starting after the last check ended.
+
+    Clamped to ``[0, spacing]``: an absent or unreadable stamp waits nothing, and a stamp
+    ahead of this clock (skew) cannot postpone a check past one spacing interval.
+    """
+    if not isinstance(last_end, (int, float)) or isinstance(last_end, bool) or last_end <= 0:
+        return 0.0
+    return max(0.0, min(spacing, last_end + spacing - now))
+
+
+@contextmanager
+def host_delivery_check_slot(spacing: float | None = None):
+    """Serialise and space delivery checks across sibling plants on this host.
+
+    An exclusive flock over the check stage means two plants never run their suites at
+    once, and the last-end stamp written under the same lock holds the next check off for
+    ``spacing`` seconds after the previous one ended. Fail-open on an unusable directory:
+    a missing slot must never wedge delivery.
+    """
+    directory = _host_check_slot_dir()
+    if directory is None:
+        yield
+        return
+    gap = HOST_CHECK_SPACING_S if spacing is None else spacing
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        handle = (directory / "delivery-check.lock").open("a+")
+    except OSError:
+        yield
+        return
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        stamp = directory / "delivery-check.last"
+        try:
+            last = float(stamp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            last = None
+        delay = host_check_wait(last, time.time(), gap)
+        if delay > 0:
+            time.sleep(delay)
+        try:
+            yield
+        finally:
+            try:
+                stamp.write_text(f"{time.time():.3f}\n", encoding="utf-8")
+            except OSError:
+                pass
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
 @contextmanager
 def delivery_lock(home, *, shared=False):
     """Exclusive by default; ``shared`` joins the readers instead of excluding them.
@@ -2328,32 +2416,36 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
             if early_hold["text"] is not None:
                 release_promotion_hold(home, early_hold["text"])
         stack.callback(release_early_hold)
-        early_hold["text"], early_hold_at = write_promotion_hold(home)
-        env = dict(os.environ, PYTHONPATH=str(source/"src"), MISHE_SEED_HOME=str(home))
-        # check and observe run with cwd=source, so relative argv binds to the release tree.
-        commands = wall_patch.command_artifacts(home, [check, observe], cwd=source)
-        record["command_artifacts"] = commands
-        record["observe_argv"] = observe
-        from .roles import declared
-        attributed_owner = boundary.commit_role(repo, sha)
-        record["owner"] = attributed_owner if attributed_owner in declared(home) else "genome"
-        record["check"] = run(check, cwd=source, env=env, timeout=CHECK_TIMEOUT_S)
-        if record["check"]["code"] != 0:
-            record["phase"]="check-failed"; save(); return record
-        try:
-            closure(source, env)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            # The committed import closure is part of the check stage; a release whose tree cannot
-            # import must publish FAILED like any other check failure, not stay "checking".
-            record["phase"]="check-failed"; record["failure"]=str(exc)
-            publish_outcome(home, record); save(); raise
-        if not boundary.clean_tree(source) or boundary.head(source) != sha:
-            record["phase"]="check-mutated-source"; record["failure"]="committed source changed during checks"
-            publish_outcome(home, record); save(); raise ValueError(record["failure"])
-        if commands != wall_patch.command_artifacts(home, [check, observe], cwd=source):
-            record["phase"]="check-mutated-command"; record["failure"]="command changed during check"
-            publish_outcome(home, record); save(); raise ValueError(record["failure"])
-        record["tests_passed"]=True
+        # The check stage waits in the host-wide slot before the wake fence is written, so a
+        # promotion queued behind a sibling plant's check does not fence new wakes while it
+        # waits, and every launcher (cadence, wake-consumed request, manual) is spaced.
+        with host_delivery_check_slot():
+            early_hold["text"], early_hold_at = write_promotion_hold(home)
+            env = dict(os.environ, PYTHONPATH=str(source/"src"), MISHE_SEED_HOME=str(home))
+            # check and observe run with cwd=source, so relative argv binds to the release tree.
+            commands = wall_patch.command_artifacts(home, [check, observe], cwd=source)
+            record["command_artifacts"] = commands
+            record["observe_argv"] = observe
+            from .roles import declared
+            attributed_owner = boundary.commit_role(repo, sha)
+            record["owner"] = attributed_owner if attributed_owner in declared(home) else "genome"
+            record["check"] = run(check, cwd=source, env=env, timeout=CHECK_TIMEOUT_S)
+            if record["check"]["code"] != 0:
+                record["phase"]="check-failed"; save(); return record
+            try:
+                closure(source, env)
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                # The committed import closure is part of the check stage; a release whose tree cannot
+                # import must publish FAILED like any other check failure, not stay "checking".
+                record["phase"]="check-failed"; record["failure"]=str(exc)
+                publish_outcome(home, record); save(); raise
+            if not boundary.clean_tree(source) or boundary.head(source) != sha:
+                record["phase"]="check-mutated-source"; record["failure"]="committed source changed during checks"
+                publish_outcome(home, record); save(); raise ValueError(record["failure"])
+            if commands != wall_patch.command_artifacts(home, [check, observe], cwd=source):
+                record["phase"]="check-mutated-command"; record["failure"]="command changed during check"
+                publish_outcome(home, record); save(); raise ValueError(record["failure"])
+            record["tests_passed"]=True
         # New wakes were fenced from promotion start (above); the check ran the whole suite
         # without taking the dispatch lock so running wakes could settle meanwhile.
         # waiting_since lets checks/pin-delivery.py age this phase from its own start: a healthy

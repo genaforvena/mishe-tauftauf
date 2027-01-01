@@ -4246,3 +4246,62 @@ def test_revert_refuses_refreshed_binary_changed_after_promotion(tmp_path, monke
         p.revert(home, r["id"])
     assert read_json(p.record_path(home, r["id"]))["phase"] == "delivered"
     assert (home / "bin" / "mishe-role-view").read_bytes() == b"\x7fELF-changed"
+
+
+def test_host_check_wait_clamps_absent_skewed_and_gap():
+    """The host-wide delivery-check spacing: wait only up to one spacing interval.
+
+    2027-01-01 14:22-15:14Z: four sibling plants' deliveries ran back-to-back (gaps
+    39/10/105 s), each checking the whole suite at a ~2.3G peak on the 16G memory.high.
+    """
+    assert p.host_check_wait(None, 1000.0, 300.0) == 0.0
+    assert p.host_check_wait(900.0, 1000.0, 300.0) == 200.0
+    assert p.host_check_wait(600.0, 1000.0, 300.0) == 0.0
+    assert p.host_check_wait(5000.0, 1000.0, 300.0) == 300.0, "a future stamp is capped at one spacing"
+
+
+def test_host_check_slot_spaces_and_stamps_the_next_check(tmp_path, monkeypatch):
+    slot = tmp_path / "slot"
+    monkeypatch.setenv("MISHE_DELIVERY_CHECK_SLOT_DIR", str(slot))
+    sleeps = []
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(p.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(p.time, "sleep", lambda s: sleeps.append(s))
+    with p.host_delivery_check_slot(spacing=300.0):
+        pass
+    assert (slot / "delivery-check.last").read_text().strip() == "1000.000"
+    clock["t"] = 1100.0
+    with p.host_delivery_check_slot(spacing=300.0):
+        pass
+    assert sleeps == [200.0], "a check starting 100 s after the previous ended waits out the spacing"
+    assert (slot / "delivery-check.last").read_text().strip() == "1100.000"
+
+
+def test_host_check_slot_holds_an_exclusive_lock_through_the_check(tmp_path, monkeypatch):
+    import fcntl
+    slot = tmp_path / "slot"
+    monkeypatch.setenv("MISHE_DELIVERY_CHECK_SLOT_DIR", str(slot))
+    with p.host_delivery_check_slot(spacing=0.0):
+        handle = (slot / "delivery-check.lock").open("a+")
+        try:
+            with pytest.raises(OSError):
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            handle.close()
+
+
+def test_host_check_slot_stamps_end_even_when_the_check_fails(tmp_path, monkeypatch):
+    slot = tmp_path / "slot"
+    monkeypatch.setenv("MISHE_DELIVERY_CHECK_SLOT_DIR", str(slot))
+    monkeypatch.setattr(p.time, "time", lambda: 2000.0)
+    with pytest.raises(ValueError):
+        with p.host_delivery_check_slot(spacing=300.0):
+            raise ValueError("check failed")
+    assert (slot / "delivery-check.last").read_text().strip() == "2000.000"
+
+
+def test_host_check_slot_can_be_disabled_for_tests(monkeypatch, tmp_path):
+    monkeypatch.setenv("MISHE_DELIVERY_CHECK_SLOT_DIR", "off")
+    with p.host_delivery_check_slot(spacing=300.0):
+        pass
+    assert not list(tmp_path.iterdir())

@@ -329,7 +329,12 @@ release check runs (the check still runs without taking the dispatch lock, so ru
 settle meanwhile); a wake triggered during the check stage can no longer take a slot and
 extend the later activation wait, and a check failure releases the hold and resumes owed
 wakes. Changing the rule that delivery must wait for running wakes requires fresh review
-and deterministic activation, revert and reapply checks.
+and deterministic activation, revert and reapply checks. Before the check starts, the
+promotion takes a host-wide slot shared by every plant of this user on the host: one
+delivery check runs at a time, and the next waits until 300 s after the previous check
+ended, so sibling plants' ~2.3G suite peaks do not run back-to-back on the shared
+`memory.high`. The slot fail-opens on an unusable runtime directory, and
+`MISHE_DELIVERY_CHECK_SLOT_DIR=off` disables it (tests use it).
 
 ```sh
 mishe release request --sha FULL_SHA --previous FULL_SHA \
