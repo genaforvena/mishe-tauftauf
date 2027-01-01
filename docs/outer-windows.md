@@ -569,7 +569,10 @@ The RED message names a cause for each timeout or discard:
 - `timeout after yield receipt` identifies a router timeout row whose retained yield receipt,
   stamped at or before the row, proves the hand-back settled before the engine was cut (a receipt
   stamped after the row belongs to the retry the timeout started under the same key, so such a row
-  keeps its real cut class, e.g. `no first output`).
+  keeps its real cut class, e.g. `no first output`). A receipt inside the 60-second retry slack is
+  also the retry's, not the cut's, when a later `yielded` row for the same wake names that retry in
+  `retried_timeouts` (2027-01-01 19:35Z senses: the first-output cut fell through to claude and
+  yielded 50 s later).
 - `hard cap` (the recorded cap).
 - `silent stall` (a childless engine silent for 600 seconds before its soft deadline, or 120 seconds
   once its calls are flagged as a loop, named `silent stall (tool loop)` when the ledger's reason

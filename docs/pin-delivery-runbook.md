@@ -248,7 +248,7 @@ limit) that cost the suite its speed: the delivery records show the suite
 going from ~210–250 s (11077 tests, 2026-12-31) to ~640 s (11265 tests,
 2027-01-01 12:00Z) while the 4 xdist workers blocked in `jbd2_log_wait_commit`
 under ~9% full io pressure; check stage went from ~4 min to ~11 min. Constrained
-units (below 3 GiB) still run the suite on disk. The feed tests always keep the
+units (below 3 GiB) still run the suite on disk. The feed tests keep the
 RAM tmpfs through `feed_temp_dir()` at `/dev/shm/feed` (exported as
 `MISHE_FEED_TMPDIR`), because disk takes 222 s against 6 s on tmpfs; that is
 also refused below the same 3 GiB limit (`TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES`,
