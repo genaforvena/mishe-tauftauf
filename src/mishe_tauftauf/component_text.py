@@ -39,7 +39,6 @@ def decode_ledger(text: str) -> list[dict]:
 def decode_manifest(text: str) -> dict:
     return json.loads(text)
 
-
 def decode_check(text: str):
     return json.loads(text)
 

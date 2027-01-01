@@ -4119,3 +4119,130 @@ def test_reoffer_skips_findings_that_allege_nothing_and_existing_notice(tmp_path
     intentions.add(tmp_path, "health", "review-" + "c" * 12,
                    note="Decide a concrete fix or revert", due=now + 3600)
     assert p.reoffer_open_review_findings(tmp_path, clock=lambda: now) == []
+
+
+def _rust_delivery_repo(tmp_path):
+    """A repo whose B commit edits mishe-records (path dep of mishe-role-view), plus a site installing A."""
+    import hashlib
+    repo = tmp_path / "rust-repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git(repo, "config", "user.name", "test")
+    git(repo, "config", "user.email", "t@example.org")
+
+    def write(rel, text):
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    write("rust/mishe-records/Cargo.toml", '[package]\nname = "mishe-records"\n')
+    write("rust/mishe-records/src/lib.rs", "pub fn f() {}\n")
+    write("rust/mishe-role-view/Cargo.toml",
+          '[package]\nname = "mishe-role-view"\n'
+          '[dependencies]\nmishe-records = { path = "../mishe-records" }\n')
+    write("rust/mishe-role-view/src/main.rs", "fn main() {}\n")
+    write("docs/page.md", "old\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "A")
+    old = git(repo, "rev-parse", "HEAD")
+    write("rust/mishe-records/src/lib.rs", "pub fn g() {}\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "B")
+    sha = git(repo, "rev-parse", "HEAD")
+    home = tmp_path / "rust-home"
+    home.mkdir()
+    cache = tmp_path / "rust-cache"
+    old_bytes = {}
+    for binary, crate in (("mishe-records", "mishe-records"), ("mishe-role-view", "mishe-role-view")):
+        body = b"\x7fELF-old-" + binary.encode()
+        old_bytes[binary] = body
+        bindir = home / "bin"
+        bindir.mkdir(parents=True, exist_ok=True)
+        (bindir / binary).write_bytes(body)
+        (bindir / f"{binary}.install.json").write_text(json.dumps({
+            "binary": binary, "sha256": hashlib.sha256(body).hexdigest(),
+            "source_commit": old, "source_dirty": False}))
+        built = cache / crate / "release" / binary
+        built.parent.mkdir(parents=True, exist_ok=True)
+        built.write_bytes(b"\x7fELF-new-" + binary.encode())
+    return repo, home, old, sha, cache, old_bytes
+
+
+def _promote_rust(tree_args, **overrides):
+    repo, home, old, sha, cache, old_bytes = tree_args
+    kwargs = dict(check=[sys.executable, "-c", "assert True"], observe=["probe"],
+                  previous=old, activate=lambda source, target: None,
+                  probe=lambda argv, **kw: {"code": 0, "output": "ok"},
+                  reviewer=lambda *a: None, closure=lambda *a: None)
+    kwargs.update(overrides)
+    return p.promote(home, repo, sha, **kwargs)
+
+
+def test_promotion_refreshes_drifted_rust_installs_and_revert_restores_them(tmp_path, monkeypatch):
+    tree_args = _rust_delivery_repo(tmp_path)
+    repo, home, old, sha, cache, old_bytes = tree_args
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(cache))
+    monkeypatch.setattr(p, "config_paths", lambda *a: [])
+    monkeypatch.setattr(p, "reload_units", lambda: None)
+    monkeypatch.setattr(p, "run", lambda *a, **k: {"code": 0, "output": "restored"})
+    monkeypatch.setattr(p.boundary, "invoke_arm_consumer", lambda *a: {"result": "success"})
+    p.materialize(home, repo, old)
+
+    r = _promote_rust(tree_args)
+    assert r["phase"] == "delivered"
+    assert {e["binary"] for e in r["binaries_refreshed"]} == {"mishe-records", "mishe-role-view"}
+    for binary in ("mishe-records", "mishe-role-view"):
+        assert (home / "bin" / binary).read_bytes() == b"\x7fELF-new-" + binary.encode()
+        record = json.loads((home / "bin" / f"{binary}.install.json").read_text())
+        assert record["source_commit"] == sha and record["installed_by"] == "release promote"
+        assert r["provenance"][binary]["source"] == "release"
+
+    reverted = p.revert(home, r["id"])
+    assert reverted["phase"] == "reverted"
+    for binary in ("mishe-records", "mishe-role-view"):
+        assert (home / "bin" / binary).read_bytes() == old_bytes[binary]
+        assert json.loads((home / "bin" / f"{binary}.install.json").read_text())["source_commit"] == old
+
+    # Reapply the same sha: the refresh runs again and records the new source.
+    again = _promote_rust(tree_args)
+    assert again["phase"] == "delivered"
+    for binary in ("mishe-records", "mishe-role-view"):
+        assert json.loads((home / "bin" / f"{binary}.install.json").read_text())["source_commit"] == sha
+
+
+def test_failed_observe_restores_refreshed_rust_binaries(tmp_path, monkeypatch):
+    tree_args = _rust_delivery_repo(tmp_path)
+    repo, home, old, sha, cache, old_bytes = tree_args
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(cache))
+    pins = [old]
+
+    def activate(source, target):
+        pins[0] = target
+        return None
+
+    def probe(argv, **kw):
+        return {"code": 0 if pins[0] == old else 1, "output": pins[0]}
+
+    r = _promote_rust(tree_args, activate=activate, probe=probe)
+    assert r["phase"] == "rolled-back"
+    assert pins[0] == old
+    for binary in ("mishe-records", "mishe-role-view"):
+        assert (home / "bin" / binary).read_bytes() == old_bytes[binary]
+        assert json.loads((home / "bin" / f"{binary}.install.json").read_text())["source_commit"] == old
+
+
+def test_revert_refuses_refreshed_binary_changed_after_promotion(tmp_path, monkeypatch):
+    tree_args = _rust_delivery_repo(tmp_path)
+    repo, home, old, sha, cache, old_bytes = tree_args
+    monkeypatch.setenv("MISHE_BUILD_CACHE", str(cache))
+    monkeypatch.setattr(p, "config_paths", lambda *a: [])
+    monkeypatch.setattr(p, "run", lambda *a, **k: {"code": 0, "output": "restored"})
+    monkeypatch.setattr(p.boundary, "invoke_arm_consumer", lambda *a: {"result": "success"})
+    r = _promote_rust(tree_args)
+    assert r["phase"] == "delivered"
+    (home / "bin" / "mishe-role-view").write_bytes(b"\x7fELF-changed")
+
+    with pytest.raises(ValueError, match="changed since promotion"):
+        p.revert(home, r["id"])
+    assert read_json(p.record_path(home, r["id"]))["phase"] == "delivered"
+    assert (home / "bin" / "mishe-role-view").read_bytes() == b"\x7fELF-changed"

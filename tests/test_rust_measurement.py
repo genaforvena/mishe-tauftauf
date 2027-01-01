@@ -1617,3 +1617,47 @@ def test_busy_host_is_repolled_before_the_skip(monkeypatch, tmp_path, capsys):
     assert len(polls) == 3  # first sample plus two re-polls inside a 30 s wait
     assert slept == [mod.DEFAULT_QUIET_POLL_S, mod.DEFAULT_QUIET_POLL_S]
     assert "skipped, host busy" in capsys.readouterr().err
+
+
+def test_refresh_dependents_turns_the_drift_detector_green_after_pin_move(tmp_path):
+    from mishe_tauftauf import site_binaries
+    mod = check_module()
+    repo = _rust_release(tmp_path)
+    for crate, manifest in (
+            ("mishe-records", "[package]\nname='mishe-records'\n"),
+            ("mishe-role-view", "[package]\nname='mishe-role-view'\n"
+             "[dependencies]\nmishe-records = { path = \"../mishe-records\" }\n")):
+        (repo / "rust" / crate / "src").mkdir(parents=True)
+        (repo / "rust" / crate / "Cargo.toml").write_text(manifest)
+        (repo / "rust" / crate / "src" / "main.rs").write_text("fn main() {}\n")
+    _commit(repo, "two crates at the installed commit")
+    home = tmp_path / "site"
+    stale_home = tmp_path / "site-missing-cache"
+    _install_all(home, repo)
+    _install_all(stale_home, repo)
+    (repo / "rust" / "mishe-records" / "src" / "lib.rs").write_text("pub fn f() {}\n")
+    pin = _commit(repo, "records source after the install")
+
+    # Controlled failure: with the refresh skipped, the unchanged detector names the drift.
+    facts = mod.binary_provenance(home, repo)
+    role_view = [line for line in facts["drift"] if line.startswith("mishe-role-view:")]
+    assert len(role_view) == 1 and "mishe-records" in role_view[0]
+    assert len([line for line in facts["drift"] if line.startswith("mishe-records:")]) == 1
+
+    cache = tmp_path / "cache"
+    for crate, binary in (("mishe-records", "mishe-records"), ("mishe-role-view", "mishe-role-view")):
+        built = cache / crate / "release" / binary
+        built.parent.mkdir(parents=True)
+        built.write_bytes(b"\x7fELF" + binary.encode())
+    entries = site_binaries.refresh_dependents(home, repo, pin, cache=cache)
+    assert {e["binary"] for e in entries} == {"mishe-records", "mishe-role-view"}
+
+    facts = mod.binary_provenance(home, repo)
+    assert facts["checked"] == len(mod.CRATES)
+    assert facts["drift"] == [] and facts["broken"] == [] and facts["unknown"] is None
+
+    # Missing cache stays a fail-closed failure and the detector stays RED.
+    with pytest.raises(ValueError, match="did not build"):
+        site_binaries.refresh_dependents(stale_home, repo, pin, cache=tmp_path / "empty-cache")
+    stale_facts = mod.binary_provenance(stale_home, repo)
+    assert any(line.startswith("mishe-role-view:") for line in stale_facts["drift"])

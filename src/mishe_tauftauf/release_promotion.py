@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import time
-from . import hold_text, host_containment, page_paths_text, patch_text, release_boundary, release_records, units, work_boundary as boundary, wall_patch, proc_table
+from . import hold_text, host_containment, page_paths_text, patch_text, release_boundary, release_records, site_binaries, units, work_boundary as boundary, wall_patch, proc_table
 from . import argv_text
 from .claude_error_text import is_oversize_review_error, is_payment_error, reset_at as claude_reset_at
 from .git_base_text import commit_intent_text
@@ -2412,6 +2412,12 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         switch = activate or (lambda root, target: _activate_default(home, repo, root, target, sync_repo=sync_repo))
         try:
             record["activation_started_at"] = time.time(); save()
+            # The check built every crate from this release tree; install the
+            # non-component installs whose compiled source drifted so the probe
+            # and future consumers run release bytes (plan 10.358/10.360).
+            record["binaries_refreshed"] = site_binaries.refresh_dependents(home, source, sha)
+            record["provenance"] = site_binaries.provenance_snapshot(home, source, sha)
+            save()
             flip_us = switch(source,sha); record["activated"]=True; record["events"].append("activated"); save()
             # the probe drains consumer invocations that started before the pin flipped (pin_observation).
             # A consumer starting during the pin mirror write or unit sync already resolves the new pin.
@@ -2437,6 +2443,11 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
             record["rollback_at"] = time.time()
             try:
                 old = _rollback_release(home, repo, previous, sync_repo)
+                try:
+                    site_binaries.restore_binaries(home, record.get("binaries_refreshed") or [])
+                except Exception as restore_error:
+                    record["rollback_error"] = "; ".join(
+                        part for part in (record.get("rollback_error"), f"binaries: {restore_error}") if part)
                 if activate is not None:
                     rollback_flip_us = switch(old, previous)
                 else:
@@ -2446,7 +2457,8 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
                     try:
                         restore_configuration(home, configs)
                     except Exception as restore_error:
-                        record["rollback_error"] = str(restore_error)
+                        record["rollback_error"] = "; ".join(
+                            part for part in (record.get("rollback_error"), str(restore_error)) if part)
                     rollback_flip_us = point(home, old)
                     record["restored_consumer_invocation"] = boundary.invoke_arm_consumer(old/"src")
                 # the probe code is the NEW source (an older release may not carry it); cwd names the release being observed
@@ -2483,10 +2495,12 @@ def revert(home, identity):
             raise ValueError("consumer configuration inventory changed since promotion; reconcile later owned additions before revert")
         for name, value in record.get("config_after", {}).items():
             if wall_patch.snapshot(Path(name)) != value: raise ValueError("consumer configuration changed since promotion")
+        site_binaries.check_revertable(home, record.get("binaries_refreshed") or [])
         record.update(phase="reverting", revert_started_at=time.time())
         write_json(path, record)
         try:
             restore_configuration(home, record["config_before"])
+            site_binaries.restore_binaries(home, record.get("binaries_refreshed") or [])
             old = Path(home)/"releases"/record["previous"]
             point(home, old)
             record["restored_consumer_invocation"] = boundary.invoke_arm_consumer(old/"src")
