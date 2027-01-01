@@ -245,6 +245,40 @@ def test_delayed_unknown_names_age():
     assert "age=7s" in row["sample"]
     assert "delayed_at_receipt (receipt span 51.6s)" in row["sample"]
     assert "status=" not in row["sample"]
+    assert "after subtracting" not in row["sample"]
+
+
+def test_delayed_span_names_the_producer_clock_offset_it_contains():
+    data = boundary()
+    node = data["nodes"][0]
+    node["light"].update(delayed_at_receipt=True, acquisition_span_ms=53741.1)
+    node["clock_domain"] = clock_domain(
+        offset_nominal_s=49.726, offset_min_s=49.226, offset_max_s=50.226)
+    row = discovery._space_light(data, NOW + 5)
+    # The producer's delayed verdict still keeps the reading UNKNOWN; the span
+    # text only explains that the measured phone/host offset is most of it.
+    assert row["state"] == "unknown"
+    assert row["reason"] == "light-not-current-or-delayed"
+    assert ("delayed_at_receipt (receipt span 53.7s; 4.0s after subtracting the measured "
+            "49.7s host-minus-phone clock offset (range 3.5-4.5s))") in row["sample"]
+
+
+@pytest.mark.parametrize("clock", [
+    None,
+    {"version": 2, "status": "ok"},
+    lambda: clock_domain(observed_at_epoch_s=NOW - 3600.001),
+    lambda: clock_domain(offset_nominal_s=25.3),
+    lambda: clock_domain(offset_nominal_s=60.0, offset_min_s=59.0, offset_max_s=61.0),
+])
+def test_delayed_span_omits_an_unusable_or_negative_clock_offset(clock):
+    data = boundary()
+    node = data["nodes"][0]
+    node["light"].update(delayed_at_receipt=True, acquisition_span_ms=53741.1)
+    node["clock_domain"] = clock() if callable(clock) else clock
+    row = discovery._space_light(data, NOW + 5)
+    assert row["state"] == "unknown"
+    assert "delayed_at_receipt (receipt span 53.7s)" in row["sample"]
+    assert "after subtracting" not in row["sample"]
 
 
 def test_stale_unknown_names_status_condition():

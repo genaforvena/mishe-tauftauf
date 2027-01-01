@@ -7114,6 +7114,49 @@ def _space_clock_bound(light: object) -> str | None:
     return nonblank(light.get("status_reason"))
 
 
+def _space_offset_compensated_span(node: object, light: object, now: float) -> str | None:
+    """How much of a flagged receipt span the producer's own clock offset explains.
+
+    ``acquisition_span_ms`` is host receipt wall time minus phone sample wall
+    time, so it carries the measured phone/host skew. When the same node's
+    ``clock_domain`` is current and internally consistent, subtract its offset
+    to name the receipt latency a reader would otherwise misread as a long
+    delay. It never changes the producer's delayed verdict: absent, stale or
+    inconsistent offset evidence yields None.
+    """
+    if not isinstance(node, dict) or not isinstance(light, dict):
+        return None
+    raw = light.get("acquisition_span_ms")
+    if (isinstance(raw, bool) or not isinstance(raw, (int, float))
+            or not math.isfinite(raw) or raw < 0):
+        return None
+    reading = space_text.decode_clock_domain(node.get("clock_domain"))
+    if reading is None or reading["status"] != "ok":
+        return None
+    nominal = reading["offset_nominal_s"]
+    lower = reading["offset_min_s"]
+    upper = reading["offset_max_s"]
+    observed = reading["observed_at_epoch_s"]
+    validity = reading["validity_seconds"]
+    samples = reading["samples"]
+    if (nominal is None or lower is None or upper is None
+            or observed is None or validity is None
+            or validity <= 0 or samples <= 0
+            or lower > upper or not lower <= nominal <= upper
+            or observed > now or now - observed > validity):
+        return None
+    span = raw / 1000.0
+    compensated = span - nominal
+    if compensated < 0:
+        return None
+    low, high = max(0.0, span - upper), span - lower
+    if low == high:
+        return ("%.1fs after subtracting the measured %.1fs host-minus-phone clock offset"
+                % (compensated, nominal))
+    return ("%.1fs after subtracting the measured %.1fs host-minus-phone clock offset "
+            "(range %.1f-%.1fs)" % (compensated, nominal, low, high))
+
+
 class _SpaceEventRefused(Exception):
     """A historical transition the reader will not retain, naming its failed predicate.
 
@@ -7196,7 +7239,11 @@ def _space_light(data: object, now: float) -> dict:
             if light["delayed_at_receipt"] is True:
                 span = light.get("acquisition_span_ms")
                 if _space_number(span) and span >= 0:
-                    why.append("delayed_at_receipt (receipt span %.1fs)" % (span / 1000.0))
+                    span_text = "receipt span %.1fs" % (span / 1000.0)
+                    explained = _space_offset_compensated_span(node, light, now)
+                    if explained:
+                        span_text += "; " + explained
+                    why.append("delayed_at_receipt (%s)" % span_text)
                 else:
                     why.append("delayed_at_receipt")
             age = _space_light_age(light, now)

@@ -661,7 +661,11 @@ receipt age and names the producer condition that failed: `producer: status=<val
 when the sample's status is not `fresh-clock-conditional`, and
 `delayed_at_receipt (receipt span N s)` when the producer flagged the receipt as
 delayed (usually phone/host clock offset), so a fresh receipt age beside UNKNOWN
-does not read as a contradiction.
+does not read as a contradiction. When that node's measured `clock_domain` offset is
+current and consistent, the span detail also names the receipt latency left after
+subtracting it (`4.0s after subtracting the measured 49.7s host-minus-phone clock
+offset (range 3.5-4.5s)`); the producer's delayed verdict still keeps the reading
+UNKNOWN.
 A published sample without a lux value is a source coverage gap, not corrupt data: `sense.space.light` reads
 UNKNOWN with `light-null-gap` whose detail is the last receipt age (`last-receipt=<stamp> age=<...>`). When the
 producer's own node-state verdict declares deliberate silence, that declaration names the reason instead of
