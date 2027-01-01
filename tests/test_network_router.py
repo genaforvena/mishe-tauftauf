@@ -68,6 +68,14 @@ def test_clients_names_bands_and_rates():
     assert c[2]["band"] == "5" and c[2]["name"] == "unnamed device"  # MAC not in the leases
 
 
+def test_leases_carry_address_host_and_hashed_id():
+    body = nr.parse(SAMPLE)
+    assert body["leases"][0] == {"ip": "192.168.8.50", "host": "iPad-Rozalia",
+                                 "id": nr.client_id("aa:bb:cc:00:00:01")}
+    assert body["leases"][1]["host"] == ""  # lease hostname "*"
+    assert "aa:bb:cc:00:00:01" not in json.dumps(body)
+
+
 def test_mac_is_hashed_not_shown():
     body = nr.parse(SAMPLE)
     text = json.dumps(body)

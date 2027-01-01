@@ -386,11 +386,15 @@ def decode_router_output(stdout, bands, client_id):
     uptime_s = float(uptime_line)
 
     names = {}
+    # The DHCP lease table as (address, hostname, client id): the probe finds a device by its
+    # hostname when its private MAC rotates. The MAC itself is hashed like the client ids.
+    leases = []
     for line in sections.get("LEASES", []):
         parts = line.split()
         if len(parts) >= 4:
             host = parts[3] if parts[3] != "*" else ""
             names[parts[1].lower()] = host or "unnamed device"
+            leases.append({"ip": parts[2], "host": host, "id": client_id(parts[1])})
 
     radios = []
     clients = []
@@ -431,7 +435,7 @@ def decode_router_output(stdout, bands, client_id):
     if wan_device and isinstance(wan_device, str):
         uplink = decode_link_counters(sections.get("LINKS", []), wan_device)
     return {"uptime_s": round(uptime_s), "wan": wan, "uplink": uplink, "clients": clients,
-            "radios": radios,
+            "leases": leases, "radios": radios,
             "router_load": decode_router_load(sections.get("LOAD", [])),
             "router_top": decode_router_top(sections.get("TOP", [])),
             "vpn": decode_router_vpn(sections.get("VPN", [])),

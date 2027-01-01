@@ -100,13 +100,17 @@ DEVICE_ALTERNATES = {
 LIVE_NEIGHBOUR_STATES = ("REACHABLE", "STALE", "DELAY", "PROBE")
 
 
-def live_address(name, address, mac):
+def live_address(name, address, mac, lease_ip=None):
     """The (address, MAC) this device is on right now: the first candidate the neighbour table holds, else the listed one.
 
-    A candidate the table does not hold (FAILED, UNKNOWN or absent) is skipped, so a device that
-    has left every address keeps its listed address and its silence still reads as silence.
+    The router's lease for the device's hostname comes first when the newest router read has it
+    (the lease follows a rotated private MAC, which a fixed list cannot). A candidate the table
+    does not hold (FAILED, UNKNOWN or absent) is skipped, so a device that has left every address
+    keeps its listed address and its silence still reads as silence.
     """
     candidates = [(address, mac), *DEVICE_ALTERNATES.get(name, ())]
+    if lease_ip:
+        candidates.insert(0, (lease_ip, mac if lease_ip == address else None))
     for cand_address, cand_mac in candidates:
         if neighbour_state(cand_address) in LIVE_NEIGHBOUR_STATES:
             return cand_address, cand_mac
@@ -297,8 +301,25 @@ def prune_rows(rows, now, keep_s=KEEP_S):
 RUN_DEADLINE_S = 45
 
 
+def lease_address(home, name, now=None):
+    """The address the router's newest successful read leases to this device by hostname, or None.
+
+    Same freshness rule as wifi_state: a stale or failed router read gives no lease, so the
+    listed and alternate addresses decide as before.
+    """
+    now = time.time() if now is None else now
+    rows = nb.decode_router_rows(_read_text(home / "network" / "router.jsonl"))
+    last = next((r for r in reversed(rows) if r.get("ok")), None)
+    if last is None or not _fresh(last["ts"], now):
+        return None
+    for lease in last.get("leases") or []:
+        if isinstance(lease, dict) and lease.get("ip") and _matches_client({"name": lease.get("host")}, name, None):
+            return lease["ip"]
+    return None
+
+
 def _probe_device(home, name, address, mac, now):
-    address, mac = live_address(name, address, mac)
+    address, mac = live_address(name, address, mac, lease_address(home, name, now))
     # The back-to-back burst first: it is the loss check and the fast verdict on a silent link.
     result = ping(address, BURST_PINGS)
     # Then the spaced pass. Its keys are prefixed so both shapes live in one row and no reader

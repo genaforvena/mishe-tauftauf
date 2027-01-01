@@ -794,3 +794,54 @@ class RotatedAddress(unittest.TestCase):
         finally:
             devices.neighbour_state = orig
         self.assertEqual(got, ("192.168.8.203", "CA:DC:F3:77:04:53"))
+
+
+class LeaseAddress(unittest.TestCase):
+    """The router's lease for the device's hostname finds a rotated iPad; a stale router read finds nothing."""
+
+    NAME = "iPad-Rozalia"
+    LISTED = "192.168.8.235"
+    LEASED = "192.168.8.240"
+
+    def _home(self, ts, leases):
+        import json
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        (home / "network").mkdir()
+        (home / "network" / "router.jsonl").write_text(
+            json.dumps({"ts": ts, "ok": True, "clients": [], "leases": leases}) + "\n")
+        return home
+
+    LEASES = [{"ip": "192.168.8.240", "host": "iPad", "id": "aaaaaaaa"},
+              {"ip": "192.168.8.203", "host": "Redmi-10", "id": "bbbbbbbb"}]
+
+    def test_the_lease_for_the_hostname_is_found(self):
+        home = self._home(NOW, self.LEASES)
+        self.assertEqual(devices.lease_address(home, self.NAME, now=NOW), self.LEASED)
+        self.assertEqual(devices.lease_address(home, "Redmi-10", now=NOW), "192.168.8.203")
+
+    def test_a_stale_router_read_gives_no_lease(self):
+        home = self._home(NOW - 3600, self.LEASES)
+        self.assertIsNone(devices.lease_address(home, self.NAME, now=NOW))
+
+    def test_an_unknown_host_gives_no_lease(self):
+        home = self._home(NOW, [{"ip": "192.168.8.99", "host": "stranger", "id": "cccccccc"}])
+        self.assertIsNone(devices.lease_address(home, self.NAME, now=NOW))
+
+    def test_a_live_lease_address_is_tried_before_the_listed_one(self):
+        orig = devices.neighbour_state
+        devices.neighbour_state = lambda address, *a, **k: {self.LEASED: "REACHABLE", self.LISTED: "REACHABLE"}.get(address, "FAILED")
+        try:
+            got = devices.live_address(self.NAME, self.LISTED, "2A:D9:79:2A:70:D3", lease_ip=self.LEASED)
+        finally:
+            devices.neighbour_state = orig
+        self.assertEqual(got, (self.LEASED, None))
+
+    def test_a_dead_lease_address_falls_back_to_the_listed_one(self):
+        orig = devices.neighbour_state
+        devices.neighbour_state = lambda address, *a, **k: "REACHABLE" if address == self.LISTED else "FAILED"
+        try:
+            got = devices.live_address(self.NAME, self.LISTED, "2A:D9:79:2A:70:D3", lease_ip=self.LEASED)
+        finally:
+            devices.neighbour_state = orig
+        self.assertEqual(got, (self.LISTED, "2A:D9:79:2A:70:D3"))
