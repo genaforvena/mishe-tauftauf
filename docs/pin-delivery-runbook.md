@@ -246,7 +246,7 @@ had sent every unit's general temp to disk because the suite's ~2.18 GiB peak
 sat in tmpfs shmem inside the delivery cgroup. On the main plant (16 GiB
 limit) that cost the suite its speed: the delivery records show the suite
 going from ~210–250 s (11077 tests, 2026-12-31) to ~640 s (11265 tests,
-2027-01-01 12:00Z) while the 4 xdist workers blocked in `jbd2_log_wait_commit`
+2027-01-01, after 09:00Z) while the 4 xdist workers blocked in `jbd2_log_wait_commit`
 under ~9% full io pressure; check stage went from ~4 min to ~11 min. Constrained
 units (below 3 GiB) still run the suite on disk. The feed tests keep the
 RAM tmpfs through `feed_temp_dir()` at `/dev/shm/feed` (exported as
