@@ -155,16 +155,20 @@ def _windows(reading: dict, now: float) -> dict:
     return windows
 
 
-def _refused_window(found: dict) -> dict | None:
-    """The earliest measured window whose reset is still ahead of a refusal newer than its reading.
+def _refused_window(found: dict, now: float) -> dict | None:
+    """The earliest measured window whose reset is still ahead of both a refusal newer than its reading and now.
 
     That window is the one the provider refused on: the account is known out of quota until its
-    reset. None when there is no newer refusal or every measured window has already reset.
+    reset. None when there is no newer refusal or every measured window has already reset. A reset
+    that has passed clears the refusal: otherwise a spent account stays STALE for ever, because the
+    probe that would write a new reading is itself blocked by the same refusal (2027-01-01: codex-a
+    still STALE 5 min after its 08:02:55Z reset).
     """
     reading, refusal = found["reading"], found["refusal"]
     if reading is None or refusal is None or refusal["at"] <= reading["at"]:
         return None
-    ahead = [w for w in _windows(reading, refusal["at"]).values() if w["reset_at"] > refusal["at"]]
+    floor = max(refusal["at"], now)
+    ahead = [w for w in _windows(reading, floor).values() if w["reset_at"] > floor]
     return min(ahead, key=lambda w: w["reset_at"]) if ahead else None
 
 
@@ -184,7 +188,7 @@ def account_row(now: float, sessions: Path = SESSIONS) -> dict | None:
         return None
     state = "FRESH" if all(v["state"] == "FRESH" for v in windows.values()) else "STALE"
     row = {"provider": "openai-codex", "state": state, "observed_at": reading["at"], "windows": windows}
-    refused = _refused_window(found)
+    refused = _refused_window(found, now)
     if refused is not None:
         row["state"] = "STALE"
         row["blocked_until"] = datetime.fromtimestamp(refused["reset_at"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -261,7 +265,7 @@ def refresh(now: float, sessions: Path = SESSIONS, *, run=subprocess.run, home: 
     reading = found["reading"] if found else None
     if reading is not None and now - reading["at"] < PROBE_AFTER_S:
         return False
-    if found is not None and _refused_window(found) is not None:
+    if found is not None and _refused_window(found, now) is not None:
         return False
     if home is not None:
         last_failed = _last_failed_probe(home)

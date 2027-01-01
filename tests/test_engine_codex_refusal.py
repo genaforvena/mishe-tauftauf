@@ -95,3 +95,21 @@ def test_a_windowless_event_older_than_the_reading_is_not_a_refusal(tmp_path):
     found = codex_usage.readings(sessions=tmp_path)
     assert found["reading"] is not None
     assert found["refusal"] is None
+
+
+def test_a_refusal_whose_window_has_since_reset_no_longer_blocks_the_probe(tmp_path, monkeypatch):
+    """A refusal at T with reset R > T clears once now >= R, so the probe can write a fresh reading."""
+    calls = []
+    monkeypatch.setattr(codex_usage.shutil, "which", lambda name: "/bin/codex")
+    monkeypatch.setattr(codex_usage, "PROBE_AFTER_S", 0.0)
+    now = 1_000_000.0
+    found = {"reading": {"at": now - 7200.0, "rate_limits": {"limit_id": "codex",
+        "primary": {"used_percent": 100.0, "window_minutes": 300, "resets_at": now - 600.0},
+        "secondary": {"used_percent": 40.0, "window_minutes": 10080, "resets_at": now - 300.0}}},
+                      "refusal": {"at": now - 3600.0}}
+    monkeypatch.setattr(codex_usage, "readings", lambda sessions=None, **k: found)
+    row = codex_usage.account_row(now, sessions=tmp_path)
+    assert "blocked_until" not in row and "reason" not in row
+    assert row["state"] == "STALE"
+    assert codex_usage.refresh(now, sessions=tmp_path, run=lambda argv, **kw: calls.append(argv)) is True
+    assert len(calls) == 1
