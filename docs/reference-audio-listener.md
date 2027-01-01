@@ -46,18 +46,30 @@ listener keeps running from the release it started in, and that release can be p
 it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher watches
 the text-around-us stream (`private/text-around-us/YYYY-MM-DD.jsonl`, written by
 `text_around_us.accept` for every transcribed segment) and nothing else. When a streamed row
-names Mishe, it plays the pre-recorded "Yes" clip and sends the call (call time and the last
-three minutes of the stream) to the `speaker` mind as a DM on the plant's chat tape
+names Mishe, `tools/household_intent.py` decides what the call needs before anyone is woken
+or any clip plays: fixed device phrases ("громче", "тише", "громкость N", "замолчи") are
+System 0 and act through `netaudio volume` or `quiet.flag` with no model; otherwise one
+bounded Haiku call (`claude-haiku-5-5`, 9 s timeout) reads the call and the recent talk and
+returns `nothing` (silent), `device`, `chat` (a short spoken reply through
+`household_responder.speak`, no wake), `task` (ack and wake with the task stated),
+`long_lived` (speak back what was understood, hold it in
+`spatial/work/household/pending-confirm.json`, and wake only after the room's next call says
+yes), or `unsure`. Any model failure, timeout, unreadable output or failed device/chat action
+falls back to today's path: play the pre-recorded "Yes" clip and send the call (call time and
+the talk around it) to the `speaker` mind as a DM on the plant's chat tape
 (`mishe append --source household-talk`), which touches its inbox and wakes it like any other
-role. "Names Mishe" is `household_text.names_mishe`: the wake words in
+role. Every decision (call time, intent, action, model, latency) is appended to
+`spatial/work/household/intent.jsonl`; later right/wrong verdicts use
+`python tools/household_intent.py verdict --call-t EPOCH --right yes|no`. Creating
+`spatial/work/household/intent.off` is the reversible off switch: turns off System 1 and
+restores the unconditional ack and wake. "Names Mishe" is `household_text.names_mishe`: the wake words in
 `hint_vocabulary.json` (Cyrillic ones of four letters or more also at the end of a word,
 because the transcriber fuses a call into the previous one as "даамиша" but a hint
 inside a longer ordinary word such as "мишура" is not a call; Latin ones word-level, one
 edit away) plus the room's own forms "мускис", "муски" and "Муся", matched word-exact only, since
 "муски" also sits inside "мускулы" (muscles) and "муся" inside "осуществляющемуся". The room
-was heard calling "эй мускис мускис" on 2026-12-23 04:27Z and addressing Mishe as "Муся" in
-does no intent matching and no reply templates. Its cursor
-(`spatial/work/household/speaker-calls.json`) sends a call once.
+was heard calling "эй мускис мускис" on 2026-12-23 04:27Z and addressing Mishe as "Муся" on
+2026-12-25. Its cursor (`spatial/work/household/speaker-calls.json`) sends a call once.
 
 While `quiet.flag` or `speech-quiet.json` exists, a call is consumed without an acknowledgement or a wake.
 `no-ack.flag` in the same directory (touched 2026-12-31 after the household asked to remove

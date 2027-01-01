@@ -43,6 +43,16 @@ ACTIONS = {
     "unsure": "wake",
 }
 VOLUME_MAX = 100
+VOLUME_STEP = 10
+#: Reversible off switch: while this file exists the watcher skips System 1 and wakes the mind.
+OFF_FLAG = Path(hr.WORK) / "intent.off"
+#: Spoken confirmation held between a `long_lived` confirmation and the room's next call.
+PENDING_PATH = Path(hr.WORK) / "pending-confirm.json"
+PENDING_TTL_S = 180.0
+NEAUDIO = hr.BOSE_SEND
+AFFIRM_RE = re.compile(
+    r"\b(да|ага|угу|подтверждаю|запускай|согласен|согласна|давай|делай|yes|confirm|ок|окей)\b")
+DENY_RE = re.compile(r"\b(нет|не надо|не нужно|отмена|отменить|cancel|no)\b")
 
 SYSTEM = """Ты — Миша, домашний голосовой помощник в комнате. Тебя позвали по имени.
 Тебе дают расшифровку разговора в комнате за последние минуты (распознавание неточное).
@@ -141,14 +151,30 @@ def append_log(site: Path, row: dict) -> None:
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def decision_row(decision: dict, call_t: float, now: float) -> dict:
+    row = {"t": round(now, 3), "call_t": round(call_t, 3), "intent": decision["intent"],
+           "action": decision["action"], "model": decision.get("model"),
+           "latency_s": decision.get("latency_s")}
+    if decision.get("reply"):
+        row["reply"] = decision["reply"]
+    if decision.get("task"):
+        row["task"] = decision["task"]
+    if decision.get("why"):
+        row["why"] = decision["why"]
+    return row
+
+
 def classify(site: Path, call_t: float, context: list[dict], now: float,
-             call_text: str | None = None, runner=None, dry_run: bool = False) -> dict:
+             call_text: str | None = None, runner=None, dry_run: bool = False,
+             log: bool = True) -> dict:
     """One decision for one call. Never raises on model failure: that is `unsure` (wake)."""
     if call_text is None:
         call_text = str(context[-1].get("text") or "") if context else ""
     s0 = system0(call_text)
     if s0 is not None:
-        decision = {**s0, "model": None, "latency_s": 0.0}
+        decision = {"intent": "device",
+                    "device": {"action": s0["action"], "value": s0.get("value")},
+                    "model": None, "latency_s": 0.0, "why": "system0"}
     else:
         prompt = build_prompt(site, call_t, context, now)
         run = runner or _claude_runner
@@ -167,25 +193,135 @@ def classify(site: Path, call_t: float, context: list[dict], now: float,
                         "why": why or "unreadable output"}
         else:
             decision = {**parsed, "model": MODEL, "latency_s": round(float(elapsed), 2)}
+            if decision["intent"] == "device" and not decision.get("device"):
+                decision.update(intent="unsure", why="device action missing")
     decision["action"] = ACTIONS.get(decision["intent"], "wake")
-    row = {"t": round(now, 3), "call_t": round(call_t, 3), "intent": decision["intent"],
-           "action": decision["action"], "model": decision.get("model"),
-           "latency_s": decision.get("latency_s")}
-    if decision.get("reply"):
-        row["reply"] = decision["reply"]
-    if decision.get("task"):
-        row["task"] = decision["task"]
-    if decision.get("why"):
-        row["why"] = decision["why"]
-    if not dry_run:
-        append_log(site, row)
+    if log and not dry_run:
+        append_log(site, decision_row(decision, call_t, now))
     return decision
 
 
+def yes_no(text: str) -> bool | None:
+    """A clear spoken yes/no from a short confirmation call, or None when unclear."""
+    joined = " ".join(ht.tidy(text).lower().replace("ё", "е").split())
+    if not joined:
+        return None
+    deny = bool(DENY_RE.search(joined))
+    affirm = bool(AFFIRM_RE.search(joined))
+    if deny and not affirm:
+        return False
+    if affirm and not deny:
+        return True
+    return None
+
+
+def save_pending(site: Path, call_t: float, task: str, reply: str, now: float) -> None:
+    """Hold a spoken long_lived confirmation until the room's next call answers it."""
+    path = site / PENDING_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"call_t": call_t, "t": now, "task": task, "reply": reply},
+                               ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def load_pending(site: Path, now: float) -> dict | None:
+    """The fresh pending confirmation, or None when missing, stale or unreadable."""
+    try:
+        doc = json.loads((site / PENDING_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    t = doc.get("t")
+    if not isinstance(t, (int, float)) or float(t) > now + 5 or now - float(t) > PENDING_TTL_S:
+        return None
+    return doc
+
+
+def clear_pending(site: Path) -> None:
+    try:
+        (site / PENDING_PATH).unlink()
+    except OSError:
+        pass
+
+
+def _current_volume(timeout: float) -> int | None:
+    try:
+        done = subprocess.run([str(NEAUDIO), "volume"], capture_output=True, text=True,
+                              timeout=timeout, cwd="/")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    m = re.search(r"(\d{1,3})", done.stdout or "")
+    return int(m.group(1)) if m else None
+
+
+def run_device(site: Path, decision: dict, now: float, timeout: float = 5.0) -> tuple[bool, str]:
+    """Execute one allowlisted System 0 device action. Returns (ok, detail); never raises."""
+    dev = decision.get("device") or {}
+    action = dev.get("action")
+    value = dev.get("value")
+    if action == "stop":
+        path = site / hr.WORK / hr.QUIET_FLAG
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"spoken stop at {ht.stamp_utc(now)}Z\n", encoding="utf-8")
+        except OSError as exc:
+            return False, f"{type(exc).__name__}: {exc}"
+        return True, "quiet.flag"
+    if action not in ("volume_set", "volume_up", "volume_down"):
+        return False, f"unknown device action {action!r}"
+    if action == "volume_set":
+        try:
+            target = int(value)
+        except (TypeError, ValueError):
+            return False, f"bad volume value {value!r}"
+    else:
+        current = _current_volume(timeout)
+        if current is None:
+            return False, "cannot read current volume"
+        target = current + (VOLUME_STEP if action == "volume_up" else -VOLUME_STEP)
+    target = min(VOLUME_MAX, max(0, target))
+    try:
+        done = subprocess.run([str(NEAUDIO), "volume", str(target)], capture_output=True,
+                              text=True, timeout=timeout, cwd="/")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    if done.returncode != 0:
+        return False, f"netaudio rc={done.returncode}: {ht.tidy(done.stderr)[:120]}"
+    return True, f"volume={target}"
+
+
 def record_verdict(site: Path, call_t: float, right: bool, note: str = "", now: float | None = None) -> dict:
-    """Later judgement of one logged decision (counts for the 20-real-calls review)."""
-    row = {"t": round(time.time() if now is None else now, 3), "verdict_for": round(call_t, 3),
-           "right": bool(right), "note": note}
+    """Later judgement of one logged decision (counts for the 20-real-calls review).
+
+    Updates the matching call row's `right` field in place; if no call row matches (a
+    verdict recorded without the decision log), appends a standalone verdict row.
+    """
+    now = time.time() if now is None else now
+    path = site / LOG_PATH
+    try:
+        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        rows = []
+    wanted = round(call_t, 3)
+    updated = None
+    for row in reversed(rows):
+        if isinstance(row, dict) and row.get("intent") and row.get("call_t") == wanted:
+            row["right"] = bool(right)
+            if note:
+                row["verdict_note"] = note
+            row["judged_t"] = round(now, 3)
+            updated = row
+            break
+    if updated is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n",
+                       encoding="utf-8")
+        tmp.replace(path)
+        return updated
+    row = {"t": round(now, 3), "verdict_for": wanted, "right": bool(right), "note": note}
     append_log(site, row)
     return row
 

@@ -45,6 +45,8 @@ def _site(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cw.subprocess, "run", fake_run)
     monkeypatch.setattr(resp, "ack", lambda site, t, now=None, dry_run=False: acks.append((t, dry_run)) or {"t": t})
+    # Default router state in these tests: System 1 unavailable -> today's full wake.
+    monkeypatch.setattr(cw.hi, "_claude_runner", lambda prompt, timeout=9.0: (1, "", 0.0))
     return tmp_path, calls, acks
 
 
@@ -383,3 +385,138 @@ def test_the_loop_reexecs_after_the_pass_and_releases_the_lock_first(tmp_path, m
     assert order[0] == ("pass", True)  # the pass runs under the lock
     assert order[1][0] == "exec" and order[1][1] == str(pinned)
     assert order[1][2] == ["loop", "--site", str(site), "--interval", "0"]  # argv replayed
+
+
+def _intent_rows(site):
+    import json
+    p = site / cw.hi.LOG_PATH
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def test_system0_device_phrase_sets_volume_without_a_model_or_wake(tmp_path, monkeypatch):
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    model_called = []
+    monkeypatch.setattr(cw.hi, "_claude_runner", lambda p, timeout=9.0: model_called.append(1) or (1, "", 0.0))
+    tau.accept(site, NOW - 5, "миша, громкость 65", "")
+    out = cw.once(site, now=NOW)
+    assert model_called == [] and acks == []
+    assert out[-1]["action"] == "device" and out[-1]["detail"] == "volume=65"
+    cmds = [c[0] for c in calls]
+    assert all(c[0] == str(cw.hi.NEAUDIO) for c in cmds)
+    assert cmds[-1][1:] == ["volume", "65"]
+    rows = _intent_rows(site)
+    assert rows[-1]["intent"] == "device" and rows[-1]["action"] == "device"
+    assert rows[-1]["model"] is None and rows[-1]["latency_s"] == 0.0
+    assert _cursor(site) == NOW - 5
+
+
+def test_device_stop_sets_quiet_flag_and_failed_device_falls_back_to_wake(tmp_path, monkeypatch):
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    tau.accept(site, NOW - 20, "миша, тихо", "")
+    out = cw.once(site, now=NOW - 10)
+    assert out[-1]["action"] == "device" and out[-1]["detail"] == "quiet.flag"
+    assert (site / resp.WORK / resp.QUIET_FLAG).exists()
+    assert acks == [] and calls == []
+    (site / resp.WORK / resp.QUIET_FLAG).unlink()
+    monkeypatch.setattr(cw.subprocess, "run",
+                        lambda cmd, **k: Done(1, "", "no bridge") if "volume" in cmd
+                        else Done(0, "42\n", ""))
+    tau.accept(site, NOW - 5, "миша, громкость 55", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "wake-speaker" and acks == [(NOW - 5, False)]
+    assert _intent_rows(site)[-1]["intent"] == "unsure"
+    assert _intent_rows(site)[-1]["action"] == "wake"
+
+
+def test_chat_intent_speaks_a_reply_without_ack_or_wake(tmp_path, monkeypatch):
+    import json
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    said = []
+    monkeypatch.setattr(resp, "speak",
+                        lambda text, lang, site_, target=None: said.append((text, lang)) or (0, "bose"))
+    reply = json.dumps({"intent": "chat", "reply": "Всё хорошо, спасибо.", "confidence": 0.9})
+    monkeypatch.setattr(cw.hi, "_claude_runner", lambda p, timeout=9.0: (0, reply, 1.3))
+    tau.accept(site, NOW - 5, "миша, как дела", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "speak" and out[-1]["intent"] == "chat"
+    assert said == [("Всё хорошо, спасибо.", "ru")]
+    assert acks == [] and calls == [] and _cursor(site) == NOW - 5
+    row = _intent_rows(site)[-1]
+    assert row["intent"] == "chat" and row["action"] == "speak"
+    assert row["model"] == cw.hi.MODEL and row["latency_s"] == 1.3
+
+
+def test_nothing_intent_stays_silent_and_consumes_the_call(tmp_path, monkeypatch):
+    import json
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    called = []
+    out_json = json.dumps({"intent": "nothing", "confidence": 0.9})
+    monkeypatch.setattr(cw.hi, "_claude_runner",
+                        lambda p, timeout=9.0: called.append(1) or (0, out_json, 0.8))
+    tau.accept(site, NOW - 5, "миша по телевизору говорил", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1] == {"t": NOW - 5, "action": "silent", "intent": "nothing"}
+    assert acks == [] and calls == [] and len(called) == 1
+    assert _cursor(site) == NOW - 5 and cw.once(site, now=NOW + 1) == []
+    assert _intent_rows(site)[-1]["action"] == "silent"
+
+
+def test_task_intent_wakes_the_mind_with_the_stated_task(tmp_path, monkeypatch):
+    import json
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    out_json = json.dumps({"intent": "task", "task": "проверить почту", "reply": "", "confidence": 0.8})
+    monkeypatch.setattr(cw.hi, "_claude_runner", lambda p, timeout=9.0: (0, out_json, 1.1))
+    tau.accept(site, NOW - 5, "миша, проверь почту", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "wake-speaker" and acks == [(NOW - 5, False)]
+    message = calls[-1][1]["input"]
+    assert message.startswith("[dm] to=speaker\n")
+    assert "System 1 intent: task — проверить почту." in message
+    assert "миша, проверь почту" in message
+
+
+def test_long_lived_asks_aloud_then_wakes_only_after_a_spoken_yes(tmp_path, monkeypatch):
+    import json
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    said = []
+    monkeypatch.setattr(resp, "speak",
+                        lambda text, lang, site_, target=None: said.append(text) or (0, "bose"))
+    out_json = json.dumps({"intent": "long_lived", "task": "новая Mishe-plant в гараже",
+                           "reply": "Понял: новая Mishe-plant в гараже. Запускать?", "confidence": 0.8})
+    model_calls = []
+    monkeypatch.setattr(cw.hi, "_claude_runner",
+                        lambda p, timeout=9.0: model_calls.append(1) or (0, out_json, 1.2))
+    tau.accept(site, NOW - 5, "миша, давай вырастим новый росток", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "confirm" and out[-1]["intent"] == "long_lived"
+    assert said == ["Понял: новая Mishe-plant в гараже. Запускать?"]
+    assert acks == [] and calls == []
+    assert (site / cw.hi.PENDING_PATH).exists()
+    # next call is the spoken yes: deterministic, no model, ack + wake with the task
+    tau.accept(site, NOW + 10, "миша, да", "")
+    out = cw.once(site, now=NOW + 20)
+    assert out[-1]["action"] == "wake-speaker" and acks == [(NOW + 10, False)]
+    assert len(model_calls) == 1
+    message = calls[-1][1]["input"]
+    assert "the room confirmed aloud" in message and "новая Mishe-plant в гараже" in message
+    assert "owner and a date" in message
+    assert not (site / cw.hi.PENDING_PATH).exists()
+
+
+def test_intent_off_switch_restores_the_full_wake_without_the_model(tmp_path, monkeypatch):
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    (site / cw.hi.OFF_FLAG).write_text("off\n", encoding="utf-8")
+    called = []
+    monkeypatch.setattr(cw.hi, "_claude_runner", lambda p, timeout=9.0: called.append(1) or (0, "{}", 0.0))
+    tau.accept(site, NOW - 5, "миша, привет", "")
+    out = cw.once(site, now=NOW)
+    assert out[-1]["action"] == "wake-speaker" and acks == [(NOW - 5, False)]
+    assert called == [] and len(calls) == 1
+    assert not (site / cw.hi.LOG_PATH).exists()

@@ -5,15 +5,24 @@ The room transcript is the text-around-us stream (`private/text-around-us/YYYY-M
 written by the audio listener for every transcribed segment). Each pass reads the rows since
 its cursor. When a row names Mishe:
 
-  1. `household_responder.ack()` plays the pre-recorded "Yes" clip (quiet flags, the speaking
-     lock and the speaker-to-Note3 fallback still gate it);
-  2. the text-around-us stream around the call is sent to the `speaker` role as a DM on the
-     plant's chat tape (`mishe append --source household-talk`), which touches its inbox and
-     wakes it like any other mind. A live speaker wake receives the message and later room
-     talk inside its session; the mind answers through `household_responder.py speak`.
+  1. `household_intent` decides what the call needs (System 0 fixed device phrases without
+     a model; otherwise one bounded Haiku call over the recent talk): `nothing` stays
+     silent, `device` executes an allowlisted volume/quiet action, `chat` speaks one short
+     reply, `task` and confirmed `long_lived` wake the mind with the task stated, and
+     `unsure`/failure/timeout falls back to today's full wake;
+  2. on a wake, `household_responder.ack()` plays the pre-recorded "Yes" clip (quiet flags,
+     the speaking lock and the speaker-to-Note3 fallback still gate it), then the
+     text-around-us stream around the call is sent to the `speaker` role as a DM on the
+     plant's chat tape (`mishe append --source household-talk`), which touches its inbox
+     and wakes it like any other mind. A live speaker wake receives the message and later
+     room talk inside its session; the mind answers through `household_responder.py speak`.
 
-Nothing here interprets or answers the request. There is no intent matching, no reply
-template, no proxy handoff and no separate model unit: the speaker mind is an ordinary role.
+`long_lived` asks the room aloud and wakes only after a clear spoken yes on the next call
+(`pending-confirm.json`, 180 s). Every decision is appended to
+`spatial/work/household/intent.jsonl` (call time, intent, action, model, latency). Creating
+`spatial/work/household/intent.off` is the reversible off switch: System 1 is skipped and
+the unconditional ack + wake runs as before. There is one call path and no separate model
+unit.
 
 Quiet: while `quiet.flag` or `speech-quiet.json` exists a call is neither acknowledged nor
 sent (it is consumed). Stop phrases are handled at capture (`text_around_us.accept` suspends
@@ -48,6 +57,13 @@ else:
     sys.modules["household_responder"] = hr
     _spec.loader.exec_module(hr)
 ht = hr.ht
+if "household_intent" in sys.modules:
+    hi = sys.modules["household_intent"]
+else:
+    _ispec = importlib.util.spec_from_file_location("household_intent", _HERE / "household_intent.py")
+    hi = importlib.util.module_from_spec(_ispec)
+    sys.modules["household_intent"] = hi
+    _ispec.loader.exec_module(hi)
 sys.path.insert(0, str(_HERE.parent / "src"))
 from mishe_tauftauf import text_around_us as tau  # noqa: E402
 
@@ -83,7 +99,7 @@ LOADED_BYTES: bytes | None = _read(LOADED_FILE)
 #: loaded through household_responder): a pin that changes one of them supersedes this process
 #: even when the watcher file itself is byte-identical. Their import-time bytes are compared the
 #: same way, from the release this process was loaded from.
-HELPER_FILES = ("household_responder.py", "household_text.py")
+HELPER_FILES = ("household_responder.py", "household_text.py", "household_intent.py")
 LOADED_HELPERS: dict[str, bytes | None] = {
     name: _read(LOADED_FILE.parent / name) for name in HELPER_FILES}
 
@@ -263,6 +279,12 @@ def send_to_speaker(site: Path, message: str) -> tuple[bool, str]:
     return True, ht.tidy(done.stdout)
 
 
+def _with_note(message: str, note: str) -> str:
+    """Insert one System 1 line after the DM header, keeping `[dm] to=speaker` first."""
+    head, _, rest = message.partition("\n")
+    return f"{head}\n{note}\n{rest}"
+
+
 def once(site: Path, dry_run: bool = False, now: float | None = None) -> list[dict]:
     """One pass, serialized with any other watcher (old release or loop service) on this site."""
     lock_fh = (site / WORK / LOCK).open("a")
@@ -315,8 +337,10 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
             decisions.append({"t": float(call["epoch"]), "action": "skip", "reason": "quiet"})
         return _print(decisions)
     cursor = last
+    off = (site / hi.OFF_FLAG).exists()
     for i, call in enumerate(calls):
         call_t = float(call["epoch"])
+        call_text = str(call.get("text") or "")
         boundary = float(calls[i + 1]["epoch"]) if i + 1 < len(calls) else now
         # The context of this call is the talk since the last answer up to the next call
         # (or now): a backlog that delivers several calls in one pass must not fold them
@@ -338,6 +362,110 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
                               "ack": bool(hr.ack(site, call_t, now, dry_run=True)),
                               "message": message})
             continue
+
+        def consume():
+            nonlocal answered, cursor
+            answered = max([call_t] + [float(r["epoch"]) for r in context])
+            if i + 1 < len(calls):
+                # consume only the talk before the next call; the next call row must stay
+                # fresh if that call fails, while the earlier calls stay answered
+                cursor = max([cursor] + [float(r["epoch"]) for r in fresh
+                                         if float(r["epoch"]) < boundary])
+            else:
+                cursor = newest
+            save_state(site, cursor, answered=answered)
+
+        # System 1: decide what this call needs before ack or a mind wake. Off switch
+        # `intent.off` restores today's unconditional ack + wake.
+        decision = None
+        row = None
+        if not off:
+            pending = hi.load_pending(site, now)
+            answer = hi.yes_no(call_text) if pending else None
+            if pending and answer is True:
+                hi.clear_pending(site)
+                task = str(pending.get("task") or "")
+                decision = {"intent": "long_lived", "action": "wake", "model": None,
+                            "latency_s": 0.0, "task": task, "why": "spoken confirmation",
+                            "confirmed_call_t": pending.get("call_t")}
+            elif pending and answer is False:
+                hi.clear_pending(site)
+                hi.append_log(site, {"t": round(now, 3), "call_t": round(call_t, 3),
+                                     "intent": "nothing", "action": "silent", "model": None,
+                                     "latency_s": 0.0, "why": "declined long_lived"})
+                consume()
+                decisions.append({"t": call_t, "action": "silent", "intent": "nothing"})
+                continue
+            else:
+                if pending:
+                    hi.clear_pending(site)
+                decision = hi.classify(site, call_t, context, now,
+                                       call_text=call_text, log=False)
+            row = hi.decision_row(decision, call_t, now)
+            action = decision.get("action")
+            if action == "silent":
+                hi.append_log(site, row)
+                consume()
+                decisions.append({"t": call_t, "action": "silent",
+                                  "intent": decision["intent"]})
+                continue
+            if action == "device":
+                ok, detail = hi.run_device(site, decision, now)
+                if ok:
+                    row["detail"] = detail
+                    hi.append_log(site, row)
+                    consume()
+                    decisions.append({"t": call_t, "action": "device",
+                                      "intent": "device", "detail": detail})
+                    continue
+                why = f"device failed: {detail}"
+                row.update(intent="unsure", action="wake", why=why)
+                decision.update(intent="unsure", action="wake", why=why)
+            elif action in ("speak", "confirm"):
+                reply = str(decision.get("reply") or "")
+                if action == "confirm" and not reply:
+                    reply = str(decision.get("task") or "")
+                ok, detail = False, "empty reply"
+                if reply:
+                    try:
+                        rc, used = hr.speak(reply, ht.reply_lang(reply), site)
+                        ok, detail = rc == 0, f"{used} rc={rc}"
+                    except Exception as exc:  # a broken mouth is UNKNOWN, wake the mind
+                        detail = f"{type(exc).__name__}: {exc}"
+                if ok and action == "speak":
+                    row["detail"] = detail
+                    hi.append_log(site, row)
+                    consume()
+                    decisions.append({"t": call_t, "action": "speak",
+                                      "intent": "chat", "detail": detail})
+                    continue
+                if ok and action == "confirm":
+                    hi.save_pending(site, call_t,
+                                    str(decision.get("task") or reply), reply, now)
+                    row["detail"] = detail
+                    hi.append_log(site, row)
+                    consume()
+                    decisions.append({"t": call_t, "action": "confirm",
+                                      "intent": "long_lived", "detail": detail})
+                    continue
+                why = f"speak failed: {detail}"
+                row.update(intent="unsure", action="wake", why=why)
+                decision.update(intent="unsure", action="wake", why=why)
+
+        # Today's path: acknowledge and wake the speaker mind with the talk around the call.
+        if row is not None:
+            hi.append_log(site, row)
+        if decision is not None:
+            note = None
+            if decision.get("why") == "spoken confirmation":
+                task = decision.get("task") or ""
+                when = ht.stamp_utc(float(decision.get("confirmed_call_t") or call_t))
+                note = (f"System 1: the room confirmed aloud at {when}Z — {task}. "
+                        "Hand it on with an owner and a date.")
+            elif decision.get("intent") == "task" and decision.get("task"):
+                note = f"System 1 intent: task — {decision['task']}."
+            if note:
+                message = _with_note(message, note)
         ack = hr.ack(site, call_t, now)
         sent, detail = send_to_speaker(site, message)
         if not sent:
@@ -348,15 +476,7 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
             if cursor > last:
                 save_state(site, cursor, answered=answered)
             return _print(decisions)
-        answered = max([call_t] + [float(r["epoch"]) for r in context])
-        if i + 1 < len(calls):
-            # consume only the talk before the next call; the next call row must stay
-            # fresh if that call fails, while the earlier calls stay answered
-            cursor = max([cursor] + [float(r["epoch"]) for r in fresh
-                                     if float(r["epoch"]) < boundary])
-        else:
-            cursor = newest
-        save_state(site, cursor, answered=answered)
+        consume()
         decisions.append({"t": call_t, "action": "wake-speaker", "ack": bool(ack),
                           "entry": detail, "rows": len(context)})
     if dry_run:

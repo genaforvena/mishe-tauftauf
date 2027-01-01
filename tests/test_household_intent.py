@@ -69,3 +69,57 @@ def test_a_verdict_is_recorded_for_the_twenty_call_review(tmp_path):
     hi.record_verdict(tmp_path, NOW, True, "ответили верно", now=NOW + 60)
     row = json.loads((tmp_path / hi.LOG_PATH).read_text().splitlines()[-1])
     assert row["verdict_for"] == NOW and row["right"] is True
+
+
+def test_classify_keeps_the_system0_device_action_and_value(tmp_path):
+    d = hi.classify(tmp_path, NOW, [{"epoch": NOW, "text": "Миша, громкость 65"}], NOW)
+    assert d["intent"] == "device" and d["action"] == "device"
+    assert d["device"] == {"action": "volume_set", "value": 65}
+
+
+def test_run_device_sets_reads_and_steps_volume_with_netaudio(tmp_path, monkeypatch):
+    calls = []
+
+    class Done:
+        def __init__(self, rc, out=""):
+            self.returncode, self.stdout, self.stderr = rc, out, ""
+
+    monkeypatch.setattr(hi.subprocess, "run",
+                        lambda cmd, **k: calls.append(cmd) or Done(0, "40\n"))
+    ok, detail = hi.run_device(tmp_path, {"device": {"action": "volume_set", "value": 65}}, NOW)
+    assert ok and detail == "volume=65"
+    ok, detail = hi.run_device(tmp_path, {"device": {"action": "volume_up", "value": None}}, NOW)
+    assert ok and detail == "volume=50"
+    ok, detail = hi.run_device(tmp_path, {"device": {"action": "volume_set", "value": 500}}, NOW)
+    assert ok and detail == "volume=100"
+    assert [c[1:] for c in calls] == [["volume", "65"], ["volume"], ["volume", "50"],
+                                      ["volume", "100"]]
+    ok, detail = hi.run_device(tmp_path, {"device": {"action": "drop_table"}}, NOW)
+    assert not ok
+
+
+def test_yes_no_is_deterministic_for_clear_confirmations_only():
+    assert hi.yes_no("Миша, да") is True
+    assert hi.yes_no("давай, запускай") is True
+    assert hi.yes_no("Миша, нет") is False
+    assert hi.yes_no("не надо") is False
+    assert hi.yes_no("Миша, наверное не знаю") is None
+    assert hi.yes_no("да нет наверное") is None
+
+
+def test_pending_confirmation_is_cleared_when_stale(tmp_path):
+    hi.save_pending(tmp_path, NOW, "новый проект", "Запускать?", NOW)
+    assert hi.load_pending(tmp_path, NOW + 30)["task"] == "новый проект"
+    assert hi.load_pending(tmp_path, NOW + hi.PENDING_TTL_S + 1) is None
+    hi.clear_pending(tmp_path)
+    assert hi.load_pending(tmp_path, NOW) is None
+
+
+def test_a_verdict_updates_the_call_row_in_place(tmp_path):
+    out = json.dumps({"intent": "chat", "reply": "Да.", "confidence": 0.9})
+    hi.classify(tmp_path, NOW, [{"epoch": NOW, "text": "Миша, ты тут?"}], NOW,
+                runner=lambda p: (0, out, 1.0))
+    row = hi.record_verdict(tmp_path, NOW, False, "мимо: спрашивали про время", now=NOW + 60)
+    assert row["right"] is False and row["verdict_note"].startswith("мимо")
+    rows = [json.loads(x) for x in (tmp_path / hi.LOG_PATH).read_text().splitlines() if x.strip()]
+    assert len(rows) == 1 and rows[0]["intent"] == "chat" and rows[0]["right"] is False
