@@ -140,22 +140,27 @@ pub fn fstat(fd: RawFd) -> Result<Stat, SysErr> {
 }
 
 /// `handle.read(limit + 1)`: read to end of file, or until `limit` bytes are certain.
+/// Reads straight into the result's spare capacity: no zeroed scratch buffer and
+/// no copy, only the bytes `read` actually returned become initialized.
 pub fn read_up_to(fd: RawFd, limit: usize) -> Result<Vec<u8>, SysErr> {
+    const CHUNK: usize = 64 * 1024;
     let mut out: Vec<u8> = Vec::new();
-    let mut buf = [0u8; 64 * 1024];
     loop {
-        let want = std::cmp::min(buf.len(), limit + 1 - out.len().min(limit + 1));
+        let want = std::cmp::min(CHUNK, limit + 1 - out.len().min(limit + 1));
         if want == 0 {
             break;
         }
-        let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, want) };
+        out.reserve(want);
+        let spare = out.spare_capacity_mut();
+        let n = unsafe { libc::read(fd, spare.as_mut_ptr() as *mut libc::c_void, want) };
         if n < 0 {
             return Err(SysErr { errno: Syscall::errno(), name: String::new() });
         }
         if n == 0 {
             break;
         }
-        out.extend_from_slice(&buf[..n as usize]);
+        // SAFETY: `read` initialized the first `n` bytes of the spare capacity.
+        unsafe { out.set_len(out.len() + n as usize) };
     }
     Ok(out)
 }
