@@ -3,7 +3,8 @@
 
 The speaker mind harvests a finished conversation into this ledger. Every entry carries a
 fate and its reason: `doing` (who and by when), `parked` (until what), `declined` (why) or
-`done` (what to look at). `report` sends the fates not yet told to the owner's Telegram;
+`done` (what to look at). `report` sends the fates not yet told to Ilya and
+Rozalia on Telegram (most wishes are hers, and hers and his are not told apart);
 the call router reads the rendered view so Mishe can answer aloud where things stand.
 
   add --text "..." --fate doing|parked|declined|done --why "..." [--site SITE]
@@ -57,7 +58,7 @@ def add(site: Path, text: str, fate: str, why: str) -> int:
     rows = load(site)
     number = max((w["id"] for w in rows), default=0) + 1
     rows.append({"id": number, "text": " ".join(text.split()), "fate": fate,
-                 "why": " ".join(why.split()), "told": False})
+                 "why": " ".join(why.split()), "told": []})
     save(site, rows)
     return number
 
@@ -68,30 +69,42 @@ def set_fate(site: Path, number: int, fate: str, why: str) -> None:
     entry = next((w for w in rows if w["id"] == number), None)
     if entry is None:
         raise ValueError(f"no wish {number}")
-    entry.update(fate=fate, why=" ".join(why.split()), told=False)
+    entry.update(fate=fate, why=" ".join(why.split()), told=[])
     save(site, rows)
 
 
-def telegram(text: str) -> bool:
+#: Telegram sender per owner: Ilya and Rozalia.
+SENDERS = ("mesh-tg", "mesh-tg-roz")
+SAID = {"doing": "doing / делаю", "parked": "parked / отложено", "declined": "not doing / не делаю",
+        "done": "done / готово"}
+
+
+def telegram(command: str, text: str) -> bool:
     try:
-        done = subprocess.run(["mesh-tg", text], capture_output=True, text=True, timeout=120)
+        done = subprocess.run([command, text], capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
 
 
 def report(site: Path, send=telegram) -> int:
-    """Send untold fates as one message: how many were told, or -1 when the send failed."""
+    """Tell each owner the fates they have not had: how many wishes, or -1 when a send failed."""
     rows = load(site)
-    untold = [w for w in rows if not w["told"]]
-    if not untold:
-        return 0
-    if not send("Mishe, from our talk:\n" + "\n".join(f"• {_line(w)}" for w in untold)):
-        return -1
-    for w in untold:
-        w["told"] = True
-    save(site, rows)
-    return len(untold)
+    told, failed = set(), False
+    for command in SENDERS:
+        untold = [w for w in rows if command not in w["told"]]
+        if not untold:
+            continue
+        message = "Mishe, from our talk / по нашему разговору:\n" + "\n".join(
+            f"• {w['text']} — {SAID[w['fate']]}: {w['why']}" for w in untold)
+        if not send(command, message):
+            failed = True
+            continue
+        for w in untold:
+            w["told"].append(command)
+            told.add(w["id"])
+        save(site, rows)
+    return -1 if failed else len(told)
 
 
 def main(argv: list[str] | None = None) -> int:

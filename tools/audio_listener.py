@@ -148,6 +148,7 @@ VERY_LOUD_MIN_N = 10  # below this the very-loud subclause is noise, not evidenc
 LAST_HINTS = 5
 GIGAAM_PYTHON = Path.home() / ".venv-ai" / "bin" / "python"  # has numpy and onnxruntime
 GIGAAM_MODEL_DIR = Path.home() / ".mesh" / "models" / "gigaam-v2-ctc-onnx"
+VOICE_MODEL = Path.home() / ".mesh" / "models" / "redimnet2-plus" / "redimnet2-plus.onnx"
 GIGAAM_TIMEOUT_S = 60.0  # covers a cold load on a loaded host
 GIGAAM_RETRY_S = 60.0
 STARTED = time.time()  # process start, so a status can age a code/pin mismatch
@@ -224,6 +225,9 @@ class Worker:
         # Why the last request got no answer: True only for a read timeout. False for a crash or a
         # bad reply (the worker is gone or answered), so the fallback decision can tell them apart.
         self.timed_out = False
+        # The last answer's voice letters and match scores (the voice-mark trial), or None.
+        self.voice: str | None = None
+        self.voice_scores: list | None = None
 
     def request(self, path: str) -> str | None:
         with self.lock:
@@ -232,6 +236,7 @@ class Worker:
             # the whisper fallback.
             self.timed_out = False
             self.cold = False
+            self.voice = self.voice_scores = None
             if self.proc is None and self.clock() < self.retry_at:
                 return None
             try:
@@ -252,6 +257,8 @@ class Worker:
         if "text" not in reply:
             print(f"gigaam error: {reply.get('error')}", file=sys.stderr)
             return None
+        self.voice = reply.get("voice") or None
+        self.voice_scores = reply.get("voice_scores")
         return " ".join(str(reply["text"]).split())
 
     def transcribe(self, wav: Path) -> str | None:
@@ -286,7 +293,7 @@ class Worker:
 
 
 GIGAAM = Worker([str(GIGAAM_PYTHON), "-I", str(Path(__file__).resolve().with_name("gigaam_worker.py")),
-                 str(GIGAAM_MODEL_DIR)])
+                 str(GIGAAM_MODEL_DIR), str(VOICE_MODEL)])
 
 
 class Segment:
@@ -810,6 +817,8 @@ def transcribe_segment(wav: Path, vocab: dict, row: dict | None = None) -> str:
             return ""
         if row is not None:
             row["lang"] = "ru"
+            if getattr(GIGAAM, "voice", None):
+                row["voice"], row["voice_scores"] = GIGAAM.voice, GIGAAM.voice_scores
         return heard
     if GIGAAM.timed_out:
         return ""
@@ -981,7 +990,7 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
                 # Whisper's prompted pass can echo the prompt ("Миша"); GigaAM takes no prompt, so
                 # its bare name is real speech and must reach the text-around-us stream.
                 prompt = "" if row.get("engine") == "gigaam" else vocab["prompt"]
-                row["stored"] = tau.accept(site, seg.t, text, prompt)
+                row["stored"] = tau.accept(site, seg.t, text, prompt, row.get("voice"))
                 found, reason = hint_match(text, vocab, prompted=row.get("engine") != "gigaam")
                 if found is not None:
                     idx, offset, toks = found

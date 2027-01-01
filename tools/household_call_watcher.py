@@ -262,7 +262,7 @@ def compose_message(site: Path, call_t: float, context: list[dict],
         lines.append(f"Text around us stream, {carried}, "
                      f"{_span_label(first, last, call_t)} ({span} min):")
         for row in rows:
-            lines.append(f"{ht.stamp_utc(float(row['epoch']))} {str(row['text']).strip()}")
+            lines.append(f"{ht.stamp_utc(float(row['epoch']))} {ht.voiced(row)}")
     else:
         lines.append("Text around us stream: no room talk heard since the last answer.")
     day = tau.day_of(call_t)
@@ -309,12 +309,13 @@ def compose_harvest(site: Path, first: float, last: float, rows: list[dict]) -> 
              "add --text ... --fate doing|parked|declined|done --why ...` (first `list`, and "
              "`set` an entry that is already there). `doing` names the mind or initiative and a "
              "date, and you hand it on; do not record what you cannot back. Then run `report` "
-             "once: it sends the new fates to the owner. The rows carry no speaker names: name who "
-             "wished something only if the talk itself says so. Nothing to record is a fine result; "
+             "once: it sends the new fates to Ilya and Rozalia, who both read English and Russian. The "
+             "rows carry no speaker names, and [A]/[B] only tell voices apart (a trial, often "
+             "wrong): name who wished something only if the talk itself says so. Nothing to record is a fine result; "
              "say nothing then, and say nothing aloud either way."]
     if len(kept) > MAX_HARVEST_ROWS:
         lines.append(f"{len(kept) - MAX_HARVEST_ROWS} earlier rows not shown.")
-    lines += [f"{ht.stamp_utc(float(r['epoch']))} {str(r['text']).strip()}"
+    lines += [f"{ht.stamp_utc(float(r['epoch']))} {ht.voiced(r)}"
               for r in kept[-MAX_HARVEST_ROWS:]]
     lines.append(f"Transcript: {tau.private_dir(site)}/{tau.day_of(first)}.jsonl "
                  f"to {tau.day_of(last)}.jsonl")

@@ -25,19 +25,23 @@ def test_a_fate_without_a_reason_is_refused(tmp_path):
     raise AssertionError("a parked wish needs what it waits for")
 
 
-def test_report_sends_unreported_fates_once(tmp_path):
+def test_report_tells_both_owners_each_fate_once(tmp_path):
     wishes.add(tmp_path, "record the music", "doing", "grinds to telegram")
     sent = []
-    assert wishes.report(tmp_path, lambda text: sent.append(text) or True) == 1
-    assert "record the music" in sent[0]
-    assert wishes.report(tmp_path, lambda text: sent.append(text) or True) == 0
-    assert len(sent) == 1
+    send = lambda who, text: sent.append((who, text)) or True
+    assert wishes.report(tmp_path, send) == 1
+    assert [who for who, _ in sent] == ["mesh-tg", "mesh-tg-roz"]
+    assert "record the music — делаю" in sent[1][1]
+    assert wishes.report(tmp_path, send) == 0
+    assert len(sent) == 2
 
 
-def test_a_failed_send_is_reported_again(tmp_path):
+def test_a_failed_send_is_retried_for_that_owner_only(tmp_path):
     wishes.add(tmp_path, "record the music", "doing", "grinds to telegram")
-    assert wishes.report(tmp_path, lambda text: False) == -1
-    assert wishes.report(tmp_path, lambda text: True) == 1
+    assert wishes.report(tmp_path, lambda who, text: who == "mesh-tg") == -1
+    sent = []
+    assert wishes.report(tmp_path, lambda who, text: sent.append(who) or True) == 1
+    assert sent == ["mesh-tg-roz"]
 
 
 def test_a_quiet_conversation_is_handed_to_the_speaker_once(tmp_path, monkeypatch):

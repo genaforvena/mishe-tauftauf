@@ -153,7 +153,7 @@ def _last_kept(site: Path, day: str) -> tuple[float, str] | None:
     return float(last["epoch"]), norm(last["text"])
 
 
-def accept(site: Path, now: float, text: str, prompt: str) -> str:
+def accept(site: Path, now: float, text: str, prompt: str, voice: str | None = None) -> str:
     """Apply every gate to one transcribed segment and store it if it passes.
 
     Returns the outcome: 'stored', 'suspended', 'stop', 'hallucination', 'echo', 'duplicate'.
@@ -175,6 +175,8 @@ def accept(site: Path, now: float, text: str, prompt: str) -> str:
         return "duplicate"
     ensure_private_dir(site)
     line = {"epoch": round(now, 1), "t": hhmmss(now), "text": text.strip()}
+    if voice:
+        line["voice"] = voice
     p = _day_path(site, day)
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as fh:

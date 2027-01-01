@@ -614,4 +614,14 @@ A call gets an immediate answer; the conversation around it gets a second look. 
 last call (or three hours into one that never pauses) the call watcher sends the whole talk to the
 speaker mind. The mind records each wish, question or idea with its fate and reason (`doing`, `parked`,
 `declined` or `done`) using `tools/household_wishes.py`, and `report` sends the new fates to the owner's
-Telegram. The call router reads the same list, so Mishe can say aloud where an idea stands.
+Ilya's and Rozalia's Telegram. The call router reads the same list, so Mishe can say aloud where an idea stands.
+
+## Voice marks (trial until 2027-01-04)
+
+Ilya and Rozalia agreed to a trial that tells voices apart without naming anyone. The speech worker
+compares 2-second stretches with a local model (`~/.mesh/models/redimnet2-plus/redimnet2-plus.onnx`,
+SHA-256 `06e28a36296921f6bef9eb9bbfa7c56db4322f07cb2b8bc6fc94d136f4a4ee7f`, from the Hugging Face repo
+`chrissmartin/redimnet2-plus-onnx`) and marks transcript rows `[A]`, `[B]`, `[A+B]`. Voice centroids stay
+in the worker's memory and are dropped after ten minutes of silence. Removing the model file and
+restarting the listener turns the marks off. On 2027-01-04 the marks are kept or removed, by whether they
+matched who was really talking.

@@ -245,3 +245,9 @@ def label_truth(text: str) -> bool | None:
     if empty and not occupied:
         return False
     return None
+
+
+def voiced(row: dict) -> str:
+    """A transcript row's text, led by its voice letters when the trial marked them."""
+    text = str(row.get("text") or "").strip()
+    return f"[{row['voice']}] {text}" if text and row.get("voice") else text

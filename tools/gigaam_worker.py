@@ -7,6 +7,11 @@ memory limit, so the log-mel front end is numpy and the model is the int8 ONNX e
 Protocol: one WAV path (16 kHz mono 16-bit, at most 25 s) per stdin line; one JSON object per
 stdout line, {"text": ...} or {"error": ...}. Needs numpy and onnxruntime only.
 
+Voice marks (trial until 2027-01-04, both owners agreed): with a ReDimNet2+ ONNX file as the
+second argument, the reply also says which voices of this conversation the segment carries
+("A", "B", "A+B"). Letters are not people. The voice centroids live only in this process and
+are forgotten after VOICE_GAP_S without speech. Removing the model file turns the marks off.
+
 Model directory: int8.onnx and labels.json (the CTC vocabulary; the blank follows it). Export:
   gigaam.load_model("v2_ctc", device="cpu", fp16_encoder=False).to_onnx(DIR)
   quantize_dynamic(DIR/v2_ctc.onnx, DIR/int8.onnx, weight_type=QuantType.QUInt8,
@@ -16,6 +21,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 import wave
 from pathlib import Path
 
@@ -88,6 +94,66 @@ def read_wav(path: str) -> np.ndarray:
         return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2") / 32768.0
 
 
+VOICE_WINDOW = 2 * RATE  # the model asks for at least 2 s of one speaker
+VOICE_SAME = 0.35  # cosine at or above this is the same voice; a trial value, scores are logged
+VOICE_GAP_S = 600.0
+VOICE_MAX = 6  # television brings many voices; past this they are "?"
+
+
+def speech_windows(samples: np.ndarray) -> list[np.ndarray]:
+    """The 2 s windows loud enough, against the loudest one, to hold speech."""
+    parts = [samples[i:i + VOICE_WINDOW] for i in range(0, len(samples) - VOICE_WINDOW + 1, VOICE_WINDOW)]
+    levels = [float(np.sqrt(np.mean(p.astype(np.float64) ** 2))) for p in parts]
+    if not parts or max(levels) == 0.0:
+        return []
+    return [p for p, level in zip(parts, levels) if level >= 0.4 * max(levels)]
+
+
+class Voices:
+    def __init__(self, embed, clock=time.monotonic):
+        self.embed = embed
+        self.clock = clock
+        self.sums: list[np.ndarray] = []
+        self.heard = 0.0
+
+    def mark(self, samples: np.ndarray) -> tuple[str, list[float]]:
+        """The letters heard in this segment and each window's best match with a known voice."""
+        now = self.clock()
+        if now - self.heard > VOICE_GAP_S:
+            self.sums = []
+        letters, scores = [], []
+        for window in speech_windows(samples):
+            e = np.asarray(self.embed(window), dtype=np.float64)
+            e = e / (np.linalg.norm(e) or 1.0)
+            sims = [float(e @ s / np.linalg.norm(s)) for s in self.sums]
+            best = max(range(len(sims)), key=sims.__getitem__) if sims else -1
+            scores.append(round(sims[best], 2) if sims else 0.0)
+            if sims and sims[best] >= VOICE_SAME:
+                self.sums[best] = self.sums[best] + e
+                letter = "ABCDEF"[best]
+            elif len(self.sums) < VOICE_MAX:
+                letter = "ABCDEF"[len(self.sums)]
+                self.sums.append(e)
+            else:
+                letter = "?"
+            self.heard = now
+            if letter not in letters:
+                letters.append(letter)
+        return "+".join(letters), scores
+
+
+def load_voices(path: Path) -> Voices | None:
+    import onnxruntime as rt
+
+    if not path.is_file():
+        return None
+    opts = rt.SessionOptions()
+    opts.intra_op_num_threads = THREADS
+    opts.enable_cpu_mem_arena = False
+    session = rt.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
+    return Voices(lambda w: session.run(None, {"waveform": w[None].astype(np.float32)})[0][0])
+
+
 def main(argv: list[str]) -> int:
     import onnxruntime as rt
 
@@ -99,6 +165,12 @@ def main(argv: list[str]) -> int:
     session = rt.InferenceSession(str(model_dir / "int8.onnx"), opts,
                                   providers=["CPUExecutionProvider"])
     names = [node.name for node in session.get_inputs()]
+    voices = None
+    if len(argv) > 1:
+        try:
+            voices = load_voices(Path(argv[1]))
+        except Exception as exc:  # no marks is a smaller loss than no transcript
+            print(f"voice marks off: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
     for line in sys.stdin:
         try:
             feats = log_mel(normalized(read_wav(line.rstrip("\n"))))[None]
@@ -106,6 +178,12 @@ def main(argv: list[str]) -> int:
             probs, out_len = session.run(None, dict(zip(names, (feats, length))))[:2]
             ids = probs[0].argmax(-1)[: int(out_len.reshape(-1)[0])]
             reply = {"text": ctc_decode(ids.tolist(), labels)}
+            if voices is not None and reply["text"]:
+                try:
+                    letters, scores = voices.mark(read_wav(line.rstrip("\n")))
+                    reply.update(voice=letters, voice_scores=scores)
+                except Exception as exc:
+                    print(f"voice mark failed: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
         except Exception as exc:  # one bad segment must not end the resident process
             reply = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
         print(json.dumps(reply, ensure_ascii=False), flush=True)
