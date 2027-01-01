@@ -2560,6 +2560,31 @@
       "replaces": []
     },
     {
+      "name": "initiatives-speaker",
+      "command": [
+        "{python}",
+        "{repo}/checks/initiatives.py",
+        "--home",
+        "{home}",
+        "--repo",
+        "{repo}",
+        "--owner",
+        "speaker"
+      ],
+      "every": 900,
+      "timeout": 60,
+      "max_age": 2700,
+      "red_codes": [
+        2
+      ],
+      "unknown_codes": [
+        3
+      ],
+      "resolver": "speaker",
+      "covers": "an initiative owned by speaker in SITE/initiatives.json is past its due time and its acceptance check says not done; UNKNOWN when the register is missing or a check cannot be evaluated (a charter-less owner's item is reported UNKNOWN by the steward duty, not here)",
+      "replaces": []
+    },
+    {
       "name": "initiatives-steward",
       "command": [
         "{python}",
