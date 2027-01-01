@@ -363,6 +363,11 @@ router consumes:
   `error_message` reads the refusal text of an `error`/`turn.failed` event
   (top-level `error.message`, or a top-level `message`) so a spent usage
   window is named at the boundary instead of read as a generic CLI failure.
+  `raw_auth_error` scans the plain-text output instead, because a codex login
+  failure ("Error: Not logged in", `codex login`, `CODEX_API_KEY`) is not a JSONL
+  event and `refused_before_effect` never sees it. A match raises `EngineAuthDead`
+  so the router cools that candidate and falls through (2027-01-01 health wake
+  ended with no yield before this).
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
   (five-hour and seven-day windows, percentage used and reset times). The
   optional five-hour elapsed annotation accepts minute, hour, or hour-and-minute

@@ -254,7 +254,9 @@ not cooled by an ordinary refusal or a rate limit, so those fallback rows claim 
 only a quota exhaustion (below) or a dead CLI login cools it. A dead login is a
 pre-effect refusal whose text says the login itself can no longer authenticate
 (`is_dead_login` at the boundary: "Failed to authenticate", "login reached its time limit",
-"cannot be renewed"). Every role fails on it the same way until a human renews the login,
+"cannot be renewed") and, for codex, a plain-text "Not logged in" / `codex login` /
+`CODEX_API_KEY` line in its raw output (`codex_text.raw_auth_error`, since that
+failure is not a JSONL event). Every role fails on it the same way until a human renews the login,
 so the router cools the candidate host-wide (`scope: "all"`) for `AUTH_DEAD_COOL_OFF_S`
 (3600 s) instead of re-selecting it on every due wake; the fallback row carries the
 persisted windows, and `engine-routing` reports RED while only that candidate remains.
