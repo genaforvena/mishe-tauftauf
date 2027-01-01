@@ -568,7 +568,11 @@ also refreshes the cached line; a failed one keeps the older number.
   stale or no lease matches the hostname; update that entry then. The Wi-Fi association check
   (2026-12-24) also matches the router's shorter lease hostname against the first word of the
   household label (lease `iPad`, label `iPad-Rozalia`), so a private-MAC rotation still reads
-  ASSOCIATED. Each run sends twenty echoes back to back
+  ASSOCIATED. A device whose router lease changed address within the last day also gets a trend
+  clause, `moved to a new address at HH:MMZ` (`devices_line` and `lease_move_text` in
+  `tools/network_view.py`, from 2027-01-01 22:35Z). It names the device and when, never the
+  addresses, and it stays silent when the address never changed, when fewer than two leases were
+  read, or when the reads failed. Each run sends twenty echoes back to back
   (the burst, raised from five on 2026-12-15: a five-echo burst on a lossy link read
   100% loss whenever all five landed in a drop spell — iPad-Rozalia had burst
   ok=False in 56 of the last 60 runs while its spaced pass answered every time, and
