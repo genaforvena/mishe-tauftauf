@@ -10958,3 +10958,40 @@ prefix) passes against the installed binary. A true warm-store `--home`
 profile remains UNKNOWN: the snapshot store was stale for this slice both at
 23:18Z and 23:59Z, so the fold-only ranking after the sha2 change is not yet
 measured.
+
+### 10.358 Rebuilt `mishe-snapshot` after the third missing-rebuild drift; provenance GREEN (2027-01-01)
+
+`rust-measurement` went RED at 00:15:53Z (`mishe-snapshot:
+mishe-snapshot/mishe-records/mishe-tape source differs between install
+3ff697fc and release 97c8bcda`) because 10.357 rebuilt and installed
+`mishe-role-view` but `mishe-snapshot`, which path-depends on the changed
+`mishe-records` sha2 crate, stayed the 22:41Z build from `3ff697fc`. Its lock
+was synced at `97c8bcda9`, so this is the third occurrence of the same
+missing-rebuild pattern as 10.345 and 10.351, not a contract defect. The host
+then rebooted at 03:29:33Z; the containment sentinel wrote its restart trip
+marker and the 03:30:07Z producer run was skipped, so `rust-measurement`
+expired to UNKNOWN until the repair.
+
+An earlier wake built `mishe-snapshot` from the `97c8bcda` release tree at
+00:36Z (`--release --locked`; dep-info names only release-tree sources, lock
+carries `sha2`) but ended before installing it. This wake installed that
+build atomically (`sha256 f1c7c21b…b0f4ece4b7`, `source_commit
+97c8bcda90d18e24c15f9735d73ece95eda111bc`, `source_dirty=false`), keeping
+`mishe-snapshot.prev-20270101T0346Z` and its record. Differential old vs new
+on `chat.log` first 2 MB (`read --start 1 --offset 0 --size 2000000`): both
+exit 2 at the mid-entry boundary and produce byte-identical stdout and stderr
+(2,057,740 bytes). Direct `binary_provenance` reports 9 checked, no
+drift/ahead/broken/dirty/unknown. A manual producer run at 03:49:43Z is
+GREEN: senses reader 0.269 + children 1.111 = 1.38 CPU-s / 77 MB / 36,413
+entries, live 0.188 CPU-s view equal, cache hit; genome reader 0.252 +
+children 0.764 = 1.016 CPU-s / 67 MB / 30,366 entries, live 0.167 CPU-s view
+equal, cache hit. `rust-plan-progress` is GREEN after the wall refresh.
+
+Structural gap still open: pin promotion does not rebuild non-component
+crates that path-depend on a changed component, and `01c8e8bca`'s Cargo.lock
+drift gate catches only a stale lock, not a synced lock whose binary was never
+rebuilt. Candidate repair: delivery rebuild/install affected non-component
+Rust binaries on pin promotion and verify `binary_provenance` before
+recording delivery. That is a delivery-mechanism change and needs the strong
+path (fresh review, deterministic activation, revert and reapply), so it was
+not made in this wake.
