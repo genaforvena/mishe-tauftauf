@@ -116,3 +116,9 @@ def test_a_missing_declared_dependency_is_red(tmp_path):
     result = run(tmp_path)
     assert result.returncode == 1
     assert "app: lock entry for app is missing dependencies ['serde']" in result.stdout
+
+
+def test_this_repository_has_no_lock_drift():
+    result = subprocess.run([PY, str(CHECK)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
