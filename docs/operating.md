@@ -995,6 +995,13 @@ mishe disposition clear NAME        # the answer no longer holds
 mishe disposition list             # every record, with expired: true/false
 ```
 
+Choose by what the RED line says. Use `set NAME known` for a fault that is found and is
+not being fixed yet: the resolver named on the line records what it saw, and the answer
+lasts until its `--ttl-hours` runs out, when the signal is read again. Use `park ROLE` when a
+role is meant to be absent now, so its missing service is not reported as a fault. Neither
+command repairs anything. A RED with no record stays with the resolver named on its line
+(see [When a unit fails](#when-a-unit-fails)) until that resolver clears it.
+
 `set` takes `known` (the only kind the CLI offers), and `--ttl-hours` is required (at most 30 days): there
 are no open-ended mutes. The key for a signal is the signal's bare name, not
 `signal:NAME` (a prefixed key is refused: nothing would read it back). `park` records
