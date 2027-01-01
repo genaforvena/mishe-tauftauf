@@ -181,6 +181,13 @@ pauses repeat wakes for that role while the wait is unchanged. A newer fault is
 offered again. The full rule for when a reading is settled is in
 [Wall coordination](wall-coordination.md).
 
+**In plain words.** `signal-coverage` watches the answers to the other signals. A RED reading
+that has stood for more than 15 minutes with no wake of its owning role since it turned RED is
+flagged *unattended*. A RED or UNKNOWN reading that nobody has answered within its response
+bound is flagged *ignored*. Either flag turns `signal-coverage` itself RED, which wakes its
+registered subscribers (steward and health). A wake that is only queued behind a running wake does not count as
+unattended.
+
 The `signal-coverage` check also looks for RED readings left unattended for more
 than 15 minutes. It counts a subscriber's wake if that wake was active at or after
 the RED's turn. A started owner wake unit queued behind a live dispatch holder (a running
