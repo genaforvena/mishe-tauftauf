@@ -14,19 +14,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from . import release_boundary
+from . import release_boundary, site_binaries_text
 
 SCRATCH_MOUNT = Path("/mnt/mishe-scratch")
 GUARD_PROBE_MOUNT = Path("/var/tmp")
 SPARE_TMP_MOUNT = Path("/var/tmp")
 SOURCE_NAMES = ("Cargo.toml", "Cargo.lock", "build.rs", "rust-toolchain.toml")
-PATH_DEPENDENCY = re.compile(r'path\s*=\s*"(\.\./[^"]+)"')
 
 
 def _writable_mount(path: Path) -> Path | None:
@@ -116,9 +114,9 @@ def crate_source_roots(source, crate: str) -> list[str]:
             text = manifest.read_text(encoding="utf-8")
         except OSError as exc:
             raise ValueError(f"crate manifest unreadable: {manifest}: {exc}") from exc
-        for raw in PATH_DEPENDENCY.findall(text):
+        for raw in site_binaries_text.path_dependencies(text):
             resolved = os.path.normpath(f"rust/{name}/{raw}")
-            if not resolved.startswith("rust/"):
+            if not site_binaries_text.is_rust_tree(resolved):
                 continue
             dependency = resolved[len("rust/"):]
             if dependency not in seen:
@@ -149,7 +147,7 @@ def source_drift(source, release: str, installed: str, crate: str) -> tuple[bool
                       f"{installed[:8]} and release {release[:8]}")
     if diff.returncode != 0:
         return False, (f"cannot compare {installed[:8]}..{release[:8]}: "
-                       f"{(diff.stderr or diff.stdout).strip()[:200]}")
+                       f"{site_binaries_text.output_head(diff.stderr or diff.stdout)}")
     return False, None
 
 
@@ -164,7 +162,7 @@ def _free_stamp(bindir: Path, name: str) -> int:
 
 def _read_install_record(path: Path, binary: str) -> dict:
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        record = site_binaries_text.install_record(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError) as exc:
         raise ValueError(f"unreadable install record for {binary}: {path}: {exc}") from exc
     if not isinstance(record, dict):
