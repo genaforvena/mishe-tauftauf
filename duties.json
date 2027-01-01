@@ -1729,6 +1729,26 @@
       "replaces": []
     },
     {
+      "name": "household-patterns",
+      "command": [
+        "{python}",
+        "{repo}/tools/household_patterns.py",
+        "--site",
+        "{home}"
+      ],
+      "every": 3600,
+      "timeout": 120,
+      "max_age": 10800,
+      "resolver": "senses",
+      "signal": {
+        "subscribers": [
+          "senses"
+        ]
+      },
+      "covers": "hourly refresh of the senses window's PATTERNS line: scores the household hypothesis registry against the retained living-room signature frames and writes spatial/work/household/patterns.json with its generated_utc; the line reads stale when the scores are older than 48 h, so a manual-only run let it decay; a missing input or unreadable registry exits non-zero and reads UNKNOWN rather than green",
+      "replaces": []
+    },
+    {
     "name": "text-around-us-digest",
     "command": [
       "{python}",

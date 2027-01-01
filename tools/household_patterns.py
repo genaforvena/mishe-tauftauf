@@ -3,7 +3,9 @@
 
 Reads SITE/spatial/work/household/hypotheses.jsonl and the living-room
 signature frames, writes SITE/spatial/work/household/patterns.json and appends
-one history line to pattern_scores.jsonl per run.
+one history line to pattern_scores.jsonl per run. The `household-patterns`
+duty (duties.json) runs it hourly so the senses window's PATTERNS line stays
+fresh.
 
 Honesty: a day scored here was already in the data when the hypothesis was
 written, so the numbers are retrospective. Status stays NEW until a day is

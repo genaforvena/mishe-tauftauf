@@ -2409,10 +2409,11 @@ The `senses` window's `PATTERNS` line (`household_view.patterns_line`, added
 `BRUNO` with scores from `spatial/work/household/patterns.json` (written by
 `tools/household_patterns.py`). A missing or unreadable file or one without a
 `hypotheses` list renders as `PATTERNS: UNKNOWN (no pattern scores file)` instead of omitting
-the line. Freshness is read from `generated_utc`, not the file mtime: `household_patterns.py`
-is a manual retrospective scorer, and a 30-minute mtime gate hid its scores almost all the
-time. An undated, naive or future-dated `generated_utc` reads `hand-set`, and scores older
-than 48 h read `stale`. A
+the line. Freshness is read from `generated_utc`, not the file mtime: the
+`household-patterns` duty re-scores hourly (scores are still retrospective, not
+held-out), and a 30-minute mtime gate hid its scores almost all the time.
+An undated, naive or future-dated `generated_utc` reads `hand-set`, and scores
+older than 48 h read `stale`. A
 hypothesis counts as scored only when it has a positive `n` plus numeric
 `hit_rate` and a two-element numeric Wilson `interval95` (a partial count such
 as `n=1` with no interval stays unscored); it is supported when its interval
