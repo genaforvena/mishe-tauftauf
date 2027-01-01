@@ -11172,5 +11172,22 @@ Delivered: `mishe component promote mishe-records 7d8390543966...` under a
 synced (`37e73faec`), then `tools/install-rust-binaries.sh` rebuilt and
 installed the non-component binaries at HEAD (role-view `7016df04...`,
 snapshot `bf1463e8...`); `binary_provenance` on the live site reports
-checked 9, all clean. Not yet profiled: a paired callgrind A/B of the envelope
-parse cut on a stale-store snapshot belongs to the next calm-host wake.
+checked 9, all clean.
+
+Measured (2027-01-01 12:50Z, calm host 21 GB free, pressure 0.00): paired
+callgrind on the frozen snapshot's hardlinked `records` farm
+(`/var/tmp/rp-ab-records-20270101/home`; rows 1..8000 of
+`records.verified.sqlite3` bumped `ctime_ns +1` before each arm so those 8,000
+of 174,513 referenced records take the existing-row refresh path with
+`need_payload=false`), argv `mishe-records verify --home home` over
+`mishe-tape frames chat.log` (291.8 MB, 317,957 entries), under a 2G/1.5G 100%
+cgroup: old (`97c8bcda9`, sha `d04c156f…`) **7,018,645,462 Ir** → new
+(`7d8390543`, sha `8ae038d5…`) **6,770,389,583 Ir = -248,255,879 (-3.54%)**.
+`envelope::verify` inclusive 4,677,899,946 → 4,443,097,651 (-234.8M, -5.02%);
+`__memcpy` self 216.7M → 134.1M, `parse_str` 40.8M → 3.8M, `parse_escape`
+34.2M gone, `BTreeMap<String,Value>::insert` gone; `sha2::compress256`
+(3,546.2M) and `memset` (731.8M) unchanged. Stdout byte-identical between arms
+(sha256 `3875d90f5c60…31e8`, 317,957 lines: 8,000 N, 190,851 V, 119,106 S). A
+plain non-callgrind differential with all 174,513 rows stale (174,513 N,
+24,338 V, 119,106 S) was also byte-identical (`6205ef5a95da…28fe`). The 10.361
+parse cut is measured; no further work on this seam.
