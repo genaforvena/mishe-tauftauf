@@ -629,3 +629,19 @@ budget line stays FRESH with that balance), so the router skips the candidate as
 only a missing or non-finite balance is unreadable (UNKNOWN) and skipped. The model had not
 answered a request here when it was added (the account was empty): after the first top-up, check its
 first routing-ledger outcomes and keep or retire it by 2027-01-31.
+
+## Iceman trial ended, Haiku back into the overflow (2027-01-01)
+
+The owner was concerned that iceman ran many wakes and Haiku few. The 27 Dec trial that put
+`iceman-contributor-free` ahead of the tokenrouter DeepSeek was due for review on 28 Dec and was not
+reviewed; its criteria covered loss and speed only. Measured 7 d to 2027-01-01 04:45Z, share of wakes
+whose yield said `changed`: iceman 84/372 (23%), Haiku 31/90 (34%), nemotron 179/391 (46%), tokenrouter
+DeepSeek 517/779 (66%); iceman was below DeepSeek in every role except speaker. Engines did not get
+matched work and `changed` is the wake's own claim, so this is a signal about routing, not a model
+verdict. Claude's 7 d window was 7% used two days in, so the 23 Dec reason for Haiku at tier 4 (tight
+paid quota) no longer held.
+
+Applied in all roles that list them: iceman tier 2 to 3, tokenrouter DeepSeek tier 3 to 2, Haiku tier 4
+to 2 with `max_parallel` 2 (backup `routes.json.pre-haiku-over-iceman-20270101T0447Z`). Review by
+2027-01-03 05:00Z on `changed` share by engine and role and on Claude's windows. Lower Haiku's cap to 1
+if the 7 d window is on course to pass 50% at reset or the 5 h window passes 70%.
