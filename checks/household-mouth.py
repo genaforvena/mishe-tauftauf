@@ -185,6 +185,13 @@ def _last_line_note(last: dict | None, now: float, window_s: float,
         target = "the speaker" if last.get("target") == "bose" else "the Note3 fallback"
         tail = (f"{quiet} (last at {_when_text(last['t'], now)} on {target}, "
                 f"{_age_text(now - last['t'])})")
+        profile_why = str(last.get("profile_why") or "")
+        if profile_why:
+            # The in-window reading says the line's wideband profile failed; once the line ages
+            # out, "quiet room, not a fault" would hide that it played on the headset profile
+            # (2027-01-01 06:15Z: Bose card had no a2dp-sink profile; 06:31Z read pure quiet).
+            tail += (f"; that last line carried a wideband-profile failure ({profile_why[:120]}), "
+                     "so it may have played narrowband")
     if heard is None:
         return f"{tail} — quiet room, nothing to judge, not a fault"
     if reached is not None:

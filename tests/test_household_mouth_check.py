@@ -160,6 +160,23 @@ def test_a_quiet_window_names_the_last_line_and_target(tmp_path):
     assert time.strftime("%H:%MZ", time.gmtime(NOW - hm.WINDOW_S - 120)) in r["why"]
 
 
+def test_a_quiet_window_keeps_the_last_lines_wideband_profile_failure(tmp_path):
+    """The in-window reading names the profile failure; after 15 min a quiet room must not hide it.
+
+    2027-01-01 06:15Z: a Bose line carried profile_why (card had no a2dp-sink profile, played
+    on 8 kHz CVSD); at 06:31Z the check said only "quiet room, nothing to judge, not a fault".
+    """
+    row = _row(NOW - hm.WINDOW_S - 120, target="bose")
+    row["profile_why"] = "card profile not set rc=1: Failure: No such entity"
+    site = _site(tmp_path, rows=[row])
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN
+    assert "quiet room" in r["why"]
+    assert "wideband-profile failure" in r["why"], r["why"]
+    assert "No such entity" in r["why"]
+    assert "narrowband" in r["why"]
+
+
 def test_a_quiet_window_dates_a_last_line_from_an_earlier_day(tmp_path):
     """A line from yesterday must not read as this evening's clock time."""
     site = _site(tmp_path, rows=[_row(NOW - 26 * 3600, target="note3")])
