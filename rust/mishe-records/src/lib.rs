@@ -199,16 +199,21 @@ impl Pass {
 
         // The miss path: capture the identity before the read, so a record rewritten
         // mid-read is never recorded with a newer identity.
-        let (kind, payload) = envelope::verify(dirfd, digest, expected)?;
         // Payload bytes are paid only where they are used: a `--payloads` reader,
         // or a digest the store has no `verified` row for (the INSERT writes the
         // payload BLOB). A refresh of an existing row runs UPDATE, which leaves
         // `verified_payload` untouched, so serialising and compressing the
         // payload here was ~70% of a due row's full-verification cost
-        // (0.10 of 0.14 ms per row on the live store, 2026-12-24).
-        let payload = if self.payloads
-            || !self.store.as_mut().map(|store| store.has_row(digest)).unwrap_or(false)
-        {
+        // (0.10 of 0.14 ms per row on the live store, 2026-12-24). The same test
+        // lets envelope::verify validate the payload object without building its
+        // value tree.
+        let need_payload = self.payloads
+            || !self.store.as_mut().map(|store| store.has_row(digest)).unwrap_or(false);
+        let (kind, payload) = envelope::verify(dirfd, digest, expected, need_payload)?;
+        let payload = if need_payload {
+            let payload = payload.ok_or_else(|| {
+                Fault::Unknown("mishe-records payload missing after verified envelope".to_string())
+            })?;
             let bytes = serde_json::to_vec(&payload)
                 .map_err(|error| Fault::Unknown(format!("mishe-records payload serialisation failed: {error}")))?;
             if self.payloads {

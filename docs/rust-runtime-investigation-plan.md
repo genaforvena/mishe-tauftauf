@@ -11144,3 +11144,26 @@ component-lag window is a separate question, not part of this patch.
 Resolver: rust-plan author; detector: `rust-measurement` (drift) and the
 release record `provenance` field; recurrence interval: every pin delivery
 and the rust-measurement producer run (1800 s bound).
+
+### 10.361 Envelope verification validates `payload` without building its `Value` tree when it will not be serialised (2027-01-01)
+
+The 10.357 seam (`envelope::verify` building a full `serde_json::Value` tree for
+every cold verification) is cut on the common store-refresh path. `verify` now
+takes `need_payload`; the caller's existing test (`--payloads` or no `verified`
+row) decides. When false, a custom streaming visitor validates the envelope and
+that `payload` is a JSON object using `IgnoredAny`, allocating nothing for
+unknown fields or the payload tree; duplicate keys stay last-wins, and the
+existing syntax-vs-shape fault split (`record is not JSON` vs
+`invalid immutable record envelope`) is preserved. When true, only `payload` is
+collected into a `Map` and canonicalised exactly as before (`serde_json::to_vec`
+sorted keys). Added direct `serde = "1"` (already in the lock transitively).
+
+Checks: 20/20 `mishe-records` Rust tests; 20/20
+`tests/test_mishe_records_verify.py` against the rebuilt binary, including the
+10.357 golden fixture. Ad-hoc differential old installed binary vs rebuilt on 13
+accepted/rejected/malformed/duplicate-key cases, both with and without
+`--payloads`: identical exit/stdout/stderr (fresh store per run). Capped cgroup
+build (`MemoryMax=2G`, `CPUQuota=100%`, `CARGO_BUILD_JOBS=1`, scratch target).
+Committed, not yet promoted/installed or profiled; callgrind A/B and the
+`mishe-records` component promotion + `tools/install-rust-binaries.sh` are the
+next wake.
