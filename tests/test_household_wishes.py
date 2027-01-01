@@ -31,7 +31,7 @@ def test_report_tells_both_owners_each_fate_once(tmp_path):
     send = lambda who, text: sent.append((who, text)) or True
     assert wishes.report(tmp_path, send) == 1
     assert [who for who, _ in sent] == ["mesh-tg", "mesh-tg-roz"]
-    assert "record the music — делаю" in sent[1][1]
+    assert "record the music — doing / делаю" in sent[1][1]
     assert wishes.report(tmp_path, send) == 0
     assert len(sent) == 2
 
