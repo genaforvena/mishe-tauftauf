@@ -2,6 +2,11 @@
 
 Field-review finding, 2026-12-10 05:53Z wake. Not yet registered as an incident.
 
+Status checked 2027-01-01: the record `2a85a8d1…-1796876035284959196.json` still reads
+`phase: activating`, `activated: false`, `delivered_at: null`. The runbook section below
+is the current procedure for such a record; the "suggested next bounded action" at the end
+of this note is still open.
+
 ## What was observed
 
 `SITE_HOME/work/releases/2a85a8d1a9a2a2f6d25622d898ef6674ff157f10-1796876035284959196.json`
@@ -44,7 +49,7 @@ still alive.
 
 ## The pin move happened, but the record never says so
 
-The pin DID move to 2a85a8d1 -- my previous wake (05:32Z) read
+The pin DID move to 2a85a8d1 -- an earlier field-review wake (05:32Z) read
 `runtime/current -> releases/2a85a8d1...` -- but the record kept
 `activated: false`, because `activate()` moves the pin with `point()` before
 the caller can set `record["activated"]=True` (release_promotion.py:1306 then,
