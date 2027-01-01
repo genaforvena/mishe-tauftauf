@@ -174,9 +174,10 @@ wake holds, and a delivery's fence is its wait for running wakes to release it (
   omp would allow 32 at once by default (`task.maxConcurrency`), each a full omp
   process, and a genome wake with 35 of them spent the unit's 2G cap and was
   OOM-killed as a group (2026-12-15 09:36Z). The omp engine passes a per-run
-  overlay (`wake_omp_overlay.yml`, `task.maxConcurrency` 4, the `SUBAGENT_CAP`)
-  at launch instead of editing the shared `~/.omp/agent/config.yml` your
-  interactive omp also reads.
+  overlay (`wake_omp_overlay.yml`, `task.maxConcurrency` 4, the `SUBAGENT_CAP`,
+  plus per-model settings such as `tools.intentTracing` and `edit.modelVariants`,
+  which picks replace-mode edits for a model whose anchored edits fail) at launch
+  instead of editing the shared `~/.omp/agent/config.yml` your interactive omp also reads.
 - **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
   resolver role, what it replaces), add its controlled-failure coverage by running
   `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
