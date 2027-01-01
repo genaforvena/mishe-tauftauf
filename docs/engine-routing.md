@@ -6,6 +6,10 @@ This page is the reference for `SITE_HOME/engine/routes.json`, the ordered-candi
 [getting started](getting-started.md#3-choose-engines) mentions. Read it only when a site needs
 more than one engine or account per role.
 
+The tier and cap a candidate holds now are whatever `SITE_HOME/engine/routes.json` says. The dated
+sections further down are a change log: a tier or cap named in an older section may have moved
+since, and the newest dated section records the latest change.
+
 A site can instead list ordered *candidates* (one engine and account pair each) per role in
 `SITE_HOME/engine/routes.json`; each wake then picks the first eligible
 candidate and cools off one that times out before yielding, stalls silently, or ends without a
