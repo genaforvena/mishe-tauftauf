@@ -1256,7 +1256,16 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The failure-rate cl
   WAN LINK), and the note-making drop follows `_CUT_RANK` order rather than
   frame order, so a higher-ranked reading is never kept while a lower-ranked
   one is spent to make room for the note (same live frame: PAPERVPN END kept
-  while WAN LINK and TCP RETRANS went).
+  while WAN LINK and TCP RETRANS went). On a wide pane, once trend commentary
+  and RECORDED 5-MIN are gone and the frame is still over budget, the
+  link-rate step rows and the bonus TCP RETRANS and PAPERVPN END rows yield
+  before ROUTER LOAD and the router/uplink counters (ROUTER, UPLINK, WAN LINK,
+  UPLINK RATE), and the note-making drop spends them in that same order;
+  live 2027-01-01 11:53Z at 192x42 the 61-row frame had cut ROUTER LOAD,
+  ROUTER, UPLINK and WAN LINK every frame while two rate-step rows stayed,
+  hiding the charter's router/uplink answers (uptime, load, WAN link state,
+  errors/drops). The narrow pane keeps its own rank order (its `narrow_spare`
+  rows stay protected) and already yields rate steps in the fallback.
   Trend commentary ranks
   first at either width: HOST BUSY, SPIKES, USUAL and SLOW SINCE go before the
   recorded-clients read and the router counters, because they describe how unusual

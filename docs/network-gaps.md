@@ -207,3 +207,9 @@ Terms used below:
     longest held first (up to two), with the head before the first comma fitting 64 columns:
     `rate WIN-Q6GL9FIR3QI 5GHz 390/433→292/325, since 12-24 12Z, held 19.1 h; observed, not a
     verdict`.
+    **Follow-up (2027-01-01 12:00Z):** the frame grew to 61 rows at 192x42, so the wide fitting
+    kept the rate-step rows (and the bonus TCP RETRANS / PAPERVPN END rows) and cut `ROUTER LOAD`,
+    `ROUTER`, `UPLINK` and `WAN LINK` every frame, hiding the charter's router/uplink answers.
+    Link-rate steps now yield before those counters when the wide pane is over budget (and the
+    note-making drop spends them first); the step still shows when the room exists. Regression
+    test: `test_fit_pane_wide_cuts_rate_steps_and_bonus_rows_before_router_counters`.

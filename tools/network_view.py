@@ -6381,9 +6381,37 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 if src is None:
                     break
                 cut.append(src)
-    for prefixes in _CUT_RANK:
+    # Client link-rate steps are PHY-rate observations, not one of the
+    # charter's router/uplink answers, and so are the bonus TCP retransmission
+    # and PaperVPN rows: once the trend commentary and RECORDED 5-MIN are gone
+    # and the frame is still over budget, they yield before the router/uplink
+    # counters. Live 2027-01-01 11:53Z at 192x42: the 61-row frame cut
+    # ROUTER LOAD, ROUTER, UPLINK and WAN LINK every frame while two
+    # rate-step rows stayed, so the household pane lost router uptime, load,
+    # WAN link state and uplink drops (the 2026-12-25 wide-pane rule assumed
+    # RECORDED 5-MIN was the only row cut at that size). The bonus rows yield
+    # only on a wide pane; the narrow pane's own rank order and narrow_spare
+    # already spend them first there.
+    def _yield_rate_steps_and_bonus():
+        nonlocal groups
+        while rows_left() > max_rows:
+            i = next((i for i, (src, _) in enumerate(groups)
+                      if src.lstrip().startswith("rate ")
+                      or (max_cols >= NARROW_COLS
+                          and src.startswith(("  TCP RETRANS", "  PAPERVPN END")))),
+                     None)
+            if i is None:
+                break
+            cut.append(groups[i][0])
+            groups = groups[:i] + groups[i + 1:]
+    router_rank = next(i for i, g in enumerate(_CUT_RANK) if "  ROUTER LOAD" in g)
+    for gi, prefixes in enumerate(_CUT_RANK):
         if rows_left() <= max_rows:
             break
+        if gi == router_rank:
+            _yield_rate_steps_and_bonus()
+            if rows_left() <= max_rows:
+                break
         for prefix in prefixes:
             while rows_left() > max_rows:
                 src = drop(lambda r, p=prefix: _cut_prefix_match(r, p)
@@ -6582,6 +6610,11 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             src = drop(lambda r: r == "")
             if src is not None:
                 return src
+            # Link-rate steps and the wide-pane bonus rows (TCP retransmission
+            # share, PaperVPN endpoint) are the detail that yields before the
+            # router/uplink counters in _fit_pane's wide cut; making room for
+            # the cut note spends them before it spends ROUTER LOAD (but
+            # after the trend commentary and RECORDED 5-MIN ahead of them).
             # Anything already cuttable comes before the ranked sections: on
             # 2026-12-13 05:00Z making room for the note cut a second ROUTER
             # row (its label repeated in the note) while DEVICE PING, VPN and
@@ -6592,7 +6625,14 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
             # reading while a higher-ranked one stayed (live 2026-12-16
             # 07:45Z: PAPERVPN END kept while WAN LINK and TCP RETRANS went).
             src = None
-            for group in _CUT_RANK:
+            for gi, group in enumerate(_CUT_RANK):
+                if gi == router_rank:
+                    src = drop(lambda r: not spare(r) and (
+                        r.lstrip().startswith("rate ")
+                        or (max_cols >= NARROW_COLS
+                            and r.startswith(("  TCP RETRANS", "  PAPERVPN END")))))
+                    if src is not None:
+                        break
                 for prefix in group:
                     src = drop(lambda r, p=prefix: _cut_prefix_match(r, p)
                                and not spare(r))

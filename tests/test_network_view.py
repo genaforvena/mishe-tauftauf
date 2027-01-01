@@ -652,6 +652,8 @@ def test_wifi_quality_carries_the_link_rate_step_and_wide_pane_keeps_it(tmp_path
     # Live 2026-12-25 07:40Z: at the 192x42 household pane RECORDED 5-MIN is the first row the
     # fitting cuts, so the step that explains the 5 GHz degradation was invisible there. The
     # continuation now sits under WI-FI QUALITY and RECORDED 5-MIN no longer repeats it.
+    # Since 2027-01-01 the step yields before the router/uplink counters when the wide pane is
+    # over budget, so a roomy wide pane is used to prove the continuation stays under quality.
     now = time.time()
     series = [(-o, 400, 400) for o in range(8, 2, -1)] + [(-2, 260, 325), (-1, 260, 325)]
     log = tmp_path / "router.jsonl"
@@ -659,7 +661,7 @@ def test_wifi_quality_carries_the_link_rate_step_and_wide_pane_keeps_it(tmp_path
     monkeypatch.setattr(view, "ROUTER_LOG", log)
     monkeypatch.setattr(view, "WIFI_RATE_STEP_STATE", tmp_path / "link-rate-steps.json")
     monkeypatch.setattr(view.shutil, "get_terminal_size",
-                        lambda: view.shutil.os.terminal_size((192, 42)))
+                        lambda: view.shutil.os.terminal_size((192, 80)))
     monkeypatch.setattr(view, "wifi_line", lambda: "5 clients; read 1 s ago")
     monkeypatch.setattr(view, "router_facts", lambda: "router up 1 d; read 1 s ago")
     monkeypatch.setattr(view, "devices_line", lambda now=None: "dev")
@@ -674,6 +676,46 @@ def test_wifi_quality_carries_the_link_rate_step_and_wide_pane_keeps_it(tmp_path
     calm = [(-o, 400, 400) for o in range(2, 9)]
     log.write_text("".join(json.dumps(r) + "\n" for r in _rate_rows(now, calm)), encoding="utf-8")
     assert view.wifi_rate_step_note(now) == ""
+
+
+def test_fit_pane_wide_cuts_rate_steps_and_bonus_rows_before_router_counters():
+    # Live 2027-01-01 11:53Z at 192x42: the 61-row frame was over budget by
+    # more than the trend and RECORDED 5-MIN rows could give, so the rank ate
+    # ROUTER LOAD, ROUTER, UPLINK and WAN LINK every frame while the link-rate
+    # step rows (and the bonus TCP/PaperVPN rows) stayed. The charter's
+    # router/uplink answers (uptime, load, WAN link state, errors/drops) must
+    # outlive the PHY-rate detail and the bonus rows.
+    rows = ["  HOME INTERNET: OK",
+            "  RECORDED 5-MIN 7 clients; read 1 s ago",
+            "  WI-FI QUALITY 2.4 GHz 18.5% last 52 min, about usual",
+            "                5 GHz 8.8% last 52 min, worse",
+            "                radio 57 C; read 1 s ago   (read-only router counters)",
+            "                rate Rosalias-iPhone 2.4GHz 114/114\u219260/30, since 01-01 08Z",
+            "                rate iPad-Rozalia 2.4GHz 180/160\u219294/137, since 01-01 08Z",
+            "  ROUTER        router up 11.7 days, load 0.22; read 0 s ago",
+            "  UPLINK        eth0: rx errors 0, dropped 100152; read 0 s ago",
+            "  WAN LINK      eth0: 1000 Mb/s full duplex; read 0 s ago",
+            "  UPLINK RATE   308 receive drops in the last 52 min; read 0 s ago",
+            "  TCP RETRANS   0.029% of TCP segments were retransmissions; read 0 s ago",
+            "  ROUTER LOAD   load 0.22 (5 min), free RAM 230 MB; read 0 s ago",
+            "  PAPERVPN END  144.225.67.204 26.411 ms; read 0 s ago",
+            "  VPN           sing-box running; read 0 s ago",
+            "  EXIT NODE     all GREEN",
+            "  note: closing line"]
+    # 17 rows into 12 (+ the cut note row): the five cuts are the two rate
+    # steps, RECORDED 5-MIN, TCP RETRANS and PAPERVPN END; the router/uplink
+    # answers must all stay.
+    fitted = view._fit_pane(rows, max_rows=13, max_cols=192)
+    assert len(fitted) <= 13, fitted
+    joined = "\n".join(fitted)
+    for kept in ("  ROUTER ", "  UPLINK ", "  WAN LINK", "  UPLINK RATE", "  ROUTER LOAD"):
+        assert kept in joined, (kept, fitted)
+    assert "rate Rosalias-iPhone" not in joined, fitted
+    assert "rate iPad-Rozalia" not in joined, fitted
+    assert "TCP RETRANS" not in joined.split("cut to fit the pane")[0], fitted
+    assert "PAPERVPN END" not in joined.split("cut to fit the pane")[0], fitted
+    note = joined.split("cut to fit the pane", 1)[1]
+    assert "link-rate step" in note and "TCP RETRANS" in note and "PAPERVPN END" in note, fitted
 
 
 def test_router_facts_shows_the_read_age_and_does_not_freeze_it(monkeypatch):
