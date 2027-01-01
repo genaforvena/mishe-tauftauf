@@ -2527,7 +2527,7 @@ ping-pong, plus a bridge retry loop after the 04:27Z reconnect.
   `gbt/.mishe-tauftauf/health/linked-sites.json`, which does not exist. Until
   gbt and tauftauf registries name each other, this report is recorded here
   and on the speaker wall; resolver for the gbt retry loop stays breaker.
-- 2026-01-01 05:45Z follow-up: the `gbt-capture-health` detector fired its
+- 2027-01-01 05:45Z follow-up: the `gbt-capture-health` detector fired its
   first unhealthy sample (`capture_flowing: false`, link connected) while the
   listener briefly held the FIFO; the listener had chosen that FIFO because
   `gbt_capture_ready` only checked the link, then read silence until the 60 s
