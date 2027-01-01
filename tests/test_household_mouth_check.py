@@ -356,3 +356,33 @@ def test_heard_call_without_a_wake_still_points_at_the_call_path(tmp_path):
     _talk(site, [(NOW - 90, "привет миша")])
     r = hm.measure(site, now=NOW)
     assert "check the call path" in r["why"], r["why"]
+
+
+def test_heard_call_the_watcher_judged_silent_is_a_decision_not_a_path_fault(tmp_path):
+    """2027-01-01 14:18:48Z: the room named Mishe, the call watcher logged silent/nothing for
+    that row on the next chained pass, and no wake-speaker row exists. The reason must name
+    the judged silence, stay UNKNOWN (never GREEN), and not blame the call path."""
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 120)])
+    _talk(site, [(NOW - 90, "это про мишу разговор")])
+    log = site / "spatial" / "work" / "household" / "call-watcher.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({"t": NOW - 90, "action": "silent", "intent": "nothing"}) + "\n",
+                   encoding="utf-8")
+    r = hm.measure(site, now=NOW)
+    assert r["verdict"] == hm.UNKNOWN
+    assert "chose no line" in r["why"] and "intent nothing" in r["why"], r["why"]
+    assert "check the call path" not in r["why"]
+
+
+def test_a_silent_row_for_another_call_does_not_explain_this_heard_call(tmp_path):
+    """The reverted attempt matched a silent row from 14:11:34Z to the 14:18 call. A silent
+    decision is keyed by the call's own epoch, so another call's row must not clear the
+    call-path reading."""
+    site = _site(tmp_path, rows=[_row(NOW - hm.WINDOW_S - 120)])
+    _talk(site, [(NOW - 90, "это миша")])
+    log = site / "spatial" / "work" / "household" / "call-watcher.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(json.dumps({"t": NOW - 400, "action": "silent", "intent": "nothing"}) + "\n",
+                   encoding="utf-8")
+    r = hm.measure(site, now=NOW)
+    assert "check the call path" in r["why"], r["why"]
