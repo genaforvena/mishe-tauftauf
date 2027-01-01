@@ -54,7 +54,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mishe_tauftauf import units as unit_text
 from mishe_tauftauf.coverage_event import EVENT_MARK
 from mishe_tauftauf.engine_boundary import background_left_running, tool_loop_summary
-from mishe_tauftauf.engine_codex import EFFECT_ITEM_TYPES, spent_quota_after_effect
+from mishe_tauftauf.codex_text import raw_auth_error
+from mishe_tauftauf.engine_codex import AUTH_MARKERS, EFFECT_ITEM_TYPES, spent_quota_after_effect
 from mishe_tauftauf.engine_process import POLL_S
 from mishe_tauftauf.router_text import (opencode_go_terminal_error, stream_events,
                                        terminal_error_label, unresolved_model_error)
@@ -1101,6 +1102,17 @@ def evaluate(events, home, now):
                         dead = unresolved_model_error(stream)
                     except OSError:
                         dead = None
+                if dead is None and isinstance(key, str) and key.startswith("codex:"):
+                    # 2026-12-31/01-01: codex-a's login lapsed and each routed codex start wrote a
+                    # plain-text "Not logged in" line (147 bytes, no JSON). engine_codex already raises
+                    # EngineAuthDead on it; this row named nothing, so the reader saw "lacks readable
+                    # evidence" for a dead account rather than an auth failure.
+                    try:
+                        auth = raw_auth_error(stream, AUTH_MARKERS)
+                    except OSError:
+                        auth = None
+                    if auth:
+                        dead = f"codex not authenticated ({auth.strip()[:80]})"
                 if dead:
                     unavailable.append(f"{ev['role']} {ev['wake']}: dead start, {dead}")
                 else:

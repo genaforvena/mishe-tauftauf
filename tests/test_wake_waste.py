@@ -751,6 +751,24 @@ def test_withdrawn_model_dead_start_is_named_not_an_anonymous_no_yield(tmp_path)
     assert "lacks readable tool" not in msg
 
 
+def test_codex_login_lapse_start_is_named_as_dead_start_not_unreadable(tmp_path):
+    # 2026-01-01 17:55Z: steward, health and field-review codex-a starts each wrote a 147-byte
+    # plain-text "Not logged in" line and no JSON; the row read "lacks readable tool or completion
+    # evidence" and hid the dead account. The dead-start branch must name the auth failure.
+    wakes = tmp_path / "wakes"
+    wakes.mkdir()
+    (wakes / "w1.prompt.out.jsonl").write_text(
+        "Warning: -c/--config for model_reasoning_effort is deprecated.\n"
+        "Error: Not logged in. Run `codex login` or set CODEX_API_KEY.\n",
+        encoding="utf-8")
+    key = "codex:gpt-6-luna:codex-a"
+    events = [ev(key=key, role="health", outcome="no yield (exit 1)", reason="", wake="w1", at=NOW - 60)]
+    code, msg, _ = mod.evaluate(events, tmp_path, NOW)
+    assert code == 3
+    assert "dead start, codex not authenticated" in msg and "Not logged in" in msg
+    assert "lacks readable tool" not in msg
+
+
 def test_no_yield_after_a_clean_agent_end_is_named_as_a_turn_completion_gap(tmp_path):
     # 2026-12-11: the steward 01:57Z and docs 00:44Z muse-ember wakes both ended with
     # ``agent_end`` after a normal assistant ``stopReason: stop`` and simply never called yield.
