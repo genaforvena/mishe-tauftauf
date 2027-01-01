@@ -296,7 +296,7 @@ def suite_temp() -> Path | None:
     # (16 GiB limit, 2027-01-01) moving the suite's general temp to disk took the suite
     # from ~220 s to ~640 s (FS journal commits), tripling every delivery's check stage.
     # A constrained unit (< 3 GiB, e.g. rtail's 1.5 GiB high / 2 GiB max) cannot afford
-    # the shmem and uses disk (scratch, then spare drive). RAM is the last fallback.
+    # the shmem and uses disk (scratch, then spare drive). RAM is tried first when the limit allows.
     mount = (ram_tmp_mount() if ram_ok else None) or scratch_mount() or spare_tmp_mount()
     return mount / "t" if mount is not None else None
 
