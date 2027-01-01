@@ -190,8 +190,9 @@ registered subscribers (steward and health). A wake that is only queued behind a
 its turn, not ignoring the reading) does not count as unattended. The answer a subscriber gives
 is a *disposition*: a short record that names an owner and when to check again (set with
 `mishe disposition set`, see [operating](operating.md)). While it is current, it pauses repeat
-wakes for that reading; when it lapses or the verdict word changes, the reading can be flagged
-again.
+wakes for that reading; when it lapses, or the verdict word changes, the reading can be flagged
+again. A lapsed answer whose resolver is already running is a recheck in progress, not an ignored
+reading.
 
 The exact counting rule behind the unattended flag: a subscriber's wake counts as attending the
 RED if that wake was active at or after the RED's turn. A started owner wake unit queued behind
