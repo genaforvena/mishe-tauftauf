@@ -397,6 +397,54 @@ def test_register_warns_that_a_charterless_subscriber_gets_no_wake(site, tmp_pat
     assert cli("signal", "register", "weeds2", "--max-age", "900", "--subscribers", "genome", *flags) == 0
     assert "has no charter" not in capsys.readouterr().err
 
+
+def test_register_warns_but_exits_zero_when_regeneration_refused_for_unbound_scratch_home(site, tmp_path, monkeypatch, capsys):
+    """DM: novice round 129, T05 in sandbox clone. Register wrote the registration, but
+    regenerating units against the default (live) unit dir was refused because the sandbox home
+    is not bound there (plant_lock exit 2). The registration is correct; the sandbox cannot act
+    on the refusal. Warn and exit 0 for an unbound/foreign-site refusal; keep real sync failures
+    non-zero."""
+    live_units = tmp_path / ".config" / "systemd" / "user"
+    live_units.mkdir(parents=True)
+    # live dir has no registry and no units for this prefix -> unbound refusal
+    monkeypatch.setattr(runtime_cli.Path, "home", classmethod(lambda cls: tmp_path))
+    # no --unit-dir/--no-systemctl: the book/novice command shape
+    assert cli("signal", "register", "gardener-weeds", "--max-age", "900", "--subscribers", "genome") == 0
+    out, err = capsys.readouterr()
+    assert "regenerating units" in out
+    assert "not regenerated" in err
+    assert "--unit-dir" in err and "--no-systemctl" in err
+    # registration itself stands
+    assert store.registry(site)["gardener-weeds"]["subscribers"] == ["genome"]
+
+
+def test_register_exits_zero_when_regeneration_refused_for_foreign_site(site, tmp_path, monkeypatch, capsys):
+    """Foreign-site plant-lock refusal (prefix owned by another home) is also not actionable
+    from a scratch/sandbox registration; warn and exit 0, keep registration."""
+    live_units = tmp_path / ".config" / "systemd" / "user"
+    live_units.mkdir(parents=True)
+    other = tmp_path / "other-site"
+    other.mkdir()
+    (live_units / "mishe-plants.json").write_text(
+        json.dumps({"plants": {"mishe": {"home": str(other)}}}))
+    monkeypatch.setattr(runtime_cli.Path, "home", classmethod(lambda cls: tmp_path))
+    assert cli("signal", "register", "gardener-weeds", "--max-age", "900", "--subscribers", "genome") == 0
+    _out, err = capsys.readouterr()
+    assert "not regenerated" in err
+    assert store.registry(site)["gardener-weeds"]["subscribers"] == ["genome"]
+
+
+def test_register_keeps_nonzero_when_regeneration_fails_for_real_sync_error(site, tmp_path, monkeypatch, capsys):
+    """A real regeneration failure (not a plant-lock refusal) must still surface as non-zero."""
+    monkeypatch.setattr(runtime_cli, "_regenerate_units", lambda *a, **k: 1)
+    units_dir = tmp_path / "units"
+    assert cli("signal", "register", "bad", "--max-age", "60", "--subscribers", "genome",
+               "--unit-dir", str(units_dir), "--no-systemctl") == 1
+    err = capsys.readouterr().err
+    assert "not regenerated" in err
+    # registration still stands (it was written before regeneration)
+    assert store.registry(site)["bad"]["subscribers"] == ["genome"]
+
 def test_doctor_no_observe_reports_without_publishing_the_meta_signal(site, tmp_path, capsys):
     """Publishing the meta-signal is what wakes the health subscriber, so a diagnostic run must be
     able to check doctor without flapping it — while still reporting the fault to its own caller."""

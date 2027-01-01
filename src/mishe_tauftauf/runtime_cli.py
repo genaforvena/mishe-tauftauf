@@ -597,13 +597,31 @@ def run(args) -> int:
                 print(f"  subscribers: {', '.join(after) or 'none'} — regenerating units to update the watch lines")
                 regen = _regenerate_units(args, home, now)
                 if regen:
-                    # The registration itself stands; only the unit regeneration was refused. Fail
-                    # visibly and name the sandbox-safe invocation, as retire does (DM 312871).
+                    # The registration itself stands; only the unit regeneration was refused.
+                    # Plant-lock refusal (exit 2) for an unbound/foreign site means this home
+                    # cannot own the target unit dir (scratch sandbox clone, or an unbound home).
+                    # The registration is correct and a sandbox novice task cannot act on the
+                    # refusal. Warn and keep exit 0 only for that case; every other failure
+                    # (including a real broken sync on the owning site) stays non-zero.
                     print(f"mishe: {args.name} is registered, but its units were not regenerated: "
                           f"the sync above was refused (exit {regen}). In a sandbox, render into a "
                           f"scratch unit dir instead: mishe signal register {args.name} "
                           f"--max-age {args.max_age:g} --subscribers {','.join(subscribers)} "
                           f"--unit-dir PATH --no-systemctl", file=sys.stderr)
+                    if regen == 2:
+                        from . import plant_lock as _pl
+                        reg = _pl.registry(Path(args.unit_dir))
+                        owner = (reg.get(args.prefix) or {}).get("home")
+                        foreign = owner is not None and Path(owner).resolve() != home.resolve()
+                        unbound = (owner is None
+                                   and not _pl.evidence(Path(args.unit_dir), args.prefix)
+                                   and not any(isinstance(e, dict) and Path(e.get("home", "")).resolve() == home.resolve()
+                                               for p, e in reg.items() if p != args.prefix))
+                        # Exit 0 only for the unbound/foreign-site plant-lock refusal (DM: novice
+                        # sandbox clone, unbound target). Every other regeneration failure stays
+                        # non-zero so a real broken sync on the owning site is visible.
+                        if foreign or unbound:
+                            return 0
                     return regen
         elif args.signal_command == "observe":
             edge = signal_store.observe(home, args.name, args.value, now=now, source=args.source, event=args.event, reason=args.reason)
