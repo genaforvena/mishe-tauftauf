@@ -607,3 +607,11 @@ The local suspension record also keeps the stop rule that fired: the recognized 
 literal stop match, or `after hint: ...` when the fuzzier match after the hint word fired. This is
 recognizer output, not proof that someone said or intended those words; read it with the same
 caution as any other transcript.
+
+## What a conversation leaves behind
+
+A call gets an immediate answer; the conversation around it gets a second look. Ten minutes after the
+last call (or three hours into one that never pauses) the call watcher sends the whole talk to the
+speaker mind. The mind records each wish, question or idea with its fate and reason (`doing`, `parked`,
+`declined` or `done`) using `tools/household_wishes.py`, and `report` sends the new fates to the owner's
+Telegram. The call router reads the same list, so Mishe can say aloud where an idea stands.

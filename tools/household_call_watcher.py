@@ -79,6 +79,12 @@ MAX_LOOKBACK_S = 24 * 3600.0
 #: Ceiling on one DM's context. A backlog of hours of talk is cut to its tail; the DM says
 #: how many rows it carries, so the speaker mind knows what it did not see.
 MAX_MESSAGE_ROWS = 80
+#: A conversation is over after this long without a call; its talk then goes to be harvested.
+TALK_QUIET_S = 600.0
+#: A conversation that never goes quiet is still harvested once it is this old.
+TALK_MAX_S = 3 * 3600.0
+MAX_HARVEST_ROWS = 300
+TALK = "talk.json"
 
 # The module path as imported, before any symlink is followed, and the bytes it loaded.
 # runtime/current is a symlink the pin moves, so resolving __file__ later would name the pin's
@@ -279,6 +285,56 @@ def send_to_speaker(site: Path, message: str) -> tuple[bool, str]:
     return True, ht.tidy(done.stdout)
 
 
+def load_talk(site: Path) -> dict | None:
+    """The open conversation (`first` and `last` call epochs), or None."""
+    try:
+        doc = json.loads((site / WORK / TALK).read_text(encoding="utf-8"))
+        return {"first": float(doc["first"]), "last": float(doc["last"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def note_call(site: Path, call_t: float) -> None:
+    talk = load_talk(site) or {"first": call_t}
+    talk["last"] = call_t
+    (site / WORK / TALK).write_text(json.dumps(talk) + "\n", encoding="utf-8")
+
+
+def compose_harvest(site: Path, first: float, last: float, rows: list[dict]) -> str:
+    kept = [r for r in rows if str(r.get("text") or "").strip()]
+    lines = ["[dm] to=speaker",
+             f"Harvest the conversation of {_span_label(first, last, last)}.",
+             "Read it whole. For every wish, question, idea or decision meant for Mishe that got "
+             "no lasting answer, record its fate: `python tools/household_wishes.py --site SITE "
+             "add --text ... --fate doing|parked|declined|done --why ...` (first `list`, and "
+             "`set` an entry that is already there). `doing` names the mind or initiative and a "
+             "date, and you hand it on; do not record what you cannot back. Then run `report` "
+             "once: it sends the new fates to the owner. Nothing to record is a fine result; "
+             "say nothing then, and say nothing aloud either way."]
+    if len(kept) > MAX_HARVEST_ROWS:
+        lines.append(f"{len(kept) - MAX_HARVEST_ROWS} earlier rows not shown.")
+    lines += [f"{ht.stamp_utc(float(r['epoch']))} {str(r['text']).strip()}"
+              for r in kept[-MAX_HARVEST_ROWS:]]
+    lines.append(f"Transcript: {tau.private_dir(site)}/{tau.day_of(first)}.jsonl "
+                 f"to {tau.day_of(last)}.jsonl")
+    return "\n".join(lines) + "\n"
+
+
+def harvest_due(site: Path, now: float) -> list[dict]:
+    """Hand a finished conversation to the speaker mind; a failed send is retried."""
+    talk = load_talk(site)
+    if talk is None or (now - talk["last"] < TALK_QUIET_S and now - talk["first"] < TALK_MAX_S):
+        return []
+    rows = [r for r in tau.recent(site, now, min(now - talk["first"] + 60.0, MAX_LOOKBACK_S))
+            if talk["first"] - 60.0 <= float(r["epoch"]) <= talk["last"] + TALK_QUIET_S]
+    sent, detail = send_to_speaker(site, compose_harvest(site, talk["first"], talk["last"], rows))
+    if not sent:
+        print(f"harvest not sent: {detail}", file=sys.stderr)
+        return []
+    (site / WORK / TALK).unlink(missing_ok=True)
+    return [{"action": "harvest", "entry": detail, "rows": len(rows)}]
+
+
 def _with_note(message: str, note: str) -> str:
     """Insert one System 1 line after the DM header, keeping `[dm] to=speaker` first."""
     head, _, rest = message.partition("\n")
@@ -294,10 +350,18 @@ def once(site: Path, dry_run: bool = False, now: float | None = None) -> list[di
         lock_fh.close()
         return []
     try:
-        return _once(site, dry_run, now)
+        return _pass(site, dry_run, now)
     finally:
         fcntl.flock(lock_fh, fcntl.LOCK_UN)
         lock_fh.close()
+
+
+def _pass(site: Path, dry_run: bool, now: float | None) -> list[dict]:
+    decisions = _once(site, dry_run, now)
+    if not dry_run and not hr.quiet(site):
+        harvest = harvest_due(site, time.time() if now is None else now)
+        decisions += _print(harvest)
+    return decisions
 
 
 def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
@@ -356,6 +420,9 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
         for call in calls:
             decisions.append({"t": float(call["epoch"]), "action": "skip", "reason": "quiet"})
         return _print(decisions)
+    if not dry_run:
+        for call in calls:
+            note_call(site, float(call["epoch"]))
     cursor = last
     for i, call in enumerate(calls):
         call_t = float(call["epoch"])
@@ -529,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         fcntl.flock(lock_fh, fcntl.LOCK_EX)
         while True:
-            _once(site, a.dry_run, None)
+            _pass(site, a.dry_run, None)
             # A pin move does not restart the resident loop, so follow it here, after the pass
             # (the listener does the same in-process reload). The lock is released first: the
             # pinned copy re-takes it, and a refused reload re-acquires it for this loop.

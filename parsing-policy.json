@@ -117,6 +117,7 @@
     "tools/household_patterns.py",
     "tools/household_selftest.py",
     "tools/household_text.py",
+    "tools/household_wishes.py",
     "tools/household_view.py",
     "tools/inference_budget_aggregate.py",
     "tools/map_priors.py",
