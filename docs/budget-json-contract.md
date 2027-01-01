@@ -514,7 +514,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   seen; `tokens` itself is unchanged). The view
   prints the 1 h key as a second line, `wake usage 1h: mishe 81,726,931 tok; bssh ...`,
   naming each plant that burned a shared subscription from its `wakes/*.prompt.out.jsonl`
-  `message_end` records (decoded by `omp_usage_text`). A plant whose site cannot be read is
+  `message_end` records (decoded by `omp_usage_text`). A paid plant also shows its
+  provider-reported spend in parentheses, `bssh 1,234 tok ($1.74)`; a plant whose turns cost
+  `$0.00` shows tokens alone, so a free route's token count is not read as money. The
+  `fleet-budget` signal text below carries tokens only, no cost. A plant whose site cannot be read is
   named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. A plant that was scanned and
   spent nothing is a measured zero, not a missing plant: it is listed after the spenders as
   `idle: tgft 0 tok`, while a plant with undecodable turns keeps its UNKNOWN text. A turn
