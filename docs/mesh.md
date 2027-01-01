@@ -187,7 +187,11 @@ flagged *unattended*. A RED or UNKNOWN reading that nobody has answered within i
 bound is flagged *ignored*. The response bound is twice the signal's maximum age, and at least
 30 minutes: no wake, outcome or state change inside that time counts as an answer. Either flag turns `signal-coverage` itself RED, which wakes its
 registered subscribers (steward and health). A wake that is only queued behind a running wake (the *pending* state: waiting
-its turn, not ignoring the reading) does not count as unattended.
+its turn, not ignoring the reading) does not count as unattended. The answer a subscriber gives
+is a *disposition*: a short record that names an owner and when to check again (set with
+`mishe disposition set`, see [operating](operating.md)). While it is current, it pauses repeat
+wakes for that reading; when it lapses or the verdict word changes, the reading can be flagged
+again.
 
 The exact counting rule behind the unattended flag: a subscriber's wake counts as attending the
 RED if that wake was active at or after the RED's turn. A started owner wake unit queued behind
