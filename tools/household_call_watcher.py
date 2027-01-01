@@ -309,7 +309,8 @@ def compose_harvest(site: Path, first: float, last: float, rows: list[dict]) -> 
              "add --text ... --fate doing|parked|declined|done --why ...` (first `list`, and "
              "`set` an entry that is already there). `doing` names the mind or initiative and a "
              "date, and you hand it on; do not record what you cannot back. Then run `report` "
-             "once: it sends the new fates to the owner. Nothing to record is a fine result; "
+             "once: it sends the new fates to the owner. The rows carry no speaker names: name who "
+             "wished something only if the talk itself says so. Nothing to record is a fine result; "
              "say nothing then, and say nothing aloud either way."]
     if len(kept) > MAX_HARVEST_ROWS:
         lines.append(f"{len(kept) - MAX_HARVEST_ROWS} earlier rows not shown.")
