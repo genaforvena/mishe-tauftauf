@@ -669,6 +669,27 @@ BOOT_STAMP = re.compile(r"[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9]\d \d\d:\d\d:\d\d \d
 _boots = {"at": None, "stamps": (), "downs": ()}
 
 
+WTMP_NAME = re.compile(r"wtmp(\.\d+)?$")
+
+
+def wtmp_files():
+    """Existing wtmp files in /var/log, newest first: wtmp and its rotated archives.
+
+    `last` alone reads only the current wtmp. logrotate replaces it at the period
+    boundary (here 2027-01-01 00:18Z), so without the rotated archive a shutdown
+    that ended weeks ago loses its record and the probe gap it explains reads as
+    unexplained UNKNOWN (live 2027-01-01: the 12-27 18:04Z to 12-31 08:06Z gap
+    was the host off, recorded only in wtmp.1). A missing or unreadable directory
+    returns () and `last` falls back to its default file.
+    """
+    try:
+        names = sorted((n for n in os.listdir("/var/log") if WTMP_NAME.match(n)),
+                       key=lambda n: (n != "wtmp", n))
+    except OSError:
+        return ()
+    return tuple(p for p in (os.path.join("/var/log", n) for n in names) if os.path.isfile(p))
+
+
 def boot_records(now=None):
     """(boot epochs, shutdown (down, up) epochs), oldest first; empty parts when unreadable.
 
@@ -676,13 +697,18 @@ def boot_records(now=None):
     record changes only at a boot. A failed read is cached like an empty one and simply yields
     no cause; the next read after the cache expires retries. The shutdown records matter
     because a silence is mostly the time the host was *off*: the boot stamp alone is its end.
+    Rotated wtmp archives are read too, so a log rotation does not erase an older shutdown.
     """
     now = time.time() if now is None else now
     if _boots["at"] is not None and now - _boots["at"] < BOOT_CACHE_S:
         return _boots["stamps"], _boots["downs"]
     stamps, downs = [], []
     try:
-        run = subprocess.run(["last", "-x", "-F", "reboot", "shutdown"], capture_output=True,
+        cmd = ["last", "-x", "-F"]
+        for path in wtmp_files():
+            cmd += ["-f", path]
+        cmd += ["reboot", "shutdown"]
+        run = subprocess.run(cmd, capture_output=True,
                              text=True, errors="replace", timeout=5)
         if run.returncode == 0:
             for line in run.stdout.splitlines():
@@ -698,8 +724,8 @@ def boot_records(now=None):
                     downs.append((_boot_epoch(found[0]), _boot_epoch(found[1])))
     except (OSError, subprocess.SubprocessError):
         pass
-    stamps = [s for s in stamps if s is not None]
-    downs = [d for d in downs if None not in d]
+    stamps = sorted(set(s for s in stamps if s is not None))
+    downs = sorted(set(d for d in downs if None not in d))
     _boots["at"], _boots["stamps"], _boots["downs"] = now, tuple(stamps), tuple(downs)
     return _boots["stamps"], _boots["downs"]
 
@@ -5919,6 +5945,20 @@ def _cut_label(row):
         return " ".join(words[:2])
     return words[0]
 
+def _silence_cause(row):
+    """The short cause named on a NO PROBES row, or '' when none is recorded."""
+    if not row.startswith("  NO PROBES ") or "): " not in row:
+        return ""
+    tail = row.split("): ", 1)[1]
+    if "host off " in tail:
+        return "host off"
+    if "host paused by containment trip" in tail:
+        return "containment"
+    if "host rebooted at" in tail:
+        return "reboot"
+    return ""
+
+
 def _silence_note(silences, max_cols):
     """One OUTAGES row for probe silences the outage trim evicted, keeping their spans.
 
@@ -5935,24 +5975,33 @@ def _silence_note(silences, max_cols):
     for row in silences:
         body = row[len("  NO PROBES "):] if row.startswith("  NO PROBES ") else ""
         when = body.split(" (", 1)[0].strip()
+        cause = _silence_cause(row)
+        plain = None
         left, sep, right = when.partition(" to ")
         if sep:
             lm, _, lt = left.partition(" ")
             rm, _, rt = right.partition(" ")
             if lm == rm and lt.endswith("Z") and rt.endswith("Z"):
-                spans.append(f"{lm} {lt[:-1]}-{rt}")
-                continue
-            if lt.endswith("Z") and rt.endswith("Z"):
-                spans.append(f"{lm} {lt[:-1]}-{rm} {rt}")
-                continue
-        spans.append(when[:24] if when else "UNKNOWN span")
+                plain = f"{lm} {lt[:-1]}-{rt}"
+            elif lt.endswith("Z") and rt.endswith("Z"):
+                plain = f"{lm} {lt[:-1]}-{rm} {rt}"
+        if plain is None:
+            plain = when[:24] if when else "UNKNOWN span"
+        # A silence's named cause (host off, containment trip, reboot) survives the
+        # fold when it fits: on 2027-01-01 the 3.6-day host-off silence read as an
+        # unexplained span in this row after only its times were kept.
+        spans.append((plain, f"{plain} ({cause})" if cause else plain))
     chosen = []
-    for span in spans:
+    for plain, tagged in spans:
         left = count - len(chosen) - 1
         tail = f" (+{left} more)" if left else ""
-        cand = head + ": " + ", ".join(chosen + [span]) + tail
+        picked = tagged
+        cand = head + ": " + ", ".join(chosen + [picked]) + tail
+        if len(cand) > max_cols and tagged != plain:
+            picked = plain
+            cand = head + ": " + ", ".join(chosen + [picked]) + tail
         if len(cand) <= max_cols:
-            chosen.append(span)
+            chosen.append(picked)
         else:
             break
     if not chosen:

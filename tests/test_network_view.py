@@ -2481,6 +2481,50 @@ def test_boot_stamps_are_read_once_per_cache_window(monkeypatch):
                                                  epoch("Sun Dec 13 16:49:59 2026")),)
 
 
+def test_wtmp_files_include_rotated_archives_not_gzip(monkeypatch):
+    fake = {"wtmp", "wtmp.1", "wtmp.2.gz", "lastlog"}
+    monkeypatch.setattr(view.os, "listdir", lambda path: list(fake))
+    monkeypatch.setattr(view.os.path, "isfile", lambda path: path.startswith("/var/log/wtmp"))
+    assert view.wtmp_files() == ("/var/log/wtmp", "/var/log/wtmp.1")
+
+
+def test_boot_records_keep_an_old_shutdown_from_the_rotated_wtmp(monkeypatch):
+    # Live 2027-01-01: wtmp rotated at 00:18Z, so `last` alone no longer knew the
+    # 12-27 18:07Z - 12-31 07:58Z shutdown and the 3.6-day probe silence lost its cause.
+    calls = []
+
+    class Run:
+        returncode = 0
+        stdout = ("wtmp begins Fri Jan  1 00:18:12 2027\n"
+                  "shutdown system down  6.8.0-155-generi Fri Jan  1 00:38:11 2027 - Fri Jan  1 03:29:37 2027  (02:51)\n"
+                  "wtmp begins Thu Dec 31 23:55:00 2026\n"
+                  "shutdown system down  6.8.0-155-generi Sun Dec 27 18:07:48 2026 - Thu Dec 31 07:58:17 2026 (3+13:50)\n")
+
+    def run(*args, **kwargs):
+        calls.append(args[0])
+        return Run()
+
+    monkeypatch.setattr(view.subprocess, "run", run)
+    monkeypatch.setattr(view, "wtmp_files", lambda: ("/var/log/wtmp", "/var/log/wtmp.1"))
+    monkeypatch.setattr(view, "_boots", {"at": None, "stamps": (), "downs": ()})
+    downs = view.boot_records(now=1000.0)[1]
+    assert "-f" in calls[0] and "/var/log/wtmp.1" in calls[0], calls[0]
+    epoch = lambda s: view.time.mktime(view.time.strptime(s, "%a %b %d %H:%M:%S %Y"))
+    assert (epoch("Sun Dec 27 18:07:48 2026"), epoch("Thu Dec 31 07:58:17 2026")) in downs
+
+
+def test_folded_silence_note_keeps_a_named_cause_when_it_fits():
+    spans = ["  NO PROBES 12-26 01:54Z to 12-26 02:17Z (23 min): UNKNOWN, not calm",
+             "  NO PROBES 12-26 02:27Z to 12-26 02:55Z (27 min): UNKNOWN, not calm",
+             "  NO PROBES 12-27 18:04Z to 12-31 08:06Z (5161 min): "
+             "host off 18:07Z to 07:58Z, UNKNOWN not calm"]
+    note = view._silence_note(spans, 192)
+    assert "12-27 18:04-12-31 08:06Z (host off)" in note and len(note) <= 192, note
+    # At 80 columns the span survives even when its cause cannot: times beat the tag.
+    narrow = view._silence_note(spans[-1:], 80)
+    assert "12-27 18:04-12-31 08:06Z" in narrow and "host off" not in narrow and len(narrow) <= 80, narrow
+
+
 def test_host_downtime_only_names_a_shutdown_that_ended_inside_the_window(monkeypatch):
     off = (view.nb.utc_epoch("2026-12-13T14:56:03Z"), view.nb.utc_epoch("2026-12-13T16:49:59Z"))
     monkeypatch.setattr(view, "boot_records", lambda now=None: ((), (off,)))

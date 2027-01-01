@@ -413,8 +413,10 @@ also refreshes the cached line; a failed one keeps the older number.
   that covers only part of the silence says so (`... (7 min of 123)`), so a short trip inside a long
   hole is not read as the cause of all of it (2026-12-13: 122 min of silence, 7 min of trip record).
   A host reboot or shutdown inside the silence is named as a cause too, first on the line, when the
-  system's boot records are readable (`last -x -F reboot shutdown`, read at most once per ten
-  minutes). A clean shutdown is shown as the whole time the host was off, not just the boot stamp:
+  system's boot records are readable (`last -x -F reboot shutdown` over the current wtmp and its
+  rotated `/var/log/wtmp.<N>` archives, read at most once per ten minutes; the archives keep a
+  shutdown that ended before a log rotation, e.g. the 12-27 18:04Z to 12-31 08:06Z host-off silence
+  on 2027-01-01). A clean shutdown is shown as the whole time the host was off, not just the boot stamp:
   `host off 14:56Z to 16:49Z` (from the shutdown record's down and up times). Without a shutdown
   record (an unclean crash) the boot stamp is the only evidence and the line says `host rebooted at
   16:49Z` instead. Either is a cause, not a full explanation (the probes were already late before
@@ -1211,7 +1213,11 @@ against 0.1% on 5 GHz) came from an hour against a lifetime. The TX PER clause i
   the same row (`; `) when it fits, and given its own row otherwise (live
   2026-12-16 07:36Z at 192x42: four bare `NO PROBES` labels lost their
   times and wrapped the cut note onto a second row; the combined row keeps
-  the live case in one row and frees a reading). With nothing removed it
+  the live case in one row and frees a reading). A silence with a named
+  cause keeps a short tag beside its span when it fits (`(host off)`,
+  `(containment)`, `(reboot)`); a narrow row drops the tag before the
+  times, so the span is never lost for it (2027-01-01: the 3.6-day host-off
+  silence had read as an unexplained span). With nothing removed it
   writes no note. Older silences no longer hold their rows
   while current router readings are cut below them (live 2026-12-16 04:56Z
   at 192x42: five old silences kept their place while ROUTER, UPLINK and
