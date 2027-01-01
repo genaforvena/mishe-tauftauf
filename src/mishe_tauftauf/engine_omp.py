@@ -78,7 +78,6 @@ _API_KEY_ENV = {
     "sensenova": "SENSENOVA_API_KEY",
     "runcomputer": "RUNCOMPUTER_API_KEY",
     "tokenrouter": "TOKENROUTER_API_KEY",
-    "kado": "KADO_API_KEY",
     "routerai": "ROUTERAI_API_KEY",
 }
 
