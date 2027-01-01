@@ -2539,3 +2539,29 @@ ping-pong, plus a bridge retry loop after the 04:27Z reconnect.
   `~/.local/bin/gbt-audio` predates it, so the live retry loop and
   `capture_flowing: false` continue until gbt reinstalls the hub and restarts
   the audio unit; Bose capture stays non-primary until then.
+
+2027-01-01 06:16-06:28Z (speaker, initiatives wake): System 1 intent routing is
+live on the pin; the model route was smoked live; the capture gate was observed
+across a retry deadline.
+- The pin moved to `c6cbc164` at 06:16Z, carrying the System 1 intent router
+  (`2bb080c89` + `d1a195262`), the FIFO-beep grace (`b74b279d1`) and the
+  capture gate (`061f4d9ed`). The resident listener (pid 117140) re-exec'd onto
+  it: status `code_release == pin_release`, `code_state: current`, and
+  `device: plughw:CARD=Camera,DEV=0`.
+- With `stream-status` still reporting `capture_flowing: false`
+  (`card_profile: headset-head-unit-cvsd`, `a2dp_sink_available: false`, link
+  connected), the first post-pin 600 s FIFO retry deadline passed at 06:26:46Z
+  without a FIFO attempt: the listener stayed on the camera, `restarts` stayed
+  13, `captured_fifo_s` stayed 256 (pre-pin hold sliding out of the hour
+  window), journal rows all `source: plughw:CARD=Camera,DEV=0`. Before
+  `061f4d9ed` that retry tore the camera down and held the silent FIFO.
+- Live classifier smoke (`tools/household_intent.classify`, `log=False`, a
+  `/var/tmp` site, actual `claude` CLI 2.1.358, `claude-haiku-5-5`): four
+  cases — weather question `chat`/`speak`; «Миша вчера опять что-то говорил» +
+  TV talk `nothing`/`silent`; film talk naming Миша `nothing`/`silent`; «заведём
+  ещё один Mishe plant для дачи» `long_lived`/`confirm` — all correct, latency
+  2.35-3.54 s against the 9 s timeout, confidence 0.8-0.9.
+- No live `intent.jsonl` row yet: watcher passes are chained on `HINT` rows
+  from the listener and the last `HINT` was 04:55:31Z, so no real call has
+  reached System 1 since the pin moved. The initiative checks stay open until
+  real calls arrive; the router has not been judged on a real call.
