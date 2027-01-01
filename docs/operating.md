@@ -949,8 +949,12 @@ free-model role's spontaneous wakes still admit: `owed` ORs the budget gate with
 reports every readable `engines/ROLE.json` that names no `budget_signal`, or names one
 its site does not register, or names a registered one whose reading was observed and
 has since expired — but only names it a dead gate when the signal's beat has stopped
-(no fresh `.ran` beat within its registered max_age). A live producer beating within
-max_age reporting UNKNOWN (a spent account quota, say) is reporting the world, not a
+(no fresh `.ran` beat within its registered max_age). It also names a registered gate of
+the wrong kind: a paid-account role under `budget-free` (its free-route gate reads GREEN
+while the paid account is spent), or a free-model role under a paid-account gate
+(`budget-claude`, `budget-codex`, `budget-opencode-go`). A model is free when its name
+contains "free" or the budget view lists it `free: true` in `free_models`. A live producer
+beating within max_age reporting UNKNOWN (a spent account quota, say) is reporting the world, not a
 dead gate, and is left to the signal's own subscribers. The unregistered shape holds
 just as hard: `signal_store.read` raises "not registered", so `owed._budget_gate`
 returns False — but a free route with a slot still admits spontaneous wakes; the
