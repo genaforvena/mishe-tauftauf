@@ -506,8 +506,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   UNKNOWN in this database from the cutover to
   `--no-session`; the wake streams' own `usage` records are summed per wake by
   `tools/wake_cost_rows.py` (per wake and model) and at fleet scale by
-  `fleet_budget.wake_usage`: `engine/plant-usage.json` carries it under `wake_usage` and
-  the view prints it as a second line, `wake usage 1h: mishe 81,726,931 tok; bssh ...`,
+  `fleet_budget.wake_usage`: `engine/plant-usage.json` carries it under `wake_usage` (1 h) and
+  `wake_usage_24h` (the same reader over 24 h, written beside the frozen stats column since
+  2027-01-01; no view prints the 24 h key yet, so it is data, not a shown figure). The view
+  prints the 1 h key as a second line, `wake usage 1h: mishe 81,726,931 tok; bssh ...`,
   naming each plant that burned a shared subscription from its `wakes/*.prompt.out.jsonl`
   `message_end` records (decoded by `omp_usage_text`). A plant whose site cannot be read is
   named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. A plant that was scanned and

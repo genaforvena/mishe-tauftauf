@@ -560,12 +560,15 @@ also refreshes the cached line; a failed one keeps the older number.
   the Wi-Fi" while the router listed the iPad associated at -28 dBm. A rotated identity looks
   exactly like a device that left; re-read
   the current lease and association (`ssh router 'cat /tmp/dhcp.leases; iwinfo ra0
-  assoclist'`) when a device reads absent for long, and update the entry in
-  `tools/network_devices.py` — the address and MAC there are what a rotation breaks for the
-  ping. The Wi-Fi association check (2026-12-24) also matches the router's shorter lease
-  hostname against the first word of the household label (lease `iPad`, label `iPad-Rozalia`),
-  so a private-MAC rotation still reads ASSOCIATED; the ping address still needs the current
-  lease. Each run sends twenty echoes back to back
+  assoclist'`) when a device reads absent for long. Since 2027-01-01 the ping itself follows
+  the router's lease: `lease_address` in `tools/network_devices.py` takes the lease whose
+  hostname matches the device from the newest fresh router read, and tries that address first
+  (still gated by the neighbour table), so a rotated address is followed without an edit. The
+  listed address and MAC in `tools/network_devices.py` are the fallback when the router read is
+  stale or no lease matches the hostname; update that entry then. The Wi-Fi association check
+  (2026-12-24) also matches the router's shorter lease hostname against the first word of the
+  household label (lease `iPad`, label `iPad-Rozalia`), so a private-MAC rotation still reads
+  ASSOCIATED. Each run sends twenty echoes back to back
   (the burst, raised from five on 2026-12-15: a five-echo burst on a lossy link read
   100% loss whenever all five landed in a drop spell — iPad-Rozalia had burst
   ok=False in 56 of the last 60 runs while its spaced pass answered every time, and
