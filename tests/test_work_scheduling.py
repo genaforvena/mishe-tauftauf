@@ -20,7 +20,13 @@ def setup(home):
     return calls, fault
 
 
-def test_sixty_unchanged_samples_mail_and_one_deadline(tmp_path):
+def test_sixty_unchanged_samples_mail_and_one_deadline(tmp_path, monkeypatch):
+    # The sweep asks systemd about every failing unit on each pass. "check.service" is not a real unit, so the
+    # real probes only add ~0.24 s per systemctl/journalctl call (about 30 s over 60 passes) and cannot change the
+    # outcome: no recovery evidence, so the signal stays RED. Stub them to say exactly that.
+    from mishe_tauftauf import work_boundary
+    monkeypatch.setattr(work_boundary, "unit_recovery_properties", lambda units: {})
+    monkeypatch.setattr(work_boundary, "unit_last_exit", lambda unit, values: None)
     calls, fault = setup(tmp_path)
     for t in range(20, 80):
         failure.report(tmp_path, "check.service", now=t, notify=lambda *x: calls.append(x))
