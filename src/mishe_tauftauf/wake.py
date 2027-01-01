@@ -566,6 +566,12 @@ def _ledger_update(home, change=None, *, timeout: float | None = None, name: str
                     write_json(path, ledger, fsync=False)
             return ledger
         finally:
+            # Clear the holder record before letting go: a free lock must not name a holder that
+            # has exited. 2027-01-01: the ledger lock text still said "pid=2896899 since=10:35Z"
+            # for hours after that process died, and a timeout would have blamed it.
+            lock.seek(0)
+            lock.truncate()
+            lock.flush()
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
