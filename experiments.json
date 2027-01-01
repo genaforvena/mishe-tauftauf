@@ -73,6 +73,36 @@
     "docs/outer-windows.md",
     "duties.json"
    ]
+  },
+  {
+   "id": "route-haiku-over-iceman",
+   "owner": "steward",
+   "started": "2027-01-01",
+   "decision_due": "2027-01-03",
+   "status": "running",
+   "decision": "Review by 2027-01-03 05:00Z: compare the 7 d changed-yield share by engine AND role for claude-haiku-5-5 (tier 2, max_parallel 2), tokenrouter DeepSeek (tier 2) and iceman-contributor-free (tier 3) against the 2027-01-01 04:45Z baseline, and check Claude's 7 d and 5 h windows. Lower Haiku's cap to 1 if the 7 d window is on course past 50% at reset or the 5 h window passes 70%. Trial applied by the owner's session in all roles that list the candidates (backup routes.json.pre-haiku-over-iceman-20270101T0447Z).",
+   "consumer_or_evidence": "Engine routing selects Haiku from tier 2 in 15 roles; evidence is the routing ledger and engine/budget.json windows.",
+   "paths": []
+  },
+  {
+   "id": "route-kado-free",
+   "owner": "steward",
+   "started": "2026-12-31",
+   "decision_due": "2027-01-07",
+   "status": "running",
+   "decision": "Kado kado/kado is a tier-2 max_parallel-1 free candidate in every role (1000 requests and 2M effective tokens a day; ad-funded, may retain prompts). Keep or retire by 2027-01-07 on the routing ledger's yield share for omp:kado/kado:-; retiring removes the route rows, the KADO_API_KEY, the provider block and the engine_omp._API_KEY_ENV entry.",
+   "consumer_or_evidence": "Engine routing tier-2 candidate; routing ledger rows omp:kado/kado:-.",
+   "paths": []
+  },
+  {
+   "id": "route-routerai-hy4-flash",
+   "owner": "steward",
+   "started": "2026-12-31",
+   "decision_due": "2027-01-31",
+   "status": "running",
+   "decision": "routerai/tencent/hy4.1-flash is a tier-2 candidate admitted only while budget.json holds a fresh RouterAI balance of at least 0.1 credits. The account was empty at setup and had not answered a request; after the first top-up, check its first routing-ledger outcomes and keep or retire it by 2027-01-31.",
+   "consumer_or_evidence": "Engine routing tier-2 candidate; budget.json routerai balance and routing ledger outcomes.",
+   "paths": []
   }
  ]
 }

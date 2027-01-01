@@ -10,6 +10,11 @@ The tier and cap a candidate holds now are whatever `SITE_HOME/engine/routes.jso
 sections further down are a change log: a tier or cap named in an older section may have moved
 since, and the newest dated section records the latest change.
 
+Every route trial — a tier, cap or candidate change with a keep-or-retire review — carries a dated
+entry in `experiments.json` (owner, `decision_due` and the criterion), so `experiments-lifecycle`
+reports it AMBER past the date and RED a week later, and the reviewing mind holds a dated intention
+for the same date. A trial with neither can lapse silently; the 27 Dec 2026 iceman trial did.
+
 A site can instead list ordered *candidates* (one engine and account pair each) per role in
 `SITE_HOME/engine/routes.json`; each wake then picks the first eligible
 candidate and cools off one that times out before yielding, stalls silently, or ends without a
