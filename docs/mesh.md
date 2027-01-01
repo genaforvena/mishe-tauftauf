@@ -184,7 +184,8 @@ offered again. The full rule for when a reading is settled is in
 **In plain words.** `signal-coverage` watches the answers to the other signals. A RED reading
 that has stood for more than 15 minutes with no wake of its owning role since it turned RED is
 flagged *unattended*. A RED or UNKNOWN reading that nobody has answered within its response
-bound is flagged *ignored*. Either flag turns `signal-coverage` itself RED, which wakes its
+bound is flagged *ignored*. The response bound is twice the signal's maximum age, and at least
+30 minutes: no wake, outcome or state change inside that time counts as an answer. Either flag turns `signal-coverage` itself RED, which wakes its
 registered subscribers (steward and health). A wake that is only queued behind a running wake (the *pending* state: waiting
 its turn, not ignoring the reading) does not count as unattended.
 
