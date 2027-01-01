@@ -7565,7 +7565,12 @@ def _space_clock_domains(data: object, now: float) -> list[dict]:
                 reason = "clock-domain-expired"
             else:
                 state, reason = "verified", "clock-domain-current"
-                detail = (f" offset={nominal:+.3f}s bounds=[{lower:+.3f},{upper:+.3f}]s"
+                # The producer's offset is host wall minus phone wall, so a
+                # positive value is a phone behind the host (research/body/clock_bound.py).
+                side = "phone behind host" if nominal > 0 else (
+                    "phone ahead of host" if nominal < 0 else "phone level with host")
+                detail = (f" offset={nominal:+.3f}s (host minus phone: {side})"
+                          f" bounds=[{lower:+.3f},{upper:+.3f}]s"
                           f" age={_space_age(now - observed)} n={samples}"
                           f" validity={validity:g}s")
         if not detail:
