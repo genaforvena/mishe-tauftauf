@@ -793,9 +793,7 @@ listener transcribes every sound, so background speech and noise do not. If such
 heard in the window, the reason says the room was heard at a UTC time and nothing was spoken
 back, and asks for the call path (listener to call watcher to mouth) to be checked. When the
 call watcher logged a `wake-speaker` entry for that heard call, the reason instead names that
-entry: the call reached the speaker mind. When the watcher logged its own `silent` decision for
-that call instead (no `wake-speaker` entry), the reason says the call watcher chose no line (naming
-its intent) and calls it a judged silence, not a call-path fault. Inside the 660-second reply grace window it says no
+entry: the call reached the speaker mind. Inside the 660-second reply grace window it says no
 line yet, because an answer can take several minutes (observed up to about 10 minutes after a
 call), and after the window it says no line followed after the reply window, not a call-path
 fault; the verdict stays UNKNOWN either way. A quiet room
