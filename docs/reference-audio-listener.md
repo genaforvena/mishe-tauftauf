@@ -9,7 +9,8 @@ The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#the
 - Transcripts are kept as timestamp and text only, in a private daily file. A digest of the day goes
   to the owner's own chat once, between 08:00 and 11:00.
 - It answers nothing itself. After each window a separate watcher reads only the transcript stream,
-  and only when a line names Mishe.
+  and only when a line names Mishe. While a spoken `long_lived` confirmation is pending, the
+  watcher is also chained on ordinary room speech so a bare «да»/«нет» can answer it.
 - A small intent step decides: silent, a device command, a spoken chat reply, a task to wake a mind
   for, or a request to confirm first. Any failure falls back to the pre-recorded "Yes" and a DM to
   the `speaker` mind.
@@ -59,7 +60,10 @@ The listener only hears; the answering is separate. After each window `tools/aud
 chains one detached `tools/household_call_watcher.py once` pass, resolving that script under
 `SITE_HOME/runtime/current/tools/` when it exists, else beside `audio_hint.py`: a resident
 listener keeps running from the release it started in, and that release can be pruned while
-it lives (Dec 2026: chained passes died opening a pruned release's watcher). The watcher watches
+it lives (Dec 2026: chained passes died opening a pruned release's watcher). On a row with no
+wake word (`NO_HINT` or `SPOT_UNCONFIRMED`) it also chains one pass while a spoken `long_lived`
+confirmation is fresh (`pending-confirm.json` mtime within 180 s), so a bare «да»/«нет»
+answer is seen before the confirmation expires. The watcher watches
 the text-around-us stream (`private/text-around-us/YYYY-MM-DD.jsonl`, written by
 `text_around_us.accept` for every transcribed segment) and nothing else. When a streamed row
 names Mishe, `tools/household_intent.py` decides what the call needs before anyone is woken
@@ -69,8 +73,9 @@ bounded Haiku call (`claude-haiku-5-5`, 9 s timeout) reads the call and the rece
 returns `nothing` (silent), `device`, `chat` (a short spoken reply through
 `household_responder.speak`, no wake), `task` (ack and wake with the task stated),
 `long_lived` (speak back what was understood, hold it in
-`spatial/work/household/pending-confirm.json`, and wake only after the room's next call says
-yes), or `unsure`. Any model failure, timeout, unreadable output or failed device/chat action
+`spatial/work/household/pending-confirm.json`, and wake only after the room's next clear
+yes/no answer — a bare «да»/«нет» works without the wake word, Mishe's own spoken lines are
+ignored, and a named call before it keeps the usual path), or `unsure`. Any model failure, timeout, unreadable output or failed device/chat action
 falls back to today's path: play the pre-recorded "Yes" clip and send the call (call time and
 the talk around it) to the `speaker` mind as a DM on the plant's chat tape
 (`mishe append --source household-talk`), which touches its inbox and wakes it like any other
