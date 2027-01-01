@@ -322,42 +322,11 @@ A fresh site is usually RED here, and that is expected. The repository declares 
 not create: `field-review`, `network`, `operator`, `pub`, `rust-plan`, `steward` and
 `system1`. The set comes from `duties.json`, so read the doctor's own lines if a duty is
 added later. Each one shows as `resolver role 'X' has no charter`. GREEN needs a charter
-for each of them in
-`SITE_HOME/charters/`, or you accept the RED while you read on. Lines that name a host's
-own units or probes (for example the `wrapper`, the launcher the `mishe` command runs through, or the
-`root-fs probe`, a check of how long the root filesystem takes to flush writes) depend on the machine, not on the install.
-On a fresh site you can read on past them: `wrapper mishe-tauftauf: unreadable` means the
-site's own launcher (`SITE_HOME/bin/mishe-tauftauf`) has not been written yet (a delivery
-writes it, and `./bin/mishe` from the checkout works meanwhile), and the `root-fs probe`
-lines stay RED until a `SITE_HOME/operator/dual_probe.py` exists and its unit samples
-`SITE_HOME/operator/dual-probe.jsonl`. Nothing in this repository installs that probe
-file, so on a new machine it reads UNKNOWN/RED rather than GREEN. Each such line names
-one reason to act on in its own way: `installed unit ... missing` means the probe unit
-file does not exist in the unit directory yet; `ActiveState=...` means systemd reports
-the probe not running; `skipped by its condition and never restarted` means containment
-held the probe's start at boot and nothing restarted it after the latch cleared. While
-the host containment latch is present (a readable `tripped`/`emergency` latch under
-`/var/lib/mishe-containment`), the doctor instead names that latch, its reason and
-latched time — `held by the host containment latch 'tripped' (reason '...', latched
-HH:MM:SSZ); the plant is stopped on purpose and revive rearms it, so the probe is down
-and writes no sample by design` — and an unreadable or malformed latch is named rather
-than swallowed. That latch line is the guard working, not a dead probe to hunt, and it
-replaces the `skipped by its condition ...` line whenever the latch is present (that
-line now appears only once the latch is gone). `newest sample ... old` and
-`no readable sample` mean the probe file in
-`operator/dual-probe.jsonl` is stale or absent; and `loaded fragment '...' is not the
-installed unit` means the unit file exists on disk but systemd reports a different
-path as loaded (`release_promotion.py` fires on any mismatch, whatever the quoted
-path is). Which path that is depends on what systemd last loaded: empty when nothing
-was ever loaded, the live plant's unit path after a scratch sync that does not touch
-systemd (`--no-systemctl` writes the scratch files but loads none of them, so systemd
-still reports the live unit it loaded earlier), or a transient unit of the same name.
-In a scratch render or a fresh install that line needs no action beyond reading on,
-whichever path it quotes: it is the same not-yet-installed state the other probe
-lines name, listed beside them. On a live plant it does need action — reload the user
-units (`systemctl --user daemon-reload`) or start the installed probe — because the
-loaded fragment naming a different path means the running probe is not the installed
-bytes.
+for each of them in `SITE_HOME/charters/`, or you accept the RED while you read on. Lines
+that name a host's own units or probes (the `wrapper` or the `root-fs probe`) depend on
+the machine, not on the install;
+[operating.md](operating.md#reading-red-lines-on-a-fresh-site) says what each one means
+and when to act.
 
 `sync` writes the user units. They are:
 
