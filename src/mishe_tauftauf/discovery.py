@@ -42,7 +42,7 @@ from subprocess import TimeoutExpired as _TimeoutExpired
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
-from . import argv_text, head_rewind_dispositions, host_boot, host_stage_text, proc_table, recovery_io, space_text
+from . import argv_text, head_rewind_dispositions, host_boot, host_clock, host_stage_text, proc_table, recovery_io, space_text
 from .body_perception import (read_redmi10, read_redmi10_dense_baseline,
                              read_redmi10_delivery_gaps, read_redmi10_light,
                              read_redmi10_peer_delivery)
@@ -8158,6 +8158,34 @@ def _host_boot_read(home: Path, now: float | None = None) -> dict:
             "previous_boot_id": previous_boot_id, "reboot": reboot}
 
 
+def _host_clock_read(fields: dict[str, str] | None = None) -> dict:
+    """Sample whether this host's wall clock is NTP-synchronized.
+
+    Consumer: every freshness and delayed-at-receipt verdict compares a phone's
+    clock against this host's clock. An unsynchronized host clock puts its
+    error straight into those verdicts, so ``sense.host.clock`` says so
+    plainly: ``verified`` only when ``timedatectl`` reports
+    ``NTPSynchronized=yes``; ``drift`` when it reports ``no``; ``unknown``
+    when the tool is absent, times out or omits the field. ``fields`` is the
+    decoded ``timedatectl`` view, injectable for tests.
+    """
+    if fields is None:
+        fields = host_clock.read_ntp_fields()
+    synced = fields.get("NTPSynchronized")
+    ntp = fields.get("NTP")
+    if synced == "yes":
+        verdict, reason = "verified", "host-clock-ntp-synchronized"
+    elif synced == "no":
+        verdict, reason = "drift", "host-clock-unsynchronized"
+    else:
+        verdict, reason = "unknown", "host-clock-state-unreadable"
+    sample = f"NTPSynchronized={synced or 'unknown'} NTP={ntp or 'unknown'}"
+    return {"id": "sense.host.clock", "kind": "read", "state": verdict,
+            "reason": reason, "sample": sample,
+            "consumer": "operator/freshness-and-receipt-clock",
+            "ntp_synchronized": synced, "ntp": ntp}
+
+
 def _host_radio_read() -> dict:
     """Sample this host's BLE/Wi-Fi adapter state for the space programme.
 
@@ -8429,6 +8457,7 @@ def sample(home: Path, trace=None) -> dict[str, object]:
     observed.append(read_redmi10_peer_delivery(home, peer=peer_state))
     observed.append(_host_radio_read())
     observed.append(_host_boot_read(home))
+    observed.append(_host_clock_read())
     observed.append(_ethernet_read())
     observed.append(_tailnet_peer_read(peer_state, peer_problems))
     report("stage:body-network-readings:done")
