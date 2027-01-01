@@ -283,6 +283,10 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
                                 continue
                             _turns, output, inp, cache_read, cache_write, _cost = decoded[3]
                             entry["tokens"] += output + inp + cache_read + cache_write
+                            entry["cache_read"] = entry.get("cache_read", 0) + cache_read
+                            entry["input"] = entry.get("input", 0) + inp
+                            entry["output"] = entry.get("output", 0) + output
+                            entry["cache_write"] = entry.get("cache_write", 0) + cache_write
                 except OSError:
                     continue
         no_yield: dict = {}

@@ -485,7 +485,8 @@ def test_wake_usage_names_the_plant_that_burned_from_the_wake_streams(tmp_path):
     _wake_stream(busy, now - 60, turns=2)
     _wake_stream(quiet, now - 60, turns=0)
     usage = fleet_budget.wake_usage(now, hours=1, unit_dir=units)
-    assert usage["by_plant"]["busy"] == {"tokens": 2 * 115, "wakes": 1}
+    assert usage["by_plant"]["busy"] == {"tokens": 2 * 115, "wakes": 1,
+                                         "cache_read": 200, "input": 20, "output": 10, "cache_write": 0}
     assert usage["by_plant"]["quiet"] == {"tokens": 0, "wakes": 1}
 
 
