@@ -365,9 +365,10 @@ router consumes:
   window is named at the boundary instead of read as a generic CLI failure.
   `raw_auth_error` scans the plain-text output instead, because a codex login
   failure ("Error: Not logged in", `codex login`, `CODEX_API_KEY`) is not a JSONL
-  event and `refused_before_effect` never sees it. A match raises `EngineAuthDead`
-  so the router cools that candidate and falls through (2027-01-01 health wake
-  ended with no yield before this).
+  event and `refused_before_effect` never sees it. The scan runs only on a failed
+  run (non-zero exit): a completed run that quotes these words in its own text or
+  command output does not raise. A match on a failed run raises `EngineAuthDead`
+  so the router cools that candidate and falls through.
 - `claude_quota_text.py` — Claude Code's native zero-inference `/usage` report
   (five-hour and seven-day windows, percentage used and reset times). The
   optional five-hour elapsed annotation accepts minute, hour, or hour-and-minute
