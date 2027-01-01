@@ -186,9 +186,13 @@ def writer_cwds(rows: list[dict]) -> list[tuple[str, float]]:
     """(working directory, bytes) of the busiest unit's writers across ``rows``, heaviest first.
 
     The probe records ``root_write_cwds`` on slow rows whose busiest unit had live
-    processes that wrote; the path is the fact a reader acts on, because ``/tmp`` sits on
-    the root drive while ``$TMPDIR`` points at the spare drive here. Rows written before
-    the field existed carry none.
+    processes that wrote. It is each process's ``/proc/<pid>/cwd``, NOT the path its
+    writes landed on: a shell redirect ``> /tmp/x`` run from the repository reports the
+    repository (2027-01-01 05:24Z: rust-plan wrote 291.8MB to /tmp/rp-tf.out with cwd
+    /home/mesh-home/mishe-tauftauf, then deleted it; health read "from <repo>" as the
+    destination and found nothing in the repo). The directory only names the landing
+    path when the writer had chdir'd into it (2026-12-15: cwd /tmp/rp-h4). Rows written
+    before the field existed carry none.
     """
     totals: dict[str, float] = {}
     for row in rows:
@@ -212,10 +216,11 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
     processes inside it that wrote, and ``root_write_cwds`` (working directory, bytes), so a
     reader can name the engine or tool, not only the unit, and the path its writes landed on;
     pids are host-local and reused, so they are evidence for the hour's rows, not identity,
-    while the cwd is what tells a test tree in ``/tmp`` (root drive) from one under
-    ``$TMPDIR`` on the spare drive (2026-12-15: rust-plan named on both root-fs REDs wrote
-    its 3.1 GB in ``/tmp/rp-h4``). Rows written before these fields existed carry none, so
-    each renders only when present.
+    while ``root_write_cwds`` is the writer's working directory, not its file destination: it
+    tells a test tree in ``/tmp`` (root drive) from one under ``$TMPDIR`` on the spare drive
+    only when the writer chdir'd there (2026-12-15: rust-plan wrote its 3.1 GB in
+    ``/tmp/rp-h4``), not when a redirect from the repo wrote ``/tmp/rp-tf.out`` (2027-01-01).
+    Rows written before these fields existed carry none, so each renders only when present.
     """
     end = max(r["at"] for r in stalls)
     rows = [r for r in seen if r.get("event") == "slow"
@@ -247,7 +252,7 @@ def cause_suffix(seen: list[dict], stalls: list[dict]) -> str:
         parts.append("by pid " + ", ".join(f"{pid} {b / 1e6:.1f}MB" for pid, b in top_procs))
     cwds = writer_cwds(rows)
     if cwds:
-        parts.append("from " + ", ".join(f"{path} {b / 1e6:.1f}MB" for path, b in cwds))
+        parts.append("writers' cwd " + ", ".join(f"{path} {b / 1e6:.1f}MB" for path, b in cwds))
     for row in sorted(rows, key=lambda r: r["at"], reverse=True):
         dirty = row.get("dirty_kb")
         if isinstance(dirty, (int, float)):

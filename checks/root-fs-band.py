@@ -119,8 +119,10 @@ def writer_detail(seen: list[dict], now: float) -> str:
     partial reading is not read as a complete one; no row carrying it is unmeasured,
     not zero.
     The rows also carry the busiest unit's writers' working directories
-    (``root_write_cwds``), so the line names the path the bytes landed on: ``/tmp`` is
-    on the root drive here while ``$TMPDIR`` is the spare drive (2026-12-15).
+    (``root_write_cwds``). That is the process cwd, not the write destination: a redirect
+    to /tmp from the repository reports the repository (2027-01-01). Only a writer that
+    chdir'd into /tmp showed /tmp here (2026-12-15); ``/tmp`` is on the root drive while
+    ``$TMPDIR`` is the spare drive.
     """
     slow = [r for r in seen if r.get("event") == "slow"
             and isinstance(r.get("total"), (int, float)) and r["total"] >= stall.RATE_MIN_S
@@ -144,7 +146,7 @@ def writer_detail(seen: list[dict], now: float) -> str:
     baseline = stall.minute_write_baseline_suffix(seen, now, top[0][0])
     suffix = f"; {baseline}" if baseline else ""
     cwds = stall.writer_cwds(slow)
-    where = "; from " + ", ".join(f"{path} {b / 1e6:.1f}MB" for path, b in cwds) if cwds else ""
+    where = "; writers' cwd " + ", ".join(f"{path} {b / 1e6:.1f}MB" for path, b in cwds) if cwds else ""
     return f"; root writers across probes: {named}{partial}{suffix}{where}"
 
 RISE_NEAR_S = 600.0

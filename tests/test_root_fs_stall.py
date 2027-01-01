@@ -622,16 +622,18 @@ def test_malformed_process_rows_are_ignored_not_printed():
     assert "by pid 9 1.0MB" in lines[0] and "not-a-pid" not in lines[0]
 
 
-def test_stall_line_names_the_path_the_busiest_units_writers_ran_in():
+def test_stall_line_names_the_busiest_writers_working_directory():
     # 2026-12-15 21:3xZ: both root-fs REDs named rust-plan at 3.16 GB, and the only way to
     # tell its 289 MB test tree in /tmp (root drive) from the configured $TMPDIR on the
-    # spare drive was to read the unit's cgroup io.stat by hand.
+    # spare drive was to read the unit's cgroup io.stat by hand. 2027-01-01 05:24Z: the cwd
+    # was the repo while the 291.8MB write went to /tmp/rp-tf.out by redirect and was
+    # deleted, so the label says cwd, not where the bytes landed.
     stall = rec(event="slow", at=NOW - 60, total=8.0,
                 root_write_top=[["mishe-wake@rust-plan.service", 320_000_000]],
                 root_write_cwds=[["/tmp/rp-h4", 300_000_000], ["/home/mesh-home/mishe-tauftauf", 20_000_000]])
     code, lines = mod.evaluate([rec(), stall], NOW)
     assert code == 2
-    assert "from /tmp/rp-h4 300.0MB, /home/mesh-home/mishe-tauftauf 20.0MB" in lines[0]
+    assert "writers' cwd /tmp/rp-h4 300.0MB, /home/mesh-home/mishe-tauftauf 20.0MB" in lines[0]
 
 
 def test_stall_line_omits_the_path_when_no_row_carried_one():
@@ -640,7 +642,7 @@ def test_stall_line_omits_the_path_when_no_row_carried_one():
                 root_write_procs=[[9, 1_000_000]])
     code, lines = mod.evaluate([rec(), stall], NOW)
     assert code == 2
-    assert "from " not in lines[0]
+    assert "writers' cwd" not in lines[0]
 
 def test_green_recurrence_names_the_top_root_writers():
     # The quiet line is the one a reader sees almost always; "204 stalls in 24 h" with no

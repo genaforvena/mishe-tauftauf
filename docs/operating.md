@@ -698,11 +698,14 @@ unreadable or malformed trip record adds no clause, never a guessed cause.
     because one probe interval is one sample of a burst, and `(from N of M
     probes)` when only some rows carry the attribution; rows from before
     the probe recorded it print `root writers: unmeasured`, not zero. When
-    the rows carry working directories, a `; from PATH MB, ...` clause names
-    the paths of the busiest unit's writers (at most two, heaviest first):
-    `/tmp` is on the root drive while `$TMPDIR` is on the spare one here, so
-    the path tells a test tree on root from one that only wrote to the spare
-    drive (2026-12-15: `rust-plan`'s 3.1 GB was `/tmp/rp-h4`). A
+    the rows carry working directories, a `; writers' cwd PATH MB, ...` clause
+    names the working directories of the busiest unit's writers (at most two,
+    heaviest first). That is the process cwd, not the file destination: a
+    redirect to `/tmp` from the repository names the repository (2027-01-01
+    05:24Z rust-plan wrote 291.8MB to `/tmp/rp-tf.out` and deleted it, cwd
+    `/home/mesh-home/mishe-tauftauf`). Only a writer that chdir'd into `/tmp`
+    shows `/tmp` (`/tmp` is on the root drive while `$TMPDIR` is the spare one
+    here; 2026-12-15: `rust-plan`'s 3.1 GB was `/tmp/rp-h4`). A
     named unit is a candidate writer, not proof of the delay's cause,
     because page-cache writeback may happen after the process that dirtied
     it has moved on. `root-fs-stall`'s writer line carries the same
