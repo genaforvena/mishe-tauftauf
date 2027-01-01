@@ -127,7 +127,7 @@ report alone: each step leaves a record someone can read afterwards.
 current; its verdict says GREEN (all well), RED (a problem, with its cause) or UNKNOWN ("cannot
 tell"). A fresh reading can still have a RED verdict. UNKNOWN is never counted as a pass: when a
 script stops reporting, its signal becomes stale and its verdict becomes UNKNOWN. When a signal's
-verdict is RED or UNKNOWN, the role that answers for it is woken, with two exceptions: a
+verdict is RED or UNKNOWN, the role that answers for it (its *resolver*) is woken, with two exceptions: a
 signal registering `wake_on: state` (a condition to consult, such as the large-load gate) is
 not re-woken while the same RED verdict merely repeats with a new measurement — its first RED
 and a stale or unreadable reading still wake, but a fresh GREEN does not; and a signal
@@ -139,7 +139,10 @@ A *signal* is a named reading, such as the CI status or the budget. A check
 records a new reading when its value changes; some checks also mark a new incident
 or commit as a change even when the value repeats. A subscribed role (named with `--subscribers` when the signal is registered; see
 [getting started](getting-started.md#registering-a-signal)) is woken according
-to the signal's wake rule. The periodic check that writes a signal is a *duty*, declared
+to the signal's wake rule. A duty's `resolver` in `duties.json` is the role that answers for its
+signal; `mishe signal show NAME` prints only the reading, not the roles it wakes (see
+[operating](operating.md#is-it-healthy) for the lookup). The periodic check that writes a signal
+is a *duty*, declared
 in `duties.json`. That file sits
 at the root of the checkout (the repository, not the site home); it is plain JSON (a text
 format of keys and values) you can open in any editor. A signal that drifts on every

@@ -42,6 +42,18 @@ jq -r --arg role genome 'to_entries[] | select(.value.subscribers | index($role)
   "$SITE_HOME/signals/registry.json"
 ```
 
+`mishe signal show NAME` prints the reading, not the roles it wakes. To find who answers a RED
+signal, read its subscribers from the registry; a duty's `resolver` in the checkout's
+`duties.json` is the role that repairs it, since a duty may also subscribe watchers beside it:
+
+```sh
+jq -r '.["NAME"].subscribers | join(", ")' "$SITE_HOME/signals/registry.json"   # who is woken
+jq -r '.duties[] | select(.name == "NAME") | .resolver' duties.json         # the duty's resolver
+```
+
+For a `failed-UNIT` signal the one subscriber is the unit's current resolver (`resolvers.json`
+in the site home overrides which role resolves which unit; see [When a unit fails](#when-a-unit-fails)).
+
 `mishe view` starts no work and writes nothing. An unknown role exits 2.
 
 `mishe doctor` prints `GREEN`, `RED` or `UNKNOWN` and exits 0, 1 or 3 respectively.
@@ -337,7 +349,7 @@ signal revision, or a due follow-up is newer than its cursor (the last point it 
   read one signal's full list:
 
   ```sh
-  jq -r '.gardener-weeds.subscribers | join(", ")' "$SITE_HOME/signals/registry.json"
+  jq -r '.["gardener-weeds"].subscribers | join(", ")' "$SITE_HOME/signals/registry.json"
   ```
 
   `mishe signal show NAME` prints only the reading, not the subscribers.
