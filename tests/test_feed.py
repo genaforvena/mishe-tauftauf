@@ -25,6 +25,16 @@ from tests.role_view_binary import requires_role_view_binary
 from tests.tape_binary import TAPE_BIN, TAPE_SKIP_REASON, requires_tape_binary
 
 
+def feed_tempdir() -> tempfile.TemporaryDirectory:
+    """A temp directory for the feed tests' per-append fsync-heavy trees.
+
+    ``MISHE_FEED_TMPDIR`` (set by ``tools/delivery_check.py`` to the RAM tmpfs) keeps them off
+    disk while the rest of the suite's TMPDIR sits on the scratch or spare drive; unset, the
+    directory follows TMPDIR as before.
+    """
+    return tempfile.TemporaryDirectory(dir=os.environ.get("MISHE_FEED_TMPDIR") or None)
+
+
 def _fnv1a64(h: int, data: bytes) -> int:
     """FNV-1a 64, the digest mishe-role-view's fold line carries."""
     for byte in data:
@@ -71,7 +81,7 @@ class FeedTests(unittest.TestCase):
         cls._env.stop()
 
     def test_generic_append_rejects_reserved_task_control_prose(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("genome", "ordinary task update")
             before = feed.read_bytes()
@@ -124,7 +134,7 @@ class FeedTests(unittest.TestCase):
         import tracemalloc
 
         def peak_for(entries_count: int, chunk: int) -> tuple[int, int]:
-            with tempfile.TemporaryDirectory() as directory:
+            with feed_tempdir() as directory:
                 home = Path(directory)
                 # The entries the role projection does not keep: a noise
                 # source keeps only its latest entry, so the reader's peak
@@ -181,7 +191,7 @@ class FeedTests(unittest.TestCase):
         # digest with an unchanged stream, or the reverse, is a semantic change.
         import subprocess
 
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             home = Path(directory)
             entries = [
                 feed_module.FeedEntry(1, "2026-12-13T00:00:00Z", "seed",
@@ -233,7 +243,7 @@ class FeedTests(unittest.TestCase):
         entries = [feed_module._encode_entry(n, "2026-10-23T18:00:00Z", "seed",
                                              ("line\n" * (n % 7)) + "end")
                    for n in range(1, 40)]
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             path = Path(directory) / "chat.log"
             blob = b"".join(entries)
             path.write_bytes(blob)
@@ -262,7 +272,7 @@ class FeedTests(unittest.TestCase):
         expected_checkpoints = [[n, whole[i]] for i, n in
                                 enumerate(range(1, len(frames) + 1))
                                 if i % feed_module.INDEX_STRIDE == 0]
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             path = Path(directory) / "chat.log"
             path.write_bytes(blob)
             feed = Feed(directory)
@@ -276,7 +286,7 @@ class FeedTests(unittest.TestCase):
 
     @requires_tape_binary
     def test_role_cache_extends_from_canonical_tail_not_last_selected_entry(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("seed", "seed observation health sha256=" + "a" * 64)
             for n in range(59):
@@ -308,7 +318,7 @@ class FeedTests(unittest.TestCase):
         # cross a 1 GiB memory-high threshold on a 313,481-entry tape
         # (2026-12-14, mishe-doctor.service timeouts). The scan must keep only
         # one framed entry at a time and still count every entry.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for n in range(1, 41):
                 feed.append("sensor/noise", f"entry {n}")
@@ -328,7 +338,7 @@ class FeedTests(unittest.TestCase):
 
     @requires_tape_binary
     def test_scan_reports_a_framing_fault_as_feed_error(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("seed", "first")
             with feed.path.open("ab") as handle:
@@ -340,7 +350,7 @@ class FeedTests(unittest.TestCase):
     def test_scan_refuses_a_count_that_disagrees_with_the_checkpoint(self):
         # A checkpoint that describes this exact file is the canonical count:
         # a scan that disagrees with it means the framer and the index differ.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for n in range(5):
                 feed.append("seed", f"entry {n}")
@@ -356,14 +366,14 @@ class FeedTests(unittest.TestCase):
 
     @requires_tape_binary
     def test_scan_of_an_empty_or_missing_tape_counts_zero(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             self.assertEqual(Feed(directory).scan(), 0)
             Feed(directory).append("seed", "one")
             self.assertEqual(Feed(directory).scan(), 1)
 
     @requires_tape_binary
     def test_role_projection_persists_across_processes_and_never_outlives_its_prefix(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("seed", "seed observation health sha256=" + "a" * 64)
             for n in range(40):
@@ -420,7 +430,7 @@ class FeedTests(unittest.TestCase):
     @requires_tape_binary
     @requires_records_binary
     def test_role_view_verifies_discarded_records_and_refuses_corruption(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             entry = feed.append_record("sensor/unrelated", "Unrelated checked snapshot", {"value": "old"})
             record = next((Path(directory) / "records").glob("*.json"))
@@ -429,7 +439,7 @@ class FeedTests(unittest.TestCase):
                 feed.role_entries("health")
 
     def test_full_read_verifies_a_record_cited_only_by_a_pruned_entry(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append_record("sensor/unrelated", "Superseded snapshot", {"value": "old"})
             # Enough later entries from the same source push the first one
@@ -445,7 +455,7 @@ class FeedTests(unittest.TestCase):
     @requires_tape_binary
     @requires_records_binary
     def test_role_view_rejects_a_bad_appended_unrelated_record(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("seed", "seed observation health sha256=" + "a" * 64)
             feed.role_entries("health")
@@ -456,7 +466,7 @@ class FeedTests(unittest.TestCase):
 
     @requires_tape_binary
     def test_role_view_rewrite_and_corrupt_index_cannot_reuse_old_state(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("operator", "[dm] to=health\nOld message")
             feed.role_entries("health")
@@ -467,7 +477,7 @@ class FeedTests(unittest.TestCase):
                 feed.role_entries("health")
 
     def test_unchanged_full_read_reuses_the_parsed_revision(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("genome", "first cached entry\n")
             parses = []
@@ -489,7 +499,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual([e.sequence for e in third], [1, 2])
 
     def test_full_read_extends_the_cached_revision_with_appended_frames(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(300):
                 feed.append("human", f"event {number} " + "x" * 200)
@@ -512,7 +522,7 @@ class FeedTests(unittest.TestCase):
                             "an append must extend the cached revision, not replay the tape")
 
     def test_grown_tape_without_matching_checkpoint_is_reparsed(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(200):
                 feed.append("human", f"old {number} " + "x" * 100)
@@ -532,7 +542,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(entries[-1].body, "appended\n")
 
     def test_multiline_final_newline_round_trip(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             bodies = ["one", "two\n", "header-looking\n00000000000000000001 x y ::\n    .-\n"]
             for body in bodies:
@@ -541,7 +551,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual([entry.sequence for entry in feed.entries()], [1, 2, 3])
 
     def test_concurrent_append_is_contiguous(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             workers = [multiprocessing.Process(target=append_worker, args=(directory, number)) for number in range(16)]
             for worker in workers:
                 worker.start()
@@ -554,7 +564,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual({entry.source for entry in entries}, {f"worker/{n}" for n in range(16)})
 
     def test_corruption_refuses_append(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             path = Path(directory) / "feed"
             path.write_text("broken\n", encoding="utf-8")
             with self.assertRaises(FeedError):
@@ -562,7 +572,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "broken\n")
 
     def test_reserved_sources_rejected_only_for_generic_append(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for source in ("mishe-tauftauf", "prediction/x", "observation/x"):
                 with self.assertRaises(FeedError):
@@ -571,7 +581,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(feed.entries()[0].source, "observation/x")
 
     def test_torn_tail_fails_closed_without_repair(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("human", "intact")
             with feed.path.open("ab") as handle:
@@ -582,7 +592,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(feed.read_bytes(), before)
 
     def test_restart_stale_index_and_bounded_seek(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(350):
                 feed.append("human", f"event {number}")
@@ -595,7 +605,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual([e.sequence for e in Feed(directory).entries(start=350)], [350, 351, 352])
 
     def test_corrupt_index_fails_closed(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("human", "intact")
             index = Path(directory) / "feed.index.json"
@@ -605,7 +615,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(len(parse_feed(feed.read_bytes())), 1)
 
     def test_append_parses_only_tail_with_current_index(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(400):
                 feed.append("human", f"{number} " + "x" * 1000)
@@ -622,7 +632,7 @@ class FeedTests(unittest.TestCase):
             self.assertLess(max(parsed_sizes), 2000)
 
     def test_versioned_frames_and_legacy_replay(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             first = feed.append("human", "first")
             self.assertTrue(feed.read_bytes().startswith(b"v1 "))
@@ -632,7 +642,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual([e.body for e in feed.entries()], ["first", "second"])
 
     def test_crash_after_feed_fsync_before_index_replays_once(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("human", "first")
             with patch.object(feed, "_save_index", side_effect=OSError("injected index write failure")):
@@ -643,7 +653,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual([e.body for e in restarted.entries()], ["first", "durable second", "third"])
 
     def test_tail_sequence_rebuilds_stale_checkpoint_and_rejects_corruption(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             self.assertEqual(feed.tail_sequence(), 0)
             feed.append("human", "first")
@@ -657,7 +667,7 @@ class FeedTests(unittest.TestCase):
                 feed.tail_sequence()
 
     def test_once_replay_uses_bounded_identity_lookup(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(400):
                 feed.append("human", f"event {number} " + "x" * 1000)
@@ -676,7 +686,7 @@ class FeedTests(unittest.TestCase):
             self.assertLess(max(parsed_sizes), 150_000)
 
     def test_identity_index_rebuilds_after_crash_and_fails_closed_if_corrupt(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             first = feed.append_runtime_once("mishe-tauftauf", "wake requested top-pain sensor for entry 1")
             identity = Path(directory) / "feed.identities.sqlite3"
@@ -689,7 +699,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(len(parse_feed(feed.read_bytes())), 1)
 
     def test_empty_identity_index_rebuilds_instead_of_breaking_appends(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             first = feed.append_runtime_once("mishe-tauftauf", "wake requested top-pain sensor for entry 1")
             feed.append("human", "later\n")
@@ -707,7 +717,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(len(parse_feed(feed.read_bytes())), 3)
 
     def test_empty_feed_index_rebuilds_instead_of_breaking_reads_and_appends(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("human", "first")
             feed.append("human", "second")
@@ -726,7 +736,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(len(parse_feed(feed.read_bytes())), 4)
 
     def test_concurrent_once_identity_has_one_frame(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             workers = [multiprocessing.Process(target=once_worker, args=(directory,)) for _ in range(8)]
             for worker in workers:
                 worker.start()
@@ -736,7 +746,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(Feed(directory).tail_sequence(), 1)
 
     def test_stale_identity_index_rebuilds_from_feed(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             request = "wake requested top-pain sensor for entry 1"
             feed.append_runtime_once("mishe-tauftauf", request)
@@ -759,7 +769,7 @@ class FeedTests(unittest.TestCase):
         connection.close()
 
     def test_stale_identity_catches_up_from_cursor_without_full_rebuild(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             first = feed.append_runtime_once("mishe-tauftauf", "wake requested top-pain sensor for entry 1")
             feed.append("human", "later\n")
@@ -781,7 +791,7 @@ class FeedTests(unittest.TestCase):
     def test_stale_identity_on_another_tape_revision_rebuilds(self):
         # A replaced tape (new inode) shares no prefix with the stored cursor, so
         # the catch-up must refuse rather than extend rows from another revision.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append_runtime_once("mishe-tauftauf", "wake requested top-pain sensor for entry 1")
             feed.append("human", "later")
@@ -802,7 +812,7 @@ class FeedTests(unittest.TestCase):
     def test_publication_lock_wait_is_bounded_and_announced(self):
         # 2026-12-10: the failure reporter waited unbounded on this flock and was SIGTERMed at
         # its 60 s TimeoutStartSec with no trace, so its failure signal was never published.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             waited = []
             holder = (Path(directory) / ".publication.lock").open("a+")
             self.addCleanup(holder.close)
@@ -821,7 +831,7 @@ class FeedTests(unittest.TestCase):
         # finally exists, so a refused report leaked one fd per timeout. Count
         # /proc/self/fd rather than trusting the code path: the leak is exactly
         # one extra open descriptor.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             holder = (Path(directory) / ".publication.lock").open("a+")
             self.addCleanup(holder.close)
             fcntl.flock(holder, fcntl.LOCK_EX)
@@ -837,7 +847,7 @@ class FeedTests(unittest.TestCase):
         # reader that parsed under the shared lock would starve every writer
         # behind it, because a queued exclusive request is not granted while
         # readers keep re-acquiring the shared lock.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(200):
                 feed.append("human", f"event {number} " + "x" * 100)
@@ -882,7 +892,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(len(result["entries"]), 200)
 
     def test_reader_returns_the_snapshot_it_captured_while_a_writer_appends(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(200):
                 feed.append("human", f"event {number} " + "x" * 100)
@@ -920,7 +930,7 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(Feed(directory).tail_sequence(), appended.sequence)
 
     def test_rebuilt_checkpoint_does_not_regress_a_newer_writer_revision(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(200):
                 feed.append("human", f"event {number} " + "x" * 100)
@@ -961,7 +971,7 @@ class FeedTests(unittest.TestCase):
         # the tape can grow while it parses. It must not install a checkpoint
         # that describes the whole file, because its index was built from the
         # bytes it captured, before that growth.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(200):
                 feed.append("human", f"event {number} " + "x" * 100)
@@ -1006,7 +1016,7 @@ class FeedTests(unittest.TestCase):
     def test_reader_fails_closed_when_the_checkpoint_corrupts_while_it_parses(self):
         # A corrupt checkpoint is a corruption, not an absent one. The reader
         # that rebuilt outside the tape lock must not silently replace it.
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             for number in range(200):
                 feed.append("human", f"event {number} " + "x" * 100)
@@ -1042,7 +1052,7 @@ class FeedTests(unittest.TestCase):
                              "the corrupt checkpoint must survive the failed read")
 
     def test_receipt_lookup_does_not_scan_feed_history(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append_runtime("mishe-tauftauf", "wake requested top-pain sensor for entry 1")
             for number in range(400):
@@ -1067,7 +1077,7 @@ class FeedTests(unittest.TestCase):
         tape. The streaming reader reads the same tape without holding it, so
         the two must agree on every entry.
         """
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             bodies = [
                 "one line\n",
@@ -1108,7 +1118,7 @@ class FeedTests(unittest.TestCase):
             "unicode separator in a body": (b"v1 00000000000000000001 2026-10-10T15:51:56.625536Z seed ::\n"
                                             b"    | a\xe2\x80\xa8b\n    .\n"),
         }
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             path = Path(directory) / "chat.log"
             for reason, data in faults.items():
                 path.write_bytes(data)
@@ -1130,7 +1140,7 @@ class FeedTests(unittest.TestCase):
         cost the reader is there to avoid.
         """
         import tracemalloc
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             path = Path(directory) / "chat.log"
             body = "x" * 16384
             with path.open("w", encoding="utf-8") as handle:
@@ -1165,7 +1175,7 @@ class FeedTests(unittest.TestCase):
         the tape's length under the shared lock sees whole entries. A tail
         that is torn anyway must read as unreadable.
         """
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             path = Path(directory) / "chat.log"
             path.write_bytes(b"v1 00000000000000000001 2026-10-10T15:51:56.625536Z seed ::\n"
                              b"    | half an entry")
@@ -1175,7 +1185,7 @@ class FeedTests(unittest.TestCase):
 
 class ReadTextTailTest(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = feed_tempdir()
         self.directory = Path(self._tmp.name)
 
     def tearDown(self):
@@ -1220,7 +1230,7 @@ class ReadTextTailTest(unittest.TestCase):
         binary = os.environ.get("MISHE_ROLE_VIEW_BIN")
         if not binary:
             self.skipTest("mishe-role-view not installed")
-        with tempfile.TemporaryDirectory() as directory:
+        with feed_tempdir() as directory:
             feed = Feed(directory)
             feed.append("operator", "[dm] to=health\nfirst")
             feed.append("sensor/noise", "noise")

@@ -291,8 +291,25 @@ def suite_temp() -> Path | None:
         return Path(override)
     limit = cgroup_memory_limit_bytes()
     ram_ok = limit is None or limit >= TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES
-    mount = (ram_tmp_mount() if ram_ok else None) or scratch_mount() or spare_tmp_mount()
+    # The suite's general temp lives on disk (scratch, then spare drive): the tmpfs shmem it
+    # would take sat in the 2.18 GiB delivery_check peak. The feed tests keep the RAM tmpfs
+    # through MISHE_FEED_TMPDIR (see feed_temp_dir). RAM is the fallback when no disk is writable.
+    mount = scratch_mount() or spare_tmp_mount() or (ram_tmp_mount() if ram_ok else None)
     return mount / "t" if mount is not None else None
+
+
+def feed_temp_dir() -> Path | None:
+    """The RAM tmpfs directory for the feed tests' per-append fsync-heavy temp trees, else None.
+
+    Measured 2026-12-12: tests/test_feed.py takes 222 s with its temp on disk and 6 s on tmpfs.
+    """
+    if os.environ.get("MISHE_FEED_TMPDIR"):
+        return None
+    limit = cgroup_memory_limit_bytes()
+    if limit is not None and limit < TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES:
+        return None
+    mount = ram_tmp_mount()
+    return mount / "feed" if mount is not None else None
 
 
 def suite_workers(limit_bytes: int | None = None) -> int:
@@ -465,6 +482,10 @@ def main() -> int:
             temp.mkdir(parents=True, exist_ok=True)
             env["TMPDIR"] = str(temp)
             stale_roots.append(temp)
+        feed_temp = feed_temp_dir()
+        if feed_temp is not None:
+            feed_temp.mkdir(parents=True, exist_ok=True)
+            env["MISHE_FEED_TMPDIR"] = str(feed_temp)
         ram_temp = ram_suite_temp_dir()
         if ram_temp is not None and ram_temp != temp:
             stale_roots.append(ram_temp)
