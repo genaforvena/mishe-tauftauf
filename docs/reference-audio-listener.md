@@ -234,7 +234,10 @@ to restore `a2dp-sink` before playing a line. See R6 in
 [speaker-bridge-requirements.md](speaker-bridge-requirements.md) for the remaining builder
 question and breaker re-attack.
 
-A call is acknowledged first: `household_responder.ack()` plays the pre-recorded clip
+On the wake path (System 1 answers `task`, a confirmed `long_lived`, or `unsure`/failure)
+a call is acknowledged first. A call that System 1 resolves as `nothing`, `device` or
+`chat` gets no clip: the device action or the spoken reply is its answer.
+`household_responder.ack()` plays the pre-recorded clip
 `SITE_HOME/spatial/work/household/ack-yes.mp3` on the speaker (the same routing as a line:
 the Note3 only when the speaker is down or the send fails), with no model or synthesis
 involved. There is no ack for a stop word, while quiet is set, while `no-ack.flag` is present
@@ -244,7 +247,7 @@ a segment; the ack
 arrives after the 8 s window closes and is transcribed, not the instant the name is said.
 Replace the clip to change the word.
 
-The call then belongs to the `speaker` mind, woken like any other role. The role is an
+When the call goes to a wake, it belongs to the `speaker` mind, woken like any other role. The role is an
 ordinary mind with its charter, wall, inbox, lock and yield lifecycle; during a wake its
 selected omp engine runs as an interactive RPC session (`src/mishe_tauftauf/engine_omp_rpc.py`)
 and receives new room-talk rows from the text-around-us stream and new messages addressed to

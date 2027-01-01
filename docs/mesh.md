@@ -232,8 +232,9 @@ microphone open and cuts it into short, overlapping segments. It transcribes eac
 of Russian speech with a local GigaAM model, falling back to the smaller Whisper model
 when GigaAM is unavailable, and keeps the passing transcript in a private day file under
 `SITE_HOME/private/text-around-us/`. It only hears: a separate call watcher reads that
-file, and when a row names Mishe it plays the "Yes" clip and sends the call to the
-`speaker` mind. The listener's coverage signal reports how much of the last hour was
+file, and when a row names Mishe a small intent step decides what the call needs: a
+device change or a short spoken reply it does itself, or a wake for the `speaker` mind
+(which plays the "Yes" clip first). The listener's coverage signal reports how much of the last hour was
 analysed, which can read GREEN while almost nothing was heard, so it also reports what
 share of the segments returned text. The exact rules are in [its
 reference](reference-audio-listener.md).
