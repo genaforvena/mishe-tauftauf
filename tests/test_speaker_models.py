@@ -40,12 +40,15 @@ def test_table_counts_speech_delay_and_repeat_calls_per_model(tmp_path):
     _wake(tmp_path, NOW + 1000, "b-model")
     _write(work / "responder.jsonl", [{"t": NOW + 40, "kind": "spoken", "reply": "да"}])
     _write(work / "call-watcher.log", [{"t": NOW - 5, "action": "wake-speaker"}, {"t": NOW + 70, "action": "wake-speaker"}])
-    _write(work / "front.jsonl", [{"t": NOW, "model": "haiku", "verdict": "SAY", "latency_s": 3.0},
-                                  {"t": NOW + 1, "model": "haiku", "verdict": "UNKNOWN", "latency_s": 9.0}])
+    _write(work / "intent.jsonl", [{"t": NOW, "model": "haiku", "latency_s": 3.0, "right": True},
+                                    {"t": NOW + 1, "model": "haiku", "latency_s": 9.0},
+                                    {"t": NOW + 2, "model": None, "latency_s": 0.0},
+                                    {"t": NOW + 3, "model": "haiku", "latency_s": 5.0, "right": False}])
     wakes, front = sm.table(tmp_path, since=NOW - 60)
     assert wakes["a-model"] == {"wakes": 1, "spoke": 1, "lines": 1, "first_line_s": [45], "called_again": 1}
     assert wakes["b-model"]["spoke"] == 0 and wakes["b-model"]["first_line_s"] == []
-    assert front["haiku"]["verdicts"] == {"SAY": 1, "UNKNOWN": 1} and front["haiku"]["latency_s"] == [3.0, 9.0]
+    assert front["haiku"]["verdicts"] == {"right": 1, "unjudged": 1, "wrong": 1}
+    assert front["haiku"]["latency_s"] == [3.0, 9.0, 5.0]
 
 
 def test_missing_logs_give_an_empty_table_not_an_error(tmp_path):

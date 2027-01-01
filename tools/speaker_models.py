@@ -2,7 +2,7 @@
 """How each model answered the household: `speaker_models.py [--days N] [--site SITE]`.
 
 Reads logs that already exist (speaker wake streams, responder.jsonl, call-watcher.log,
-front.jsonl) and counts; it judges nothing. "called again" counts spoken lines followed by
+intent.jsonl) and counts; it judges nothing. "called again" counts spoken lines followed by
 another call within 90 s. That is a proxy for a reply that did not land, not a verdict: a
 lively talk also calls again. Answer quality needs a person or a reading of the wake.
 """
@@ -74,11 +74,12 @@ def table(site: Path, since: float) -> tuple[dict, dict]:
             entry["first_line_s"].append(round(said[0] - (min(heard, key=lambda c: abs(c - start)) if heard else start)))
         entry["called_again"] += sum(1 for t in said if any(t < c <= t + AGAIN_S for c in calls))
     front: dict = {}
-    for row in _rows(work / "front.jsonl"):
-        if row["t"] < since:
+    for row in _rows(work / "intent.jsonl"):
+        if row["t"] < since or not row.get("model"):
             continue
-        entry = front.setdefault(str(row.get("model") or "UNKNOWN"), {"verdicts": {}, "latency_s": []})
-        kind = str(row.get("verdict") or "UNKNOWN")
+        entry = front.setdefault(str(row["model"]), {"verdicts": {}, "latency_s": []})
+        right = row.get("right")
+        kind = "right" if right is True else "wrong" if right is False else "unjudged"
         entry["verdicts"][kind] = entry["verdicts"].get(kind, 0) + 1
         if isinstance(row.get("latency_s"), (int, float)):
             entry["latency_s"].append(row["latency_s"])
@@ -92,12 +93,12 @@ def render(wakes: dict, front: dict) -> str:
         lines.append(f"  {model}: {e['wakes']} / {e['spoke']} / {e['lines']} / {median(e['first_line_s'])} / {e['called_again']}")
     if not wakes:
         lines.append("  no speaker wakes in the window")
-    lines.append("front replies by model: verdicts / median seconds")
+    lines.append("room replies by model (intent router): verdicts / median seconds")
     for model, e in sorted(front.items()):
         counts = ", ".join(f"{k} {v}" for k, v in sorted(e["verdicts"].items()))
         lines.append(f"  {model}: {counts} / {median(e['latency_s'])}")
     if not front:
-        lines.append("  no front replies in the window")
+        lines.append("  no room replies in the window")
     return "\n".join(lines)
 
 
