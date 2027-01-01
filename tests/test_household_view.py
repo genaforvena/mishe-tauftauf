@@ -2691,6 +2691,38 @@ def test_fit_keeps_the_sound_and_signal_validity_core_above_phone_detail():
     assert "WHERE IS ILYA" in joined and "PATTERNS:" in joined, joined
 
 
+def test_fit_keeps_the_signal_validity_omission_note_above_the_head_trim():
+    # 2027-01-01 live 41-row pane: the shrink cut the two 7d forecast lines and
+    # wrote "2 more signal-validity line(s) cut to fit the pane", then the head
+    # fallback dropped that note too because it was not in _head_core, so the
+    # section read as header + verdict alone with no sign of a cut.
+    lines = (
+        ["MISHE SENSES 00:00:00Z header", ""]
+        + [f"box row {i}" for i in range(17)]
+        + ["", "PHONES", "  signal   note3 body app silent",
+           "  signal   redmi10 stale", "  phone bodies: 0 of 2 current"]
+        + [f"  note3/redmi10 detail {i}" for i in range(10)]
+        + ["SIGNAL VALIDITY (one verdict is a reading, not a stable state)",
+           "  budget-claude: 34 verdict flips in 7d, GREEN in 40% of 35 verdicts",
+           "  budget-claude 7d: 40% used, forecast reaches reset with 10h spare",
+           "  budget-codex 7d forecast: UNKNOWN (no fresh 7d budget row)",
+           "SOUND, VOICE, SENSOR FEEDS",
+           "  LISTENER: LISTENING, coverage GREEN",
+           "  MOUTH: RED",
+           "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+           "  tail",
+           "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+           "WHERE IS ILYA: UNKNOWN. Not validated against labels yet.",
+           "  MAP EVIDENCE: RSSI room test 0/3 correct",
+           "PATTERNS: fresh, 2 scored"])
+    out = hv._fit_lines(lines, 41)
+    assert len(out) <= 41, out
+    joined = "\n".join(out)
+    assert "budget-claude 7d" not in joined, joined
+    assert "2 more signal-validity line(s) cut to fit the pane" in joined, joined
+    assert "SIGNAL VALIDITY" in joined and "SOUND, VOICE, SENSOR FEEDS" in joined, joined
+
+
 def test_fit_no_transcript_keeps_digest_and_names_header_cut():
     # 2026-12-31 live 41-row pane: with no transcript yet, the deeper shrink
     # dropped the section's LISTENER and DIGEST header rows and labelled them

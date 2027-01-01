@@ -2887,6 +2887,12 @@ def _fit_lines(lines, max_rows):
                                  "TEXT AROUND US", "  DIGEST", "  no transcript yet",
                                  "  transcript UNKNOWN")):
                     core.add(i)
+                # A shrink pass names the rows it cut; the head fallback must not
+                # drop that note and leave the section reading as whole (live
+                # 2027-01-01: SIGNAL VALIDITY lost its two forecast lines and the
+                # "2 more signal-validity line(s) cut to fit the pane" note).
+                if r.startswith("  ... ") and "cut to fit the pane" in r:
+                    core.add(i)
                 if r.startswith("SIGNAL VALIDITY") and i + 1 < len(rows_head):
                     core.add(i + 1)
                 if r.startswith("  LISTENER"):
