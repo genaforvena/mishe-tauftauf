@@ -11191,3 +11191,40 @@ cgroup: old (`97c8bcda9`, sha `d04c156f…`) **7,018,645,462 Ir** → new
 plain non-callgrind differential with all 174,513 rows stale (174,513 N,
 24,338 V, 119,106 S) was also byte-identical (`6205ef5a95da…28fe`). The 10.361
 parse cut is measured; no further work on this seam.
+
+### 10.362 `fdops::read_up_to` reads into Vec spare capacity, removing a per-record 64 KiB zero (2027-01-01)
+
+The `memset` that 10.361 left unchanged (731.8M Ir, 10.81%) was traced to
+`fdops::read_up_to`: it allocated `let mut buf = [0u8; 64 * 1024]` on every
+call (8,000 calls in the stale-record slice = 524.4M Ir) and copied the bytes
+into the result Vec. It now reserves into the result Vec and reads directly
+into its spare capacity with `set_len` after `read` returns; the bounded
+`limit + 1` read, errno mapping and EOF behavior are unchanged. The remaining
+memset (206.7M) is `Vec::resize` from `main`'s `body.resize(length, 0)` per
+tape entry (317,957 entries), a separate seam not changed here.
+
+Checks: 20/20 `mishe-records` release tests; 20/20
+`tests/test_mishe_records_verify.py` against the rebuilt binary.
+
+Measured (2027-01-01 13:40Z, calm host 21 GB free, pressure 0.00): paired
+callgrind on the same `/var/tmp/rp-ab-records-20270101` slice as 10.361 (rows
+1..8000 of `records.verified.sqlite3` bumped `ctime_ns +1` before each arm;
+argv `mishe-records verify --home home` over `frames.bin`, 317,957 entries;
+2G/1.5G 100% cgroup): old `7d8390543` (sha `8ae038d5…`) **6,770,057,620 Ir**
+→ candidate from `910921699` (local build sha `a8d97a18…`) **6,333,611,792
+Ir = -436,445,828 (-6.45%)**. `__memset_avx2_unaligned_erms` self 731.8M →
+207.4M Ir; the `read_up_to` 524,424,000 Ir memset is gone; `sha2::compress256`
+(3,546.2M) unchanged. Stdout byte-identical between arms (sha256
+`3875d90f5c6063e3f9e41ad6f546bbcc7f3468f7aa512aeb07872aa46be5b03b`, 317,957
+lines: 8,000 N, 190,851 V, 119,106 S). A previous old arm in the same store
+state read 6,770,389,583 Ir, 0.005% above this pairing's old arm (sqlite/WAL
+noise); the cut is 80x larger than that variance.
+
+Delivered: `mishe component promote mishe-records 910921699dc3... --check-file
+SITE_HOME/artifacts/rust-plan-20261107/records-check-scan-20261231.json` under
+a 1500M/100% cgroup returned `phase: promoted`, verify GREEN, install sha256
+`f73f2722…` (previous `8ae038d5…`), install record `source_commit`
+`910921699`; `mishe component verify` reports all four components GREEN and
+`$SITE/bin/mishe-records` equals `components/mishe-records/current/bin/mishe-records`.
+`rust-measurement` on the live pin refreshes with the next producer run
+(UNKNOWN until then).
