@@ -54,6 +54,9 @@ Greedy title body so a title containing ``]`` (e.g. a ``[workspace]``
 reference) still parses to the real URL; the old ``[^\\]]+`` stopped at the
 first bracket and treated the row as missing, duplicating it on every rebuild.
 """
+DATED_ROW = re.compile(r"^- \d{4}-\d\d-\d\d ")
+"""Any dated list row, whatever its year. A year-specific prefix ("- 2026-")
+missed every 2027 row, so each rebuild appended those posts again."""
 
 
 def notice(posts: int, titles: int, threads: int, total: int, reader: int,
@@ -163,7 +166,7 @@ def rebuild(page: str, articles: list[dict], counts: dict, stamp: str,
     """
     published = [a for a in articles if a.get("published")]
     lines = page.splitlines()
-    rows = [i for i, line in enumerate(lines) if line.startswith("- 2026-")]
+    rows = [i for i, line in enumerate(lines) if DATED_ROW.match(line)]
     if not rows:
         raise ValueError("the page carries no post list to rebuild; refusing to guess")
     listed: set[str] = set()
@@ -314,6 +317,21 @@ def _self_test() -> int:
         bracket_text.count(bracket["url"]) == 1,
         ENTRY.match(entry_line(bracket)).group(2) == bracket["url"],
     ]
+    # A 2027 row is a list row too: listed twice, it collapses to one and is
+    # not appended again on the next rebuild.
+    new_year = {"id": 6, "title": "A 2027 post", "url": "https://dev.to/u/y27",
+                "published": True, "published_at": "2027-01-01T00:00:00Z",
+                "tag_list": ["tag"]}
+    new_year_page = (
+        '---\ntitle: "Every post"\n---\n\n'
+        + entry_line(new_year) + "\n" + entry_line(new_year) + "\n\n"
+        + CONVERSATION_HEAD + "\n\n")
+    new_year_text, new_year_added = rebuild(
+        new_year_page, [new_year], counts, "2027-01-02", {})
+    checks += [
+        new_year_added == 0,
+        new_year_text.count(new_year["url"]) == 1,
+    ]
     dupe_row = entry_line(articles[0])
     dupe_page = (
         '---\ntitle: "Every post"\n---\n\n'
@@ -396,7 +414,8 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     Path(args.out).write_text(text, encoding="utf-8")
     print("wrote %s: %d entries added, %d posted"
-          % (args.out, added, text.count("\n- 2026-")))
+          % (args.out, added,
+             sum(1 for line in text.splitlines() if DATED_ROW.match(line))))
     return 0
 
 
