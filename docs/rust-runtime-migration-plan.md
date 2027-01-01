@@ -25,7 +25,7 @@ the live plant; each cutover's evidence, rollback and reapply checks are in its 
 | Item | Value | Source |
 |---|---|---|
 | Checkout HEAD | `949feffe` on main; upstream `3555dec8` adds the owner clarification (read with `git show`, not merged) | `git log`, `git show 3555dec8:docs/rust-runtime-investigation-plan.md` |
-| Untracked, not ours (at 949feffe) | `checks/work_balance.py`, `tests/test_work_balance.py` (left alone). Both are absent from the checkout as of 2026-11-23, so this row is a baseline record, not a current fact. | `git status --short` at 949feffe |
+| Untracked, not ours (at 949feffe) | checks/work_balance.py (never in HEAD), tests/test_work_balance.py (never in HEAD) (left alone). Both are absent from the checkout as of 2026-11-23, so this row is a baseline record, not a current fact. | `git status --short` at 949feffe |
 | Live pin | `runtime/current` -> `releases/4a4b94ce09b5cedc76b2a33bf0009f043c2edba7` | symlink |
 | Pin vs HEAD | Pin is an ancestor of HEAD, 5 commits behind. `producers.py`, `duties.py`, `runtime_cli.py` differ. The pinned producer lacks `unknown_codes` (added at `7eec5ed0`). | `diff` against the pin; `systemctl --user show mishe-producer-observer-checks.service` shows no `--unknown-codes` |
 | Rust toolchain | cargo 1.97.0, rustc 1.97.0 under `/home/mesh-home/.cargo/bin`. Not pinned: no `rust-toolchain.toml` or `.rust-toolchain` in the repo. rustup 1.29.0 also present. | `cargo --version`, `rustc --version`, `ls rust-toolchain*` |
@@ -188,7 +188,7 @@ corruption, rejection of a bad appended record, rewrite and corrupt index). It
 also covers corruption refusal (line 314), corrupt index failing closed (355),
 checkpoint rebuild (403), identity index crash rebuild (436) and a reader
 failing closed mid-parse (679). At the 949feffe baseline
-`tests/test_records_verified_store.py` covered the Python verified store; that
+tests/test_records_verified_store.py (removed by 9cecab647) covered the Python verified store; that
 store and its tests were retired in `9cecab64` (slice B), so the file is gone.
 Coverage of the role-view cache across processes is absent: no test covers a
 cold process reusing state, because the cache is process-local.
@@ -1346,7 +1346,7 @@ so it is a strong change (both are named in `parsing-policy.json`):
   not served. This mattered: the live tape has 196,304 references to 171,966
   distinct digests, and 23,515 of the repeats fall inside a 500-entry window.
 
-**Tests.** `tests/test_records_verified_store.py` gains three tests, each red
+**Tests.** tests/test_records_verified_store.py (removed by 9cecab647) gains three tests, each red
 on the old code and green on the new. (Retired: that file and the Python store
 it tested are gone since the slice B cutover, §10.17; the file no longer
 exists at HEAD.)
@@ -1361,7 +1361,7 @@ exists at HEAD.)
   swap check fires within the batch bound and stores nothing from the old
   inode.
 
-`tests/test_feed.py`, `tests/test_records_verified_store.py`,
+`tests/test_feed.py`, tests/test_records_verified_store.py (removed by 9cecab647),
 `tests/test_access.py`, `tests/test_wall.py`, `tests/test_wake.py` and
 `tests/core/test_wake_lock_preload.py` pass (154 tests).
 `python3 tools/check_parsing.py` reports "PASS — no new parsing outside
@@ -1600,7 +1600,7 @@ child owns that check), and the store import at feed.py:21. `records.envelope`,
 `outcome_events.py:157` still calls `records.envelope`. `_verified_stream` and
 `Feed._verify_records` stay; only the inside of `_VerificationPass` changes.
 
-**Test churn.** `tests/test_records_verified_store.py` (21 cases) tests the
+**Test churn.** tests/test_records_verified_store.py (removed by 9cecab647) (21 cases) tests the
 Python store internals being deleted; its feed-level cases move onto the wrapper
 or are already covered by the differential. `tests/test_mishe_records_verify.py`
 (7 cases) differentials the binary *against* `feed._VerificationPass`; after the
@@ -1651,7 +1651,7 @@ Retired in the same change: `records.VerifiedStore`, `lookup`, `store`,
 `prepare`, `reference`, `KindIndex`, `record_*` stay — `outcome_events.py` and
 `store_census.py` still call them.
 
-Tests: `tests/test_records_verified_store.py` (the Python store's own 21 cases)
+Tests: tests/test_records_verified_store.py (removed by 9cecab647) (the Python store's own 21 cases)
 is deleted; its wrapper-level cases are re-expressed in
 `tests/test_mishe_records_verify.py`, which is now a contract test of the binary
 *and* the caller — there is no Python authority left to differential against. New

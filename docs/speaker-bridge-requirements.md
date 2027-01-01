@@ -220,7 +220,7 @@ breaker's re-attack of row 4.5 (row 4.5 is `verified` in gbt's acceptance), and 
 camera stays as the fallback whenever the bridge status is stale.
 The HFP-playback question is answered, not open: while a capture listener holds the FIFO the
 card must stay in the HFP profile, so playback during capture is narrowband (gbt
-`docs/deploy.md`: the bridge "does not switch back to `a2dp-sink` behind an open FIFO because
+gbt's `docs/deploy.md`: the bridge "does not switch back to `a2dp-sink` behind an open FIFO because
 that removes the HFP capture source and ends the session"). The listener therefore closes the
 FIFO while `speaking.lock` holds, and the mouth switches back to `a2dp-sink` before it speaks.
 

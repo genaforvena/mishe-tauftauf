@@ -113,7 +113,7 @@ executing as a Mishe wake.
 
 - [ ] Record checkout commit, dirty paths, live committed snapshot and any
   differences. Initial reconnaissance saw main at `3ca418c4`, with unrelated
-  untracked `checks/work_balance.py` and `tests/test_work_balance.py`; refresh
+  untracked checks/work_balance.py (never in HEAD) and tests/test_work_balance.py (never in HEAD); refresh
   these facts rather than treating them as current. Preserve others' work.
 - [ ] Inspect `pyproject.toml`, `bin/mishe`, `src/mishe_tauftauf/`, `checks/`,
   `tools/`, relevant tests, `parsing-policy.json`, `docs/mesh.md`,
@@ -1339,13 +1339,13 @@ The standing rule is that every path either goes ahead wired to a consumer or
 is retired. `mishe-tape-facts` was the second case: built, installed,
 differential-tested, and with no production caller. `docs/protocol-boundaries.md`
 said so in its own words ("No production module imports `tape_facts`; only
-`tests/test_tape_facts_reader.py` calls it"), and 10.104's consumer profile
+tests/test_tape_facts_reader.py (removed by 1593187fc) calls it"), and 10.104's consumer profile
 already put byte-level extraction under 5% of the disposition duty. Keeping the
 crate, its Python reader and two test files alive only kept a second
 implementation of a responsibility nothing uses.
 
-The commit deletes `rust/mishe-tape-facts/`, `src/mishe_tauftauf/tape_facts.py`,
-`tests/test_mishe_tape_facts.py`, `tests/test_tape_facts_reader.py`, its install
+The commit deletes `rust/mishe-tape-facts/`, src/mishe_tauftauf/tape_facts.py (removed by 1593187fc),
+tests/test_mishe_tape_facts.py (removed by 1593187fc), tests/test_tape_facts_reader.py (removed by 1593187fc), its install
 entry in `tools/install-rust-binaries.sh`, its `parsing-policy.json` boundary
 registration, its cache stub and measurement crate entry, and every doc
 reference (posix-binaries, protocol-boundaries, component-deploy's step 3 no
@@ -3238,7 +3238,7 @@ match CPython exactly (the unit test covers it, no live body exercises it).
 Live delivery of the line cut, same wake: the `mishe-records` component was
 promoted at `6b27a01a5` with the current release's own check argv
 (`phase: promoted`, verify GREEN) and installed (`7e2206ff...` in
-`bin/mishe-records.install.json`), and `tools/install-rust-binaries.sh`
+bin/mishe-records.install.json (generated; never in HEAD)), and `tools/install-rust-binaries.sh`
 rebuilt and installed `mishe-role-view` from the same commit
 (`66af00aa...`, which links the records library in-process). Consumer
 observation on a frozen tape copy (283,696,297 bytes) with the previous
@@ -3414,7 +3414,7 @@ hourly sample on a quiet host — owned by the producer timer (~09:35Z next).
 What would change my mind: the pin passing 416da65d2 and the next sample still
 RED on drift, or a compiled-input diff the pathspec now misses (e.g. a bin/lib
 path or `include!`/`#[path]` file outside `src/` — none exist today; all 8
-crates use default `src/main.rs`, and role-view's only path dependency,
+crates use default src/main.rs (crate-relative; never in HEAD), and role-view's only path dependency,
 `../mishe-records`, is already followed transitively).
 
 ### 10.167 The `Lines` scan already beats memchr; the pathspec closure is verified (2026-12-13)
@@ -3452,7 +3452,7 @@ against this same snapshot.
 Also verified this wake (the pathspec question 10.166 left open): no
 `include_str!`/`include_bytes!`/`include!` exists anywhere under `rust/`,
 no non-`.rs` file lives under any `rust/*/src/`, and all 8 crates use the
-default `src/main.rs`, so the narrowed pathspec covers every compiled
+default src/main.rs (crate-relative; never in HEAD), so the narrowed pathspec covers every compiled
 input today.
 
 ### 10.168 The post-416da65d2 sample is GREEN: 09:34Z, pin `f9f4cb187` (2026-12-13)
@@ -3545,7 +3545,7 @@ own field, only if a cache-miss regression needs a detector.
 
 `rust/mishe-role-view/CONTRACT.md` says the installed binary's recorded source
 commit is `d208cbd4`, "on the observed 2026-12-12 pin". The live install record
-(`bin/mishe-role-view.install.json`) now reads source `5014c6398`, built
+(bin/mishe-role-view.install.json (generated; never in HEAD)) now reads source `5014c6398`, built
 2026-12-13 06:14Z. The sha256 match it describes is still enforced by the
 reader and by `tests/role_view_binary.py`; only the named commit predates the
 last two installs (10.161's rebuild among them). Contract text, not code.
@@ -3663,7 +3663,7 @@ Two facts from this wake's retained evidence, both from
   otherwise read as untracked changes and turn identity UNKNOWN.
 
 Checks: full suite 67 passed (PYTHONPATH=src). Controlled exercise in a shared
-clone with an untracked `src/mishe_tauftauf/_wip_probe.py`: the new file passes the
+clone with an untracked src/mishe_tauftauf/_wip_probe.py (an uncommitted probe; never in HEAD): the new file passes the
 two tests while the old one fails both on the same dirty tree. What would reopen
 it: a test that genuinely needs the live checkout's working tree rather than HEAD.
 
@@ -7600,7 +7600,7 @@ pass the 10.273 golden contract.
 
 New crate `rust/mishe-snapshot` (commit `e7fb21fba`) implements the candidate
 from 10.274: `mishe-snapshot read PATH --home SITE --start N --offset N --size N`
-frames through the new `mishe-tape` library (`src/lib.rs`), computes each
+frames through the new `mishe-tape` library (src/lib.rs (crate-relative; never in HEAD)), computes each
 entry's facts with `mishe-tape::facts`, verifies record references in-process
 through the `mishe-records` `Pass` library (the same `entry`/`advance`/`flush`
 semantics as the `verify` binary), and streams one `E` line per entry carrying
@@ -10359,7 +10359,7 @@ plus `lstrip`/trim 28.7M = 316.2M (10.3%) over 617,740 lines in 198,883 bodies
 containing `[record]`. The cost was three `memchr3` sweeps plus 2.4M call
 setups per line.
 
-Change (`fbf2b5d98`, `rust/mishe-records/src/pytxt.rs`, `src/lib.rs`,
+Change (`fbf2b5d98`, `rust/mishe-records/src/pytxt.rs`, src/lib.rs (crate-relative; never in HEAD),
 `Cargo.toml`, both `Cargo.lock`s): replaced the three memchr calls with one
 hand-written candidate scan (`find_candidate`) returning the first byte in
 `{0x0a..=0x0d, 0x1c..=0x1e, 0xc2, 0xe2}` — AVX2 via cached std detection,
@@ -11080,7 +11080,7 @@ Proposed repair (delivery-mechanism change; strong path):
    build in this step: consume the binaries the check just built in
    `build_cache(source, home) / crate / release / binary`, checking the file
    exists and is ELF (the same fail-closed test as `delivery_check.is_elf`).
-2. New helper (e.g. `src/mishe_tauftauf/site_binaries.py`) with
+2. New helper (e.g. a proposed helper module (name only, not a path)) with
    `refresh_dependents(home, source, sha)`:
    - Derive crate `(crate_dir, binary)` pairs from the release tree's
      `rust/*/Cargo.toml` via `release_boundary.crate_binaries` (same source of
