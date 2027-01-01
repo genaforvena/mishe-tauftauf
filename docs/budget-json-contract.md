@@ -518,6 +518,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   such turns is named `PLANT UNKNOWN (N undecodable turn(s))` instead of reading as idle;
   a plant with decoded tokens keeps its token total (2026-12-15: `bssh` showed 0 tokens
   while 27 assistant turns ran). The budget view itself does not read it.
+  The same burners ride the `fleet-budget` signal text: it ends with
+  `usage 1h: mishe 81726931 tok/14 wakes, bssh …`, largest first, appended to a GREEN or
+  RED text (never to the no-plant UNKNOWN one). An unreadable wake scan appears there as
+  `usage 1h: UNKNOWN (wake streams unreadable)`.
   A plant can yield inside the 24 h window and still lose most of its wakes, so a second
   line names who lost them: `wakes with no yield, 24h by role: mishe 14 (novice 2, health 2,
   genome 2, +7 role(s))`, counting the starts 1 h–24 h old whose key has neither a yield
