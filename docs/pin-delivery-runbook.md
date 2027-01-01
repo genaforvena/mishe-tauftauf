@@ -238,11 +238,17 @@ temp moved to disk does not stay charged to the plant slice forever.
 One timeout therefore no longer leaves the slice above `memory.high` and makes
 later checks crawl to their own timeouts.
 
-The suite temp goes to the RAM tmpfs (`/dev/shm`) only when the unit's cgroup
-has no finite limit below 3 GiB: `suite_temp()` reads the smallest finite
-`memory.high`/`memory.max` on the unit's cgroup and below that bound
-(`TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES`, commit `7211f2503`) skips the tmpfs for
-the scratch mount or spare drive. The tmpfs
+The suite's general temp now goes to disk: `suite_temp()` takes the scratch
+mount, then the spare drive, and uses the RAM tmpfs (`/dev/shm/t`) only when
+neither is writable (commit `68cff76c8`). The suite's ~2.18 GiB peak had sat in
+tmpfs shmem inside the delivery cgroup, which is why it moved off RAM. The feed
+tests are the exception: `feed_temp_dir()` puts their per-append fsync-heavy
+trees on the RAM tmpfs at `/dev/shm/feed` (exported as `MISHE_FEED_TMPDIR`),
+because disk takes 222 s against 6 s on tmpfs. It gives that up when the unit's
+smallest finite cgroup limit is below 3 GiB (`TMPFS_SUITE_MIN_CGROUP_LIMIT_BYTES`,
+commit `7211f2503`). Those feed trees are not under `/dev/shm/t`, so the stale-tree
+reclaim above does not cover them; UNKNOWN whether a killed feed run leaves one
+behind. The earlier evidence for leaving the suite off tmpfs still holds: the tmpfs
 tree is charged as shmem to the same cgroup as the xdist workers; in the
 sibling plant's `rtail-moving-pin-delivery` unit (1.5 GiB high, 2 GiB max)
 four workers plus the tmpfs tree reached 1.73 GiB and 98,000 high events on
