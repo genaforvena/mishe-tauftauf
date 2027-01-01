@@ -2738,6 +2738,48 @@ def test_fit_keeps_the_daylight_curves_the_legend_and_outage_note_describe():
     assert "WHERE IS ILYA" in joined and "MAP EVIDENCE" in joined and "PATTERNS:" in joined, joined
 
 
+def test_fit_keeps_the_wrapped_tail_of_a_kept_row_instead_of_cutting_it():
+    # 2026-12-31 live 41-row pane: the closing fallback dropped individual rows
+    # and silently cut the wrapped continuation row off protected lines, so the
+    # pane read "phone bodies ... (begins at" and "BRUNO ... too old to" as if
+    # complete. A kept row's continuation rows must survive with it.
+    bodies = ("  phone bodies: 1 of 2 current (note3 body app live, redmi10 stale) — "
+              "redmi10 fresh in 37% of 289 samples in 24h; longest non-ok span at least "
+              "159.1 h in 7d (begins at the 7d window edge, onset not shown)")
+    patterns = ("PATTERNS: fresh, 1 of 5 scored; 1 rejected (H2-living-evening-peak hit 3/50); "
+                "4 UNKNOWN (no verdict yet)  BRUNO: UNKNOWN; last label 50.6 d old (bedroom), "
+                "too old to place him.")
+    assert len(bodies) > hv.MAX_COLS and len(patterns) > hv.MAX_COLS
+    lines = (
+        ["MISHE SENSES 00:00:00Z header", ""]
+        + [f"box row {i}" for i in range(17)]
+        + ["", "PHONES", "  signal   redmi10 stale", bodies]
+        + [f"  note3/redmi10 detail {i}" for i in range(8)]
+        + ["SIGNAL VALIDITY (one verdict is a reading, not a stable state)",
+           "  budget-claude: 9 verdict flips in 7d, GREEN in 45% of 11 verdicts",
+           "SOUND, VOICE, SENSOR FEEDS",
+           "  LISTENER: LISTENING, coverage GREEN",
+           "  MOUTH: UNKNOWN — quiet room, nothing to judge, not a fault",
+           "TEXT AROUND US (host screen only; read-only tail of today's private transcript)",
+           "  no transcript yet",
+           "",
+           "DAYLIGHT, RHYTHM (camera source; all retained days; not validated)",
+           "  DAYLIGHT bedroom      ▃▃▃",
+           "  DAYLIGHT living room  ▁▁▁",
+           "           hours 00Z..23Z, lamp steps removed, scale 0-255 luma",
+           "  RHYTHM (provisional): lights out 18:50Z on 2026-12-31 (last night); "
+           "first living-room activity after that 19:24Z; longest quiet block 00:48Z on "
+           "2026-11-18 to 05:53Z on 2026-11-18 (305 min; 37d ago). UNKNOWN.",
+           "WHERE IS ILYA: UNKNOWN. Room placement is no better than a guess (MAP EVIDENCE below).",
+           "  MAP EVIDENCE: RSSI room test 0/3 correct vs 33% by always guessing",
+           patterns])
+    out = hv._fit_lines(lines, 41)
+    assert len(out) <= 41, out
+    norm = " ".join("\n".join(out).split())
+    assert "onset not shown)" in norm, norm
+    assert "too old to place him." in norm, norm
+
+
 def test_coverage_line_counts_only_the_trailing_day():
     now = 1_800_000_000.0
     cam = {"rows": [

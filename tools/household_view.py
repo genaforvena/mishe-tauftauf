@@ -2594,13 +2594,18 @@ def _fit_lines(lines, max_rows):
     one omission line, and only then fall back to a head/tail cut around the gap.
     """
     rows: list[str] = []
+    cont: list[bool] = []  # True for a wrapped continuation row (never a logical start)
     for row in lines:
         if len(row) <= MAX_COLS:
             rows.append(row)
+            cont.append(False)
         else:
-            rows.extend(textwrap.wrap(row, width=MAX_COLS, subsequent_indent="    ",
-                                      break_long_words=False, break_on_hyphens=False)
-                        or [row[:MAX_COLS]])
+            parts = (textwrap.wrap(row, width=MAX_COLS, subsequent_indent="    ",
+                                   break_long_words=False, break_on_hyphens=False)
+                     or [row[:MAX_COLS]])
+            for j, part in enumerate(parts):
+                rows.append(part)
+                cont.append(j > 0)
     if len(rows) <= max_rows:
         return rows
     # Shrink the expendable middles first, keeping every section header: the
@@ -2621,7 +2626,7 @@ def _fit_lines(lines, max_rows):
         return (s, e) if e is not None else None
 
     def _shrink(span, keep_head, label, keep_tail=0):
-        nonlocal rows
+        nonlocal rows, cont
         if span is None:
             return False
         s, e = span
@@ -2653,6 +2658,16 @@ def _fit_lines(lines, max_rows):
                              None)
             if protected is not None:
                 end_keep = protected
+        # Never split a wrapped line at a keep boundary: keep a continuation
+        # whose parent is kept, and keep the parent of a kept continuation.
+        a = s + keep_head
+        b = end_keep
+        while a < b and cont[a]:
+            a += 1
+        while b > a and b < len(rows) and cont[b]:
+            b -= 1
+        keep_head = a - s
+        end_keep = b
         dropped = max(0, end_keep - (s + keep_head))
         if dropped <= 0:
             return False
@@ -2664,6 +2679,7 @@ def _fit_lines(lines, max_rows):
                 label = "transcript header line(s)"
         note = ("  ... %d more %s cut to fit the pane" % (dropped, label))[:MAX_COLS]
         rows = rows[:s + keep_head] + [note] + rows[end_keep:e] + rows[e:]
+        cont = cont[:s + keep_head] + [False] + cont[end_keep:e] + cont[e:]
         return True
 
     # (start_pred, end_pred, label, keep_head, keep_tail) per pass; the
@@ -2694,11 +2710,13 @@ def _fit_lines(lines, max_rows):
         # Collapse consecutive blank rows (the frame carries several); no
         # content line is lost and no omission note is needed for a blank.
         collapsed: list[str] = []
-        for r in rows:
+        collapsed_cont: list[bool] = []
+        for r, c in zip(rows, cont):
             if r == "" and collapsed and collapsed[-1] == "":
                 continue
             collapsed.append(r)
-        rows = collapsed
+            collapsed_cont.append(c)
+        rows, cont = collapsed, collapsed_cont
     # Fallback: keep the head through the transcript's kept newest line and
     # the DAYLIGHT..PATTERNS tail; trim daylight room rows first, then middle
     # rows, with one named cut line.
@@ -2706,6 +2724,7 @@ def _fit_lines(lines, max_rows):
                     if r.startswith("DAYLIGHT, RHYTHM")), None)
     if tail_at is not None:
         tail = rows[tail_at:]
+        tail_cont = cont[tail_at:]
         note_at = next((i for i, r in enumerate(rows)
                         if "transcript line(s) cut" in r or "transcript header line(s) cut" in r), None)
         # Keep the already-shrunk transcript section whole (its header, omission
@@ -2714,22 +2733,52 @@ def _fit_lines(lines, max_rows):
         if note_at is not None:
             keep_from = note_at - 1 if note_at > 0 and rows[note_at - 1].startswith("TEXT AROUND US") else note_at
             transcript = rows[keep_from:tail_at]
+            trans_cont = cont[keep_from:tail_at]
         else:
             keep_from = None
             transcript = []
+            trans_cont = []
         head = rows[:keep_from] if note_at is not None else rows[:tail_at]
-        def _protected(r):
+        head_cont = cont[:keep_from] if note_at is not None else cont[:tail_at]
+
+        def _protected_line(rows_tail, flags, index):
+            r = rows_tail[index]
             # The DAYLIGHT curve rows are what "hours 00Z..23Z" and "today's
             # frames are missing; hourly curve is retained history" describe:
             # keeping the legend and the freshness warning while dropping both
             # curves reads as a broken frame (2026-12-25 live 41-row pane had
             # the note, no curve).
-            return ("camera: no usable frame" in r or "camera: no ok frame" in r
+            if ("camera: no usable frame" in r or "camera: no ok frame" in r
                     or "hours 00Z..23Z" in r
-                    or r.startswith(("  DAYLIGHT", "  MAP EVIDENCE", "  MAP LEARNED PRIORS", "  hint only")))
+                    or r.startswith(("  DAYLIGHT", "  MAP EVIDENCE", "  MAP LEARNED PRIORS",
+                                     "  hint only", "  RHYTHM", "WHERE IS", "PATTERNS"))):
+                return True
+            # A wrapped continuation belongs to its parent line: keeping the
+            # first row while dropping its tail silently cut a sentence in half
+            # (2026-12-31 live pane: "phone bodies ... (begins at" and
+            # "BRUNO ... too old to"). RHYTHM keeps its own marked-abbreviation
+            # path, so its continuations stay droppable below.
+            if flags and flags[index] and index > 0:
+                parent = index - 1
+                while parent > 0 and flags[parent]:
+                    parent -= 1
+                if rows_tail[parent].startswith("  RHYTHM"):
+                    return False
+                return _protected_line(rows_tail, flags, parent)
+            return False
+
+        def _drop_span(rows_, flags, index):
+            """End index of the logical wrapped line starting at index (inclusive)."""
+            if flags and flags[index]:
+                return index + 1
+            j = index + 1
+            while j < len(rows_) and flags[j]:
+                j += 1
+            return j
+
         while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(tail) > 6:
             drop = next((i for i in range(1, len(tail))
-                         if not _protected(tail[i])
+                         if not _protected_line(tail, tail_cont, i)
                          and not tail[i].startswith(("  RHYTHM", "WHERE IS", "PATTERNS"))), None)
             if drop is None:
                 break
@@ -2737,15 +2786,20 @@ def _fit_lines(lines, max_rows):
             # silently and the first row still reads as a complete sentence
             # ("longest quiet block 00:48Z on 2026-11-18"). Mark the kept row
             # so the truncation is visible rather than a false full reading.
-            if (tail[drop].startswith("    ") and drop > 0
-                    and tail[drop - 1].startswith("  RHYTHM")
-                    and not tail[drop - 1].endswith(" …")):
-                first = tail[drop - 1]
-                if len(first) + 2 <= MAX_COLS:
-                    tail[drop - 1] = first + " …"
-                else:
-                    tail[drop - 1] = first[:MAX_COLS - 2].rsplit(" ", 1)[0] + " …"
-            tail = tail[:drop] + tail[drop + 1:]
+            if tail_cont[drop]:
+                parent = drop - 1
+                while parent > 0 and tail_cont[parent]:
+                    parent -= 1
+                if (tail[parent].startswith("  RHYTHM")
+                        and not tail[parent].endswith(" …")):
+                    first = tail[parent]
+                    if len(first) + 2 <= MAX_COLS:
+                        tail[parent] = first + " …"
+                    else:
+                        tail[parent] = first[:MAX_COLS - 2].rsplit(" ", 1)[0] + " …"
+            end = _drop_span(tail, tail_cont, drop)
+            tail = tail[:drop] + tail[end:]
+            tail_cont = tail_cont[:drop] + tail_cont[end:]
         # Blank separator rows in the head pay for those protected tail rows
         # before any content row is dropped: the live 41-row frame has two
         # blanks around the room boxes, enough for both DAYLIGHT curves.
@@ -2755,14 +2809,17 @@ def _fit_lines(lines, max_rows):
                 break
             drop = blanks[-1]
             head = head[:drop] + head[drop + 1:]
+            head_cont = head_cont[:drop] + head_cont[drop + 1:]
 
-        def _head_core(rows_head):
+        def _head_core(rows_head, flags):
             """Status rows that outlive phone detail when the pane trims the head.
 
             The span passes shrink these sections to their first reading, then the
             fallback used to cut the end of head and delete the whole SOUND and
             SIGNAL VALIDITY blocks while keeping earlier phone rows (2026-12-25
             live frame had no LISTENER, MOUTH or signal-validity line at 41 rows).
+            Wrapped continuation rows inherit their parent's protection so a
+            cut never leaves half a sentence behind.
             """
             core = set()
             for i, r in enumerate(rows_head):
@@ -2779,13 +2836,39 @@ def _fit_lines(lines, max_rows):
                     while j < len(rows_head) and rows_head[j].startswith("    "):
                         core.add(j)
                         j += 1
+            for i in range(1, len(rows_head)):
+                if flags[i] and (i - 1) in core:
+                    core.add(i)
             return core
+
         while len(head) + len(transcript) + len(tail) > max_rows - 1 and len(head) > 1:
-            core = _head_core(head)
+            core = _head_core(head, head_cont)
             drop = next((i for i in range(len(head) - 1, 0, -1) if i not in core), None)
             if drop is None:
                 drop = len(head) - 1
-            head = head[:drop] + head[drop + 1:]
+                if head_cont[drop]:
+                    # all rows are core: truncate the last wrapped line visibly
+                    parent = drop
+                    while parent > 0 and head_cont[parent]:
+                        parent -= 1
+                    first = head[parent]
+                    head[parent] = (first[:MAX_COLS - 2].rsplit(" ", 1)[0] + " …"
+                                    if len(first) + 2 > MAX_COLS else first + " …")
+                    end = drop + 1
+                else:
+                    end = _drop_span(head, head_cont, drop)
+                head = head[:drop] + head[end:]
+                head_cont = head_cont[:drop] + head_cont[end:]
+                continue
+            if head_cont[drop]:
+                # drop the whole wrapped line when its continuation is chosen
+                parent = drop - 1
+                while parent > 0 and head_cont[parent]:
+                    parent -= 1
+                drop = parent
+            end = _drop_span(head, head_cont, drop)
+            head = head[:drop] + head[end:]
+            head_cont = head_cont[:drop] + head_cont[end:]
         if len(head) + len(transcript) + 1 + len(tail) <= max_rows:
             cut = len(rows) - len(head) - len(transcript) - len(tail)
             note = ("  ... %d more lines cut to fit the pane (middle sections above/below; "
