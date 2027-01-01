@@ -2,6 +2,22 @@
 
 The exact rule, for when you need it. The plain picture is in [Mesh](mesh.md#the-household-audio-listener).
 
+**Short version, for a newcomer:**
+
+- It only hears. One long-running process cuts the microphone into overlapping 8-second segments and
+  transcribes each one (GigaAM, with Whisper as a worse fallback).
+- Transcripts are kept as timestamp and text only, in a private daily file. A digest of the day goes
+  to the owner's own chat once, between 08:00 and 11:00.
+- It answers nothing itself. After each window a separate watcher reads only the transcript stream,
+  and only when a line names Mishe.
+- A small intent step decides: silent, a device command, a spoken chat reply, a task to wake a mind
+  for, or a request to confirm first. Any failure falls back to the pre-recorded "Yes" and a DM to
+  the `speaker` mind.
+- Read the transcript as a rough hint, not a record: far-field Russian is often garbled, and English
+  comes out as Russian-looking text or nothing.
+
+The rest of this file is the exact rule for each part.
+
 The household audio listener (`tools/audio_listener.py`) is a long-running
 process, not a timer. It keeps one microphone stream open and cuts it into
 8-second segments that advance 7 seconds, so it hears almost the whole time
