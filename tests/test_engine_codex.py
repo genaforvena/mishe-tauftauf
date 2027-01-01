@@ -304,3 +304,28 @@ def test_workspace_write_does_not_make_tmp_writable(tmp_path):
     cmd = engine_codex.command("gpt-6-luna", tmp_path, "workspace-write")
     assert "sandbox_workspace_write.exclude_slash_tmp=true" in cmd
     assert "sandbox_workspace_write.exclude_tmpdir_env_var=true" in cmd
+
+
+def test_a_completed_run_quoting_login_markers_is_not_an_auth_death(tmp_path, monkeypatch):
+    # Review 8e17bfed7: a successful wake whose assistant text quotes "codex login" must not raise
+    # EngineAuthDead after its effects happened; the plain-text login scan only reads failed runs.
+    def run(command, **kw):
+        Path(kw["stdout_to"]).write_text(json.dumps({
+            "type": "item.completed", "item": {"type": "agent_message", "text": "run codex login to fix it"}}) + "\n")
+        return 0
+    monkeypatch.setattr(engine_codex.engine_process, "run_bounded", run)
+    prompt = tmp_path / "p.md"
+    prompt.write_text("work")
+    assert engine_codex.CodexEngine("gpt-6-luna").run(prompt, env={}, cwd=tmp_path, timeout=5) == 0
+
+
+def test_a_failed_run_with_plain_text_login_error_is_an_auth_death(tmp_path, monkeypatch):
+    def run(command, **kw):
+        Path(kw["stdout_to"]).write_text("Error: not logged in. Run codex login.\n")
+        return 1
+    monkeypatch.setattr(engine_codex.engine_process, "run_bounded", run)
+    prompt = tmp_path / "p.md"
+    prompt.write_text("work")
+    from mishe_tauftauf.wake import EngineAuthDead
+    with pytest.raises(EngineAuthDead):
+        engine_codex.CodexEngine("gpt-6-luna").run(prompt, env={}, cwd=tmp_path, timeout=5)

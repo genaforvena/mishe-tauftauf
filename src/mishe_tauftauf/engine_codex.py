@@ -170,7 +170,9 @@ class CodexEngine:
             first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
             on_first_output=lambda s: setattr(self, "first_output_s", s))
         error = refused_before_effect(stream) if code != 0 else None
-        raw_auth = codex_text.raw_auth_error(stream, AUTH_MARKERS)
+        # Only a failed run is a login refusal: a completed run may quote these markers in its
+        # own assistant text or command output, and raising here would cool an account after effects.
+        raw_auth = codex_text.raw_auth_error(stream, AUTH_MARKERS) if code != 0 else None
         if raw_auth is not None:
             raise EngineAuthDead(f"codex not authenticated before any tool call: {raw_auth}")
         if error is not None and is_quota_error(error):
