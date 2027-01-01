@@ -654,3 +654,19 @@ Applied in all roles that list them: iceman tier 2 to 3, tokenrouter DeepSeek ti
 to 2 with `max_parallel` 2 (backup `routes.json.pre-haiku-over-iceman-20270101T0447Z`). Review by
 2027-01-03 05:00Z on `changed` share by engine and role and on Claude's windows. Lower Haiku's cap to 1
 if the 7 d window is on course to pass 50% at reset or the 5 h window passes 70%.
+
+Measurement notes (field-review, 2027-01-01 05:10Z):
+
+- Independent check of the `changed` ranking: the same 7 d outcomes scored by attributed Git commit
+  (`Mishe-Wake` trailer) give the same order — DeepSeek 42.1% of wakes with a commit, Haiku 12.0%,
+  nemotron 11.0%, iceman 5.6% — so the `changed` ordering is not an engine-specific claim inflation.
+  Commit presence undercounts roles whose work lives in `SITE_HOME` (pub, health, system1, operator),
+  so use it as a corroborating rank, not an absolute quality measure.
+- Config applies from wake request/build time: two wakes requested before the 04:47:11Z edit but
+  admitted after it (`wake-senses-1798778837046091993` at 04:47:17Z, `wake-health-1798778931109933268`
+  at 04:48:52Z) selected under the old tiers; dry-run `mishe engine router choose` now orders
+  DeepSeek ahead of Haiku in tier 2, with Haiku selected only when DeepSeek is at its cap of 4.
+  Exclude those two pre-edit assignments from the 2027-01-03 comparison by the wake's `requested_at`.
+- Claude windows at 04:57:39Z: 5 h 4% and 7 d 7% (`operator/budget/claude-native-quota.json` FRESH);
+  nowhere near the cap-1 thresholds. The routing table is uniform: iceman tier 3 in all 16 roles,
+  DeepSeek tier 2 in all 16, Haiku tier 2 with cap 2 in the 15 roles that list it (not novice).
