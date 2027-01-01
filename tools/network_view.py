@@ -6382,23 +6382,26 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                     break
                 cut.append(src)
     # Client link-rate steps are PHY-rate observations, not one of the
-    # charter's router/uplink answers, and so are the bonus TCP retransmission
-    # and PaperVPN rows: once the trend commentary and RECORDED 5-MIN are gone
-    # and the frame is still over budget, they yield before the router/uplink
-    # counters. Live 2027-01-01 11:53Z at 192x42: the 61-row frame cut
-    # ROUTER LOAD, ROUTER, UPLINK and WAN LINK every frame while two
-    # rate-step rows stayed, so the household pane lost router uptime, load,
-    # WAN link state and uplink drops (the 2026-12-25 wide-pane rule assumed
-    # RECORDED 5-MIN was the only row cut at that size). The bonus rows yield
-    # only on a wide pane; the narrow pane's own rank order and narrow_spare
-    # already spend them first there.
+    # charter's router/uplink answers, and so are the bonus TCP retransmission,
+    # PaperVPN endpoint and tunnel-transfer rows on a wide pane: once the trend
+    # commentary and RECORDED 5-MIN are gone and the frame is still over
+    # budget, they yield before the router/uplink counters. Live 2027-01-01
+    # 11:53Z at 192x42: the 61-row frame cut ROUTER LOAD, ROUTER, UPLINK and
+    # WAN LINK every frame while two rate-step rows stayed, so the household
+    # pane lost router uptime, load, WAN link state and uplink drops (the
+    # 2026-12-25 wide-pane rule assumed RECORDED 5-MIN was the only row cut
+    # at that size); at 12:16Z a slow-cloudflare WHERE TIME GOES row grew the
+    # frame by one and ROUTER LOAD went again, so TUNNEL TRANSFER yields too.
+    # The narrow pane's own rank order and narrow_spare already spend them
+    # first there.
+    wide_bonus = ("  TCP RETRANS", "  PAPERVPN END", "  TUNNEL TRANSFER")
     def _yield_rate_steps_and_bonus():
         nonlocal groups
         while rows_left() > max_rows:
             i = next((i for i, (src, _) in enumerate(groups)
                       if src.lstrip().startswith("rate ")
                       or (max_cols >= NARROW_COLS
-                          and src.startswith(("  TCP RETRANS", "  PAPERVPN END")))),
+                          and src.startswith(wide_bonus))),
                      None)
             if i is None:
                 break
@@ -6629,8 +6632,7 @@ def _fit_pane(lines, max_rows=PANE_ROWS, max_cols=PANE_COLS):
                 if gi == router_rank:
                     src = drop(lambda r: not spare(r) and (
                         r.lstrip().startswith("rate ")
-                        or (max_cols >= NARROW_COLS
-                            and r.startswith(("  TCP RETRANS", "  PAPERVPN END")))))
+                        or (max_cols >= NARROW_COLS and r.startswith(wide_bonus))))
                     if src is not None:
                         break
                 for prefix in group:

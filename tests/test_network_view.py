@@ -686,6 +686,7 @@ def test_fit_pane_wide_cuts_rate_steps_and_bonus_rows_before_router_counters():
     # router/uplink answers (uptime, load, WAN link state, errors/drops) must
     # outlive the PHY-rate detail and the bonus rows.
     rows = ["  HOME INTERNET: OK",
+            "  TUNNEL TRANSFER  tunnel 5.97 MB/s vs direct 19.8 MB/s (read-only; 10 MB each way)",
             "  RECORDED 5-MIN 7 clients; read 1 s ago",
             "  WI-FI QUALITY 2.4 GHz 18.5% last 52 min, about usual",
             "                5 GHz 8.8% last 52 min, worse",
@@ -712,10 +713,12 @@ def test_fit_pane_wide_cuts_rate_steps_and_bonus_rows_before_router_counters():
         assert kept in joined, (kept, fitted)
     assert "rate Rosalias-iPhone" not in joined, fitted
     assert "rate iPad-Rozalia" not in joined, fitted
+    assert "  TUNNEL TRANSFER" not in joined.split("cut to fit the pane")[0], fitted
     assert "TCP RETRANS" not in joined.split("cut to fit the pane")[0], fitted
     assert "PAPERVPN END" not in joined.split("cut to fit the pane")[0], fitted
     note = joined.split("cut to fit the pane", 1)[1]
     assert "link-rate step" in note and "TCP RETRANS" in note and "PAPERVPN END" in note, fitted
+    assert "TUNNEL TRANSFER" in note, fitted
 
 
 def test_router_facts_shows_the_read_age_and_does_not_freeze_it(monkeypatch):
