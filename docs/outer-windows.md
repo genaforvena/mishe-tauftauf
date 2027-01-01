@@ -792,8 +792,10 @@ call), and after the window it says no line followed after the reply window, not
 fault; the verdict stays UNKNOWN either way. A quiet room
 with no call in the window is UNKNOWN because nothing was spoken for the check to judge; the
 check's reason says so (`quiet room, nothing to judge, not a fault`), so quiet is not shown as
-a broken speaker. A missing or
-unreadable transcript reads as no call, not as a call-path fault. The line is kept when the sound
+a broken speaker. When the last line (now
+outside the window) carried a `profile_why`, the reason also names that wideband-profile failure
+and says the line may have played narrowband, so a quiet later window does not hide it. A missing
+or unreadable transcript reads as no call, not as a call-path fault. The line is kept when the sound
 block is shrunk to fit the pane. See [the household audio listener](reference-audio-listener.md)
 for the full mouth rule.
 
