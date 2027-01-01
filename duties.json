@@ -3249,7 +3249,7 @@
         "note3"
       ],
       "every": 300,
-      "timeout": 120,
+      "timeout": 240,
       "max_age": 900,
       "red_codes": [
         2
@@ -3272,7 +3272,7 @@
         "redmi10"
       ],
       "every": 300,
-      "timeout": 120,
+      "timeout": 240,
       "max_age": 900,
       "red_codes": [
         2
@@ -3304,6 +3304,26 @@
       "resolver": "novice",
       "replaces": [],
       "covers": "whether a deliberately naive user on a small model can still do the newcomer tasks from README.md and docs/ alone (operator 2026-12-19). Reads SITE/novice/rounds.jsonl, written by `mishe novice round`: the round clones the live pin (runtime/current) into a sandbox, runs the committed task set's own steps there and checks each step with the plant's own commands (view, signal show, wall show), so the score is not the model's self-report. The task set (novice/set.json) is versioned by a hash of its tasks, so a reworded task starts a new baseline. GREEN when every task passed unaided in its last 2 rounds on the current version, not counting a round that followed its own fix; RED when a task that passed now fails or a task failed the last 2 rounds, or when the round could not make its sandbox (the round ran nothing); UNKNOWN while a task is still to do, the set is missing, or no round is recorded yet. A reworded task set is the new baseline, never progress; a deleted or narrowed task is not accepted as a pass. Signals older than 24 h read UNKNOWN, so a missing record is never a pass."
+    },
+    {
+      "name": "model-missteps",
+      "command": [
+        "{python}",
+        "{repo}/checks/model-missteps.py",
+        "{home}"
+      ],
+      "every": 3600,
+      "timeout": 180,
+      "max_age": 14400,
+      "red_codes": [
+        1
+      ],
+      "unknown_codes": [
+        2
+      ],
+      "resolver": "steward",
+      "covers": "small tool-call mistakes inside wakes, per model and tool, over the last 24 h of OMP wake streams: calls the harness rejected (3% of at least 50) and, outside bash and eval, calls that ran and failed (15% of at least 20). RED names model, tool, count and one example wake. The resolver reads that wake, finds why that model stumbles on that tool, changes what the model touches (tool config, CLI, error text) and watches the rate drop. Claude and Codex wakes and wrong conclusions are not covered. Decide by 2027-01-15: keep if a RED led to a fix that lowered a rate, else delete.",
+      "replaces": []
     },
     {
       "name": "novice-findings",

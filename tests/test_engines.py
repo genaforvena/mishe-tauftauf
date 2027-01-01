@@ -336,3 +336,10 @@ def test_stderr_joins_stdout_by_default(tmp_path):
         env=dict(os.environ), cwd=tmp_path, timeout=10, stdout_to=out)
     assert code == 0
     assert out.read_text() == "ab"
+
+
+def test_omp_wake_overlay_turns_off_the_intent_label():
+    # With the injected `i` field, some models send the label and the arguments as two
+    # calls; the label-only one is rejected as having no arguments (2027-01-01, iceman).
+    overlay = engine_omp.overlay_file().read_text(encoding="utf-8")
+    assert "tools:\n  intentTracing: false\n" in overlay

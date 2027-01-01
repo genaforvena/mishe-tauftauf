@@ -303,6 +303,36 @@ _ISO_DATE = re.compile(r'\b\d{4}-\d{2}-\d{2}\b')
 _CLOCK_TIME = re.compile(r'\b\d{1,2}:\d{2}(?::\d{2})?\b')
 
 
+def tool_call_outcomes(stream):
+    """Yield ``(model, tool, outcome)`` for each finished tool call in an OMP wake stream.
+
+    ``outcome`` is ``"rejected"`` when the harness refused the arguments before running the
+    tool, ``"failed"`` when the tool ran and reported an error, else ``"ok"``. Lines that do
+    not decode are skipped: a stream still being written ends in a partial line.
+    """
+    model = None
+    with open(stream, "rb") as handle:
+        for line in handle:
+            if not line.startswith((b'{"type":"message_end"', b'{"type":"tool_execution_end"')):
+                continue
+            try:
+                event = json.loads(line)
+                if event["type"] == "message_end":
+                    model = event["message"].get("model") or model
+                    continue
+                content = (event.get("result") or {}).get("content") or []
+                first = str(content[0].get("text") or "") if content else ""
+                if not event.get("isError"):
+                    outcome = "ok"
+                elif first.startswith("Validation failed"):
+                    outcome = "rejected"
+                else:
+                    outcome = "failed"
+                yield model, str(event["toolName"]), outcome
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+
+
 def _loop_key(row):
     """The repeat key for one tool call, with clock tokens redacted.
 
