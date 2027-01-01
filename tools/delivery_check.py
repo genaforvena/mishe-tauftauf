@@ -309,7 +309,7 @@ def reclaim_stale_feed_temps(temp: Path, *, now: float | None = None,
     age = STALE_PYTEST_TEMP_AGE_S if age is None else age
     removed: list[str] = []
     try:
-        children = [p for p in Path(temp).iterdir() if p.name.startswith("tmp")]
+        children = [p for p in Path(temp).iterdir() if p.name[:3] == "tmp"]
     except OSError:
         return removed
     for tree in children:
