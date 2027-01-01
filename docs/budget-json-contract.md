@@ -138,6 +138,12 @@ with a reason naming the refusal time, the measured reading and the reset, so
 `budget-codex` prints "refused until <reset>" rather than unmeasured. The router
 still requires a fresh reading after the reported quota reset passes.
 
+When the codex CLI is logged out, its rollouts read STALE even while the engine's own
+codex-a credential reads FRESH. The producer then keeps the engine row and drops the
+rollout row, so `budget.json` shows codex-a FRESH from the live engine reading (`14fd1addf`,
+2027-01-01). The rollout row is dropped only when it is not FRESH and an engine row is FRESH;
+a FRESH rollout row is kept as before.
+
 When `budget-codex` reports UNKNOWN around a reset, steward can compare the
 reset time in the quota history with the user journal for
 `mishe-producer-budget.service` and the attempt timestamp and `reading` flag in
