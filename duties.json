@@ -3326,6 +3326,32 @@
       "replaces": []
     },
     {
+      "name": "subq-empty-args",
+      "command": [
+        "{python}",
+        "{repo}/checks/subq-empty-args.py"
+      ],
+      "every": 1800,
+      "timeout": 90,
+      "max_age": 3600,
+      "red_codes": [
+        1
+      ],
+      "unknown_codes": [
+        2
+      ],
+      "resolver": "steward",
+      "signal": {
+        "subscribers": [
+          "steward"
+        ],
+        "wake_on": "state",
+        "max_age": 3600
+      },
+      "covers": "tool calls that subq-proxy (SubQ free model proxy) saw with empty or missing arguments in the last hour, counted from its journal per tool name, no argument bodies. RED at 20 or more in an hour (first guess, revisit by 2027-01-15 against the series). UNKNOWN when the journal cannot be read. Resolver reads which tool and model, and fixes the prompt, the tool schema or the proxy translation for that tool.",
+      "replaces": []
+    },
+    {
       "name": "novice-findings",
       "command": [
         "{python}",
