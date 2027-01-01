@@ -2030,3 +2030,30 @@ def test_plain_room_speech_chains_the_watcher_only_while_a_confirmation_is_pendi
     pending.write_text("{}\n", encoding="utf-8")
     al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
     assert chained == [tmp_path]
+
+
+def test_a_named_sentence_without_a_hint_match_chains_the_call_watcher(monkeypatch, tmp_path):
+    """A long sentence naming Mishe with no clean HINT match is NO_HINT; it must still wake the watcher."""
+    chained = []
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda site: chained.append(site))
+    monkeypatch.setattr(ah, "chain_if_confirm_pending", lambda site: chained.append("confirm"))
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "ну вот что то про мишу говорили вчера вечером")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert chained == [tmp_path]
+
+
+def test_an_unnamed_sentence_does_not_chain_the_call_watcher(monkeypatch, tmp_path):
+    chained = []
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda site: chained.append(site))
+    monkeypatch.setattr(ah, "chain_if_confirm_pending", lambda site: chained.append("confirm"))
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    monkeypatch.setattr(ah, "transcribe", lambda *a, **k: "ну вот что то говорили вчера вечером")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert chained == ["confirm"]

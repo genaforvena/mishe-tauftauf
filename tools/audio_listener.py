@@ -63,6 +63,7 @@ import wave
 from pathlib import Path
 
 import audio_hint as ah
+import household_text as ht
 from mishe_tauftauf import text_around_us as tau
 from mishe_tauftauf.memory_reading import psi_some_avg, psi_some_total
 
@@ -925,6 +926,7 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
     is_fifo = fifo_source is not None and source == fifo_source
     row = {"t": round(seg.t, 1), "room": room, "source": source, "seconds": SEG_S,
            "new_s": round(seg.new_s, 2), "mode": "listen"}
+    named_call = False  # set when the transcript names Mishe (see below)
     if seg.queued_at is not None:
         # Seconds the segment waited for a worker before classify started: separates a
         # queue backlog (capture ahead of transcription) from a slow classify itself,
@@ -958,6 +960,10 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
             # One transcription pass per segment: its text feeds the digest store
             # (gated by text_around_us) and hint detection from the same text.
             text = transcribe_segment(wav, vocab, row)
+            # A row that names Mishe without a clean HINT match (a long sentence, a fused name) is
+            # stored as text-around-us and must wake the call watcher now, not at the next HINT.
+            # 2027-01-01: a named 14:18Z sentence waited 58 min for a HINT row before a pass read it.
+            named_call = bool(text) and ht.names_mishe(text)
             # True when this inference spawned the resident worker: the first segment after a
             # listener self-reload or worker drop pays the ONNX model load (~5 s, disk I/O with
             # low CPU PSI) and must not be read as contention.
@@ -1053,10 +1059,13 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
                    when=seg.t)
         ah.chain_call_watcher(site)  # the resident listener answers calls as the one-shot window did
     elif row.get("status") in ("NO_HINT", "SPOT_UNCONFIRMED"):
-        # A spoken yes/no answering an open long_lived confirmation has no wake word (no
-        # HINT row), so chain the watcher on ordinary room speech while the confirmation is
-        # fresh; it resolves the pending task from that row.
-        ah.chain_if_confirm_pending(site)
+        if named_call:
+            ah.chain_call_watcher(site)  # a named sentence the watcher must read now
+        else:
+            # A spoken yes/no answering an open long_lived confirmation has no wake word (no
+            # HINT row), so chain the watcher on ordinary room speech while the confirmation is
+            # fresh; it resolves the pending task from that row.
+            ah.chain_if_confirm_pending(site)
     return int(row.get("words") or 0)
 
 
