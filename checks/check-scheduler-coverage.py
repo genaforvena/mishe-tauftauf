@@ -418,7 +418,10 @@ def _checks_named_in_exec(exec_lines: list[str], repo: Path,
       checkout directly; and
     * a release worktree of this site home — ``releases/SHA/checks/NAME.py`` —
       which is what ``mishe sync`` writes so that a producer unit runs a
-      committed snapshot rather than whatever the checkout holds right now.
+      committed snapshot rather than whatever the checkout holds right now;
+    * the pin link — ``runtime/current/checks/NAME.py`` — which producer units
+      name since 2026-12-13 so a pin move takes effect on the next timer tick
+      without rewriting every unit. Its release is read through the link.
 
     The second location is reported with the release it names, so a reader can
     see which bytes a unit runs. Whether those pinned bytes are the newest ones
@@ -449,6 +452,13 @@ def _checks_named_in_exec(exec_lines: list[str], repo: Path,
                 release = _release_of(candidate, home)
                 if release:
                     named.append((candidate.name, "@" + release[:12]))
+                    continue
+                if candidate.parent == home / "runtime" / "current" / CHECKS_DIR:
+                    try:
+                        release = _release_of(candidate.resolve(), home)
+                    except OSError:
+                        release = None
+                    named.append((candidate.name, "@" + release[:12] if release else ""))
     return sorted(set(named))
 
 

@@ -423,6 +423,40 @@ def test_a_check_a_systemd_unit_runs_is_not_called_unobserved(tmp_path):
     assert "FAILING-UNOBSERVED unit-run-check.py" not in result.stdout, result.stdout
 
 
+def test_a_producer_unit_running_through_the_pin_link_is_not_called_unobserved(tmp_path):
+    """Producer units name ``runtime/current/checks/NAME.py``, a link to the pin.
+
+    ``duty_word`` routes ``{repo}/checks/...`` through ``runtime/current`` so a pin
+    move takes effect on the next timer tick without rewriting every unit. A
+    unit that runs the check through that link is scheduled, and the release is
+    the one the link resolves to; reading only the literal ``releases/SHA``
+    spelling called every producer-scheduled check unobserved.
+    """
+    repo = make_repo(tmp_path / "repo", {
+        "scheduled-check.py": PASSING_CHECK,
+        "declared-check.py": PASSING_CHECK,
+        "pin-run-check.py": FAILING_CHECK,
+    })
+    home = make_home(tmp_path / "home")
+    sha = "b" * 40
+    release = home / "releases" / sha / "checks"
+    release.mkdir(parents=True)
+    (release / "pin-run-check.py").write_text(FAILING_CHECK, encoding="utf-8")
+    (home / "runtime").mkdir(parents=True, exist_ok=True)
+    (home / "runtime" / "current").symlink_to(home / "releases" / sha)
+    fake = write_fake_systemctl(tmp_path, units={
+        "mishe-producer-pin-run.service": [
+            "/usr/bin/python3 %s/pin-run-check.py --home %s"
+            % (home / "runtime" / "current" / "checks", home)],
+    })
+    result = run_check(home, repo, env={"MISHE_CHECK_SYSTEMCTL": fake,
+                                        "MISHE_CHECK_SYSTEMD_SOCKET": str(fake)})
+    assert "unobserved     pin-run-check.py" not in result.stdout, result.stdout
+    assert ("SCHEDULED-ELSEWHERE pin-run-check.py "
+            "(systemd:mishe-producer-pin-run.service@%s)" % sha[:12]) in result.stdout, result.stdout
+    assert "FAILING-UNOBSERVED pin-run-check.py" not in result.stdout, result.stdout
+
+
 def test_a_producer_unit_running_the_pinned_release_copy_is_not_called_unobserved(tmp_path):
     """A producer unit runs the pinned release, and that is this plant's bytes.
 
