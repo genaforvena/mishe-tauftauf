@@ -128,6 +128,28 @@ def test_unchanged_source_and_missing_records_are_skipped(tmp_path):
     assert site_binaries.refresh_dependents(site2, repo, docs_only, cache=cache) == []
 
 
+def test_provenance_snapshot_names_unchanged_older_install_not_ahead(tmp_path):
+    repo, old, new = _linked_tree(tmp_path)
+    _write(repo / "docs" / "page.md", "b\n")
+    docs_only = _commit(repo, "docs only")
+    site = tmp_path / "site"
+    _install(site, "mishe-role-view", new, b"\x7fELF-role-view")
+
+    assert site_binaries.provenance_snapshot(site, repo, new)["mishe-role-view"]["source"] == "release"
+
+    older = site_binaries.provenance_snapshot(site, repo, docs_only)["mishe-role-view"]
+    assert older["source"].startswith("unchanged: install ")
+    assert "newer" not in older["source"]
+
+    ahead = site_binaries.provenance_snapshot(site, repo, old)["mishe-role-view"]
+    assert ahead["source"].startswith("ahead: install ")
+
+    site_old = tmp_path / "site-old"
+    _install(site_old, "mishe-role-view", old, b"\x7fELF-old")
+    drift = site_binaries.provenance_snapshot(site_old, repo, new)["mishe-role-view"]
+    assert drift["source"].startswith("drift: ")
+
+
 def test_component_managed_install_is_never_refreshed(tmp_path):
     repo, old, new = _linked_tree(tmp_path)
     site = tmp_path / "site"

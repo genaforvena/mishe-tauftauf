@@ -368,15 +368,21 @@ def provenance_snapshot(home, source, sha: str) -> dict:
         if installed == sha:
             row["source"] = "release"
         else:
-            try:
-                drift, why = source_drift(source, sha, installed, crate)
-            except ValueError as exc:
-                drift, why = False, str(exc)
-            if drift:
-                row["source"] = f"drift: {why}"
-            elif why:
-                row["source"] = f"unknown: {why}"
-            else:
+            ahead = _git(source, "merge-base", "--is-ancestor", sha, installed)
+            if ahead.returncode == 0:
                 row["source"] = f"ahead: install {installed[:8]} newer than release {sha[:8]}"
+            else:
+                try:
+                    drift, why = source_drift(source, sha, installed, crate)
+                except ValueError as exc:
+                    drift, why = False, str(exc)
+                if drift:
+                    row["source"] = f"drift: {why}"
+                elif why:
+                    row["source"] = f"unknown: {why}"
+                else:
+                    row["source"] = (
+                        f"unchanged: install {installed[:8]} has the same crate "
+                        f"source as release {sha[:8]}")
         facts[binary] = row
     return facts
