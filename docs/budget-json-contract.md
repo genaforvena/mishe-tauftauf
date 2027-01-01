@@ -508,7 +508,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `tools/wake_cost_rows.py` (per wake and model) and at fleet scale by
   `fleet_budget.wake_usage`: `engine/plant-usage.json` carries it under `wake_usage` (1 h) and
   `wake_usage_24h` (the same reader over 24 h, written beside the frozen stats column since
-  2027-01-01; no view prints the 24 h key yet, so it is data, not a shown figure). The view
+  2027-01-01; no view prints the 24 h key yet, so it is data, not a shown figure). Each plant
+  entry's `tokens` is the sum of four counters it also carries: `input`, `output`,
+  `cache_read` and `cache_write` (added 2027-01-01 in 21250b5ee so the cache re-read share can be
+  seen; `tokens` itself is unchanged). The view
   prints the 1 h key as a second line, `wake usage 1h: mishe 81,726,931 tok; bssh ...`,
   naming each plant that burned a shared subscription from its `wakes/*.prompt.out.jsonl`
   `message_end` records (decoded by `omp_usage_text`). A plant whose site cannot be read is
