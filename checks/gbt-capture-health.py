@@ -22,8 +22,17 @@ Readings:
     UNKNOWN ("observed ... confirming on next run") and the next sample is RED if it still holds.
 
 When the listener is not holding the FIFO and is capturing on the camera (or SUSPENDED
-while speaking/stopped) the Bose capture is not in play and the reading is GREEN with
-that fact stated, not a health claim about the bridge. If the listener still has the
+while speaking/stopped) the Bose capture is not in play; the reading is GREEN only if the
+bridge's fresh status also shows the speaker playable on its wideband A2DP profile.
+2027-01-01 04:27-08:52Z: after a BlueZ reconnection race the card lost `a2dp-sink` and
+only kept `headset-*`; the listener sat on the camera (no FIFO hold) so this check read
+idle GREEN for 4.5 h while every spoken line played narrowband and only a mouth
+`profile_why` row (written when someone finally spoke) showed it. So in the idle reading,
+a fresh bridge status with `link: connected` and either `a2dp_sink_available: false` or a
+non-`a2dp-sink` `card_profile` is a play-profile fault, RED after the same confirmation
+window; a not-connected link (speaker off) or a stale/unreadable bridge status is not
+this fault (gbt-speaker-usage judges the path and the link).
+If the listener still has the
 bridge FIFO as its selected device but is not LISTENING on it (state RESTARTING, a
 spin that captures nothing), the Bose path is down even though the FIFO is not held:
 that reads UNKNOWN on the first sample and RED after the confirmation window, naming
@@ -32,8 +41,8 @@ disconnected, the listener chose the fresh-status FIFO and spun in RESTARTING fo
 while this check called the state "idle" GREEN.)
 
 Exit status:
-  0  GREEN (idle from the Bose mic, or held FIFO with healthy bridge capture)
-  2  RED (FIFO held and capture unhealthy on two runs)
+  0  GREEN (idle from the Bose mic with a playable A2DP profile, or held FIFO with healthy bridge capture)
+  2  RED (FIFO held and capture unhealthy, or idle with the A2DP play profile lost, on two runs)
   3  UNKNOWN (listener or bridge status missing/stale/unreadable, or first unhealthy sample)
 
 Usage: gbt-capture-health.py --home SITE_HOME [--bridge-status PATH] [--state PATH]
@@ -99,20 +108,34 @@ def bridge_fault(doc: dict) -> str | None:
     return None
 
 
-def _load_since(state: Path) -> float | None:
+def play_profile_fault(doc: dict) -> str | None:
+    """Why the Bose speaker cannot play wideband, or None when it can (or is off)."""
+    if doc.get("link") != "connected":
+        return None  # speaker off/unreachable is gbt-speaker-usage's reading, not profile loss
+    profile = str(doc.get("card_profile") or "")
+    if doc.get("a2dp_sink_available") is False or not profile.startswith("a2dp-sink"):
+        return (f"card_profile={profile!r}, "
+                f"a2dp_sink_available={doc.get('a2dp_sink_available')!r}")
+    return None
+
+
+def _load_since(state: Path, kind: str = "capture") -> float | None:
     doc = _read_json(state)
     if doc is None:
         return None
     try:
+        if str(doc.get("fault_kind") or "capture") != kind:
+            return None
         return float(doc["unhealthy_since"])
     except (KeyError, TypeError, ValueError):
         return None
 
 
-def _save_since(state: Path, since: float | None) -> None:
+def _save_since(state: Path, since: float | None, kind: str = "capture") -> None:
     try:
         state.parent.mkdir(parents=True, exist_ok=True)
-        state.write_text(json.dumps({"unhealthy_since": since}), encoding="utf-8")
+        state.write_text(json.dumps({"unhealthy_since": since, "fault_kind": kind}),
+                         encoding="utf-8")
     except OSError:
         pass
 
@@ -153,6 +176,30 @@ def measure(site: Path, bridge_status: Path, state: Path, now: float | None = No
                         "why": f"unhealthy sample ({reason}) still inside the confirmation window"}
             return {"verdict": RED, "held": False, "fault": fault or "fifo_not_held",
                     "why": f"{reason} since {time.strftime('%H:%M:%SZ', time.gmtime(since))}"}
+        # Idle from the Bose mic: the speaker itself should still be playable wideband.
+        bdoc = _read_json(bridge_status)
+        play_fault = None
+        if bdoc is not None:
+            try:
+                bage = now - float(bdoc["written"])
+            except (KeyError, TypeError, ValueError):
+                bage = None
+            if bage is not None and -60 <= bage <= BRIDGE_FRESH_S:
+                play_fault = play_profile_fault(bdoc)
+        if play_fault:
+            reason = (f"listener is not capturing on the Bose (state {lstate}, device {device}) "
+                      f"but the bridge reports {play_fault}")
+            since = _load_since(state, "play")
+            if since is None:
+                _save_since(state, now, "play")
+                return {"verdict": UNKNOWN, "held": False, "fault": play_fault,
+                        "why": f"first unhealthy sample ({reason}); confirming on the next run"}
+            if now - since < CONFIRM_S:
+                return {"verdict": UNKNOWN, "held": False, "fault": play_fault,
+                        "why": f"unhealthy sample ({reason}) still inside the confirmation window"}
+            return {"verdict": RED, "held": False, "fault": play_fault,
+                    "why": f"{reason} since {time.strftime('%H:%M:%SZ', time.gmtime(since))}"}
+        _save_since(state, None, "play")
         _save_since(state, None)
         return {"verdict": GREEN, "held": False,
                 "why": f"listener is not holding the bridge FIFO "

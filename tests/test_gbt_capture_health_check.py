@@ -176,3 +176,74 @@ def test_a_stale_listener_status_is_unknown(site, tmp_path):
     write_bridge(bridge, NOW)
     r = measure(site, bridge, tmp_path / "state.json", NOW)
     assert r["verdict"] == gch.UNKNOWN and "listener status" in r["why"]
+
+
+def test_idle_camera_with_lost_a2dp_profile_goes_red_after_confirmation(site, tmp_path):
+    """The 2027-01-01 04:27-08:52Z blind spot: listener on camera, card stuck on HFP."""
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    for t, want in ((NOW, gch.UNKNOWN), (NOW + 300, gch.RED)):
+        write_listener(site, t, device=CAMERA)
+        write_bridge(bridge, t, link="connected", capture_flowing=False,
+                     card_profile="headset-head-unit-cvsd", a2dp_sink_available=False)
+        r = measure(site, bridge, state, t)
+        assert r["verdict"] == want and r["held"] is False
+    assert "a2dp_sink_available" in r["why"] and "headset-head-unit-cvsd" in r["why"]
+
+
+def test_a_suspended_speaker_with_lost_a2dp_profile_is_red_too(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_listener(site, NOW, state="SUSPENDED", device=FIFO)
+    write_bridge(bridge, NOW, link="connected", capture_flowing=False,
+                 card_profile="headset-head-unit-cvsd", a2dp_sink_available=False)
+    assert measure(site, bridge, state, NOW)["verdict"] == gch.UNKNOWN
+    write_listener(site, NOW + 300, state="SUSPENDED", device=FIFO)
+    write_bridge(bridge, NOW + 300, link="connected", capture_flowing=False,
+                 card_profile="headset-head-unit-cvsd", a2dp_sink_available=False)
+    r = measure(site, bridge, state, NOW + 300)
+    assert r["verdict"] == gch.RED and r["held"] is False
+
+
+def test_a_brief_profile_swap_in_idle_does_not_alarm(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_listener(site, NOW, device=CAMERA)
+    write_bridge(bridge, NOW, link="connected", capture_flowing=False,
+                 card_profile="off", a2dp_sink_available=False)
+    assert measure(site, bridge, state, NOW)["verdict"] == gch.UNKNOWN
+    write_listener(site, NOW + 30, device=CAMERA)
+    write_bridge(bridge, NOW + 30, link="connected", capture_flowing=False,
+                 card_profile="a2dp-sink", a2dp_sink_available=True)
+    r = measure(site, bridge, state, NOW + 30)
+    assert r["verdict"] == gch.GREEN and r["held"] is False
+
+
+def test_a_disconnected_speaker_or_stale_status_is_not_profile_loss(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_listener(site, NOW, device=CAMERA)
+    write_bridge(bridge, NOW, link="not-connected", capture_flowing=False,
+                 card_profile="off", a2dp_sink_available=False)
+    assert measure(site, bridge, state, NOW)["verdict"] == gch.GREEN
+    write_bridge(bridge, NOW - 300, link="connected", capture_flowing=False,
+                 card_profile="headset-head-unit-cvsd", a2dp_sink_available=False)
+    assert measure(site, bridge, state, NOW)["verdict"] == gch.GREEN
+
+
+def test_a_profile_fault_clears_and_resets_after_a2dp_returns(site, tmp_path):
+    bridge = tmp_path / "stream-status"
+    state = tmp_path / "state.json"
+    write_listener(site, NOW, device=CAMERA)
+    write_bridge(bridge, NOW, link="connected", capture_flowing=False,
+                 card_profile="headset-head-unit-cvsd", a2dp_sink_available=False)
+    assert measure(site, bridge, state, NOW)["verdict"] == gch.UNKNOWN
+    write_listener(site, NOW + 300, device=CAMERA)
+    write_bridge(bridge, NOW + 300, link="connected", capture_flowing=False,
+                 card_profile="a2dp-sink", a2dp_sink_available=True)
+    assert measure(site, bridge, state, NOW + 300)["verdict"] == gch.GREEN
+    write_listener(site, NOW + 310, device=CAMERA)
+    write_bridge(bridge, NOW + 310, link="connected", capture_flowing=False,
+                 card_profile="headset-head-unit-cvsd", a2dp_sink_available=False)
+    r = measure(site, bridge, state, NOW + 310)
+    assert r["verdict"] == gch.UNKNOWN, "a fresh fault needs its own confirmation window"

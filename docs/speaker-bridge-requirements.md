@@ -2626,3 +2626,26 @@ rc=1: Failure: No such entity` on the 07:25Z room reply). Cause and repair:
   Detector: `stream-status.a2dp_sink_available` false (gbt row 4.9) and the
   mouth's `profile_why` row; check on each wake / spoken line. Cross-plant DM
   is blocked from tauftauf, so this page and the wall are the carrier.
+
+2027-01-01 09:39-10:05Z (speaker, idle-initiative wake): the narrowband blackout
+now has an automatic detector instead of waiting for the next spoken line.
+- Blind spot: the 04:27-08:52Z profile loss stayed invisible for 4.5 h because
+  `gbt-capture-health` only watched the bridge while the listener held the FIFO;
+  with the listener on the camera it called the state "idle GREEN" regardless of
+  `card_profile`/`a2dp_sink_available`, and the mouth's `profile_why` is only
+  written when a line plays.
+- Change: `checks/gbt-capture-health.py` in its idle reading (listener on the
+  camera or SUSPENDED) now reads the fresh bridge status: when `link` is
+  `connected` and `a2dp_sink_available` is false or `card_profile` is not
+  `a2dp-sink*`, that is a play-profile fault, UNKNOWN on the first sample and RED
+  after the same 60 s confirmation window (separate `fault_kind: play` state);
+  a disconnected link (speaker off, gbt-speaker-usage's reading) or stale/missing
+  bridge status is not this fault. The RED wakes `speaker` (existing duty signal,
+  300 s every, resolver speaker) within two runs to ask gbt's owner. `duties.json`
+  covers text updated. Tests: six new cases in `tests/test_gbt_capture_health_check.py`
+  (idle loss → UNKNOWN then RED, SUSPENDED loss → RED, brief swap no alarm,
+  disconnected/stale no alarm, clear resets window); 20 passed; `tools/check_parsing.py`
+  PASS. Live run on the current a2dp-sink status reads GREEN; controlled /var/tmp
+  probe with `a2dp_sink_available: false` gave UNKNOWN then RED rc=2 naming
+  `card_profile='headset-head-unit-cvsd', a2dp_sink_available=False`. Takes effect
+  when delivery moves the pin; the gbt recovery requirement above stays open.
