@@ -1509,7 +1509,15 @@ path rule"), and a docs page beside a detector cannot move a rung either: the
 rule authority is the source table, never prose. A commit without a path list is
 judged by area alone. A comment-only `src` edit is not excluded either (2026-12-13:
 over the last 400 commits only 2 of 187 code commits changed nothing but comment
-lines, too few to justify reading every diff). What the exclusion leaves is still a
+lines, too few to justify reading every diff). While fresh `engine/budget.json`
+evidence shows the RouterAI decision rung unfunded (balance below
+`ROUTERAI_MIN_BALANCE`, 0.1), the producer holds this reading instead of observing:
+no commit wakes system1, `.seen` stops advancing so the signal expires to UNKNOWN
+after its six-hour `max_age`, and the first funded run publishes the newest
+accumulated code commit once (2027-01-01: every code commit during the funding gap
+woke system1 only to re-record HTTP 402; `tests/test_repo_change_signal.py`).
+Missing, stale or unreadable budget evidence fails open and publishes normally, so
+a broken budget reader never silences the wake. What the exclusion leaves is still a
 low-yield signal: over
 the 15 days to 2026-12-11 the 480 settled `repo-change-system1` wakes yielded
 `changed` 126 times (0.26, 17 of them co-fired with another reason). Joined to the

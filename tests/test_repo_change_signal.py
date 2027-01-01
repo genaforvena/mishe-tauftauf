@@ -340,6 +340,89 @@ def test_system1_verdict_skips_a_detector_or_test_only_commit():
     assert rcs.system1_verdict({"commits": [no_paths]}) == "g" * 40
 
 
+def test_system1_signal_is_held_while_decision_rung_is_unfunded_and_publishes_on_funding(tmp_path, repo):
+    from mishe_tauftauf import signal_store
+    home = tmp_path / "home"
+    (home / "signals").mkdir(parents=True)
+
+    def budget(balance, observed_at, state="FRESH"):
+        path = home / "engine" / "budget.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"routerai": {"decision": {
+            "balance": balance, "state": state, "observed_at": observed_at}}}), encoding="utf-8")
+
+    now = 1_000_000.0
+    budget(1.0, now)
+    first = _commit(repo, "src/mishe_tauftauf/delta.py", "add delta")
+    rcs.produce(home, repo, now=now)
+    assert signal_store.recorded(home, rcs.SYSTEM1_SIGNAL)["value"] == first[:12]
+
+    budget(-0.00084, now + 600)
+    _commit(repo, "src/mishe_tauftauf/epsilon.py", "add epsilon")
+    rcs.produce(home, repo, now=now + 600)
+    reading = signal_store.recorded(home, rcs.SYSTEM1_SIGNAL)
+    assert reading["value"] == first[:12] and reading["event"] == first   # no edge for the held commit
+    # .seen was not refreshed by the held run, so the reading ages out to UNKNOWN.
+    assert signal_store.read(home, rcs.SYSTEM1_SIGNAL,
+                             now=now + rcs.MAX_AGE_S + 1).state == signal_store.UNKNOWN
+
+    third = _commit(repo, "tools/new_tool.py", "add tool")
+    rcs.produce(home, repo, now=now + 700)
+    assert signal_store.recorded(home, rcs.SYSTEM1_SIGNAL)["value"] == first[:12]
+
+    budget(1.0, now + 800)
+    rcs.produce(home, repo, now=now + 800)
+    funded = signal_store.recorded(home, rcs.SYSTEM1_SIGNAL)
+    assert funded["value"] == third[:12] and funded["event"] == third   # newest accumulated commit
+    assert signal_store.read(home, rcs.SYSTEM1_SIGNAL, now=now + 800).state == signal_store.OK
+
+
+def test_decision_rung_gate_fails_open_on_stale_or_unreadable_budget(tmp_path, repo):
+    from mishe_tauftauf import signal_store
+    home = tmp_path / "home"
+    (home / "signals").mkdir(parents=True)
+    path = home / "engine" / "budget.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    now = 1_000_000.0
+    first = _commit(repo, "src/mishe_tauftauf/zeta.py", "add zeta")
+    path.write_text(json.dumps({"routerai": {"decision": {
+        "balance": -0.00084, "state": "FRESH", "observed_at": now - 3600}}}), encoding="utf-8")
+    assert rcs.decision_rung_unfunded(home, now=now) is False          # stale evidence
+    rcs.produce(home, repo, now=now)
+    assert signal_store.recorded(home, rcs.SYSTEM1_SIGNAL)["value"] == first[:12]
+
+    second = _commit(repo, "src/mishe_tauftauf/eta.py", "add eta")
+    path.write_text(json.dumps({"routerai": {"decision": {
+        "balance": -0.00084, "state": "STALE", "observed_at": now}}}), encoding="utf-8")
+    assert rcs.decision_rung_unfunded(home, now=now) is False          # non-FRESH
+    rcs.produce(home, repo, now=now + 1)
+    assert signal_store.recorded(home, rcs.SYSTEM1_SIGNAL)["value"] == second[:12]
+
+    third = _commit(repo, "src/mishe_tauftauf/theta.py", "add theta")
+    path.write_text("{not json", encoding="utf-8")
+    assert rcs.decision_rung_unfunded(home, now=now) is False
+    rcs.produce(home, repo, now=now + 2)
+    assert signal_store.recorded(home, rcs.SYSTEM1_SIGNAL)["value"] == third[:12]
+
+
+def test_decision_rung_unfunded_uses_the_router_balance_threshold(tmp_path):
+    home = tmp_path / "home"
+    path = home / "engine" / "budget.json"
+    path.parent.mkdir(parents=True)
+    now = 1_000_000.0
+
+    def check(row):
+        path.write_text(json.dumps({"routerai": {"decision": row}}), encoding="utf-8")
+        return rcs.decision_rung_unfunded(home, now=now)
+
+    assert check({"balance": -0.00084, "state": "FRESH", "observed_at": now}) is True
+    assert check({"balance": 0.099, "state": "FRESH", "observed_at": now}) is True
+    assert check({"balance": 0.1, "state": "FRESH", "observed_at": now}) is False
+    assert check({"balance": True, "state": "FRESH", "observed_at": now}) is False
+    assert check({"balance": -1, "state": "FRESH", "observed_at": None}) is False
+
+
 def test_checks_and_tests_only_commits_do_not_wake_pub_either():
     assert rcs.docs_only({"paths": ["checks/a.py", "docs/b.md", "tests/test_a.py"], "areas": ["tools", "docs", "tests"]}) is True
     assert rcs.docs_only({"paths": ["checks/a.py", "tools/house_view.py"], "areas": ["tools"]}) is False   # a view is reader-facing

@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from . import signal_store
+from .engine_router import ROUTERAI_MIN_BALANCE
 from .repo_change_docs import docs_naming
 
 SIGNAL = "repo-change"
@@ -30,6 +31,7 @@ SYSTEM1_SIGNAL = "repo-change-system1"   # code commits only (src, tools, duties
 CODE_AREAS = {"src", "tools", "duties"}  # areas a rung or commit-risk decision can depend on
 MAX_AGE_S = 6 * 3600
 REOFFER_S = 3600
+DECISION_BUDGET_MAX_AGE_S = 1800   # duties.json budget max_age; older evidence is not FRESH for the gate
 SUBSCRIBERS = ("pub", "docs")    # cursor readers; pub is woken by PUB_SIGNAL, docs by SIGNAL
 DEFAULT_WINDOW = 50          # commits shown when a subscriber has no cursor yet
 RECORD = "\x1e"              # git-log record separator
@@ -333,11 +335,44 @@ def system1_verdict(report: dict) -> str | None:
     return code[-1] if code else None
 
 
+def decision_rung_unfunded(home, *, now: float) -> bool:
+    """True only on fresh evidence that the RouterAI decision rung cannot be called.
+
+    Same admission predicate as ``engine_router._eligible``: a FRESH reading with a
+    numeric balance below ``ROUTERAI_MIN_BALANCE``. Missing, unreadable, non-FRESH or
+    stale budget evidence returns False, so a broken budget producer never silences the
+    wake. Measured 2027-01-01 during the RouterAI funding gap: every code commit woke
+    system1 for a decision call that could only re-record the same HTTP 402 blocker
+    (analysis/20270101-field-review-system1-wake-volume.md).
+    """
+    try:
+        payload = json.loads((Path(home) / "engine" / "budget.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    row = (payload.get("routerai") or {}).get("decision") if isinstance(payload, dict) else None
+    if not isinstance(row, dict) or row.get("state") != "FRESH":
+        return False
+    balance, observed = row.get("balance"), row.get("observed_at")
+    if (isinstance(balance, bool) or not isinstance(balance, (int, float))
+            or isinstance(observed, bool) or not isinstance(observed, (int, float))):
+        return False
+    if not (now - DECISION_BUDGET_MAX_AGE_S <= observed <= now + 60):
+        return False
+    return balance < ROUTERAI_MIN_BALANCE
+
+
 def observe_system1(home, report: dict, *, now: float) -> None:
-    """Publish SYSTEM1_SIGNAL like observe_pub: the value moves only for a new code commit."""
+    """Publish SYSTEM1_SIGNAL like observe_pub: the value moves only for a new code commit.
+
+    While the decision rung is unfunded the reading is held: no observe call touches
+    ``.seen``, so the signal ages out to UNKNOWN after MAX_AGE_S and no code commit wakes
+    system1; one wake on the funded transition publishes the newest accumulated commit.
+    """
     if signal_store.registry(home).get(SYSTEM1_SIGNAL, {}).get("ack") != ACK:
         signal_store.register(home, SYSTEM1_SIGNAL, max_age=MAX_AGE_S, subscribers=("system1",),
                               reoffer=REOFFER_S, now=now, ack=ACK)
+    if decision_rung_unfunded(home, now=now):
+        return
     verdict = system1_verdict(report)
     previous = signal_store.recorded(home, SYSTEM1_SIGNAL)
     if verdict is not None:

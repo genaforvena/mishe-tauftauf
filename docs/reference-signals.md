@@ -49,7 +49,10 @@ The built-in signals are easy to misread from their names alone:
   missing it is UNKNOWN, not the value of an older sample.
 - `repo-change` reports the newest commit and the docs that may describe its changed paths; it wakes Docs. Separate readings wake Pub (the publication
   role, listed in [Roles](roles.md)) for changes outside docs, tests and checks, and System 1 (the `system1` role, which judges the residual that
-  deterministic System 0 rules cannot settle) for changes to source, tools or duties. The exact routing rules, and what each System level is, are in
+  deterministic System 0 rules cannot settle) for changes to source, tools or duties. While fresh budget
+  evidence shows the RouterAI decision rung unfunded (balance below 0.1), the System 1 reading is held: it
+  is not refreshed, ages out to UNKNOWN, and the first funded run wakes System 1 once with the newest code
+  commit; missing or stale budget evidence publishes normally. The exact routing rules, and what each System level is, are in
   [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
 - `silent-sources` names every declared source that went quiet: a registered signal or generated
   `mishe-*` unit whose last observation or journal activity is older than its bound (a signal's
