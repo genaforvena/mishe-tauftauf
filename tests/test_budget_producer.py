@@ -1123,3 +1123,25 @@ def test_codex_history_deduplicates_across_interleaved_provider_rows(tmp_path):
     points = bp.load_burn_history(tmp_path, NOW + 60)[("codex-a", "7d")]
     assert points == [(NOW - 1800, 0.87, reset), (NOW - 90, 0.91, reset)]
     assert bp.recent_burn(points, reset) == pytest.approx(0.04 / (1710 / 3600))
+
+
+@pytest.mark.parametrize("quota_shape", [[], ["codex-a"], "accounts"])
+def test_non_object_quota_json_does_not_stop_the_tick(tmp_path: Path, capsys, monkeypatch, quota_shape):
+    # 2027-01-01 review finding on 693ff0bb: quota.json parsed to a list/string and the unguarded
+    # `.get("accounts")` on the codex-is-not-None path raised AttributeError, so no budget.json was written.
+    from mishe_tauftauf import codex_usage
+
+    budget = tmp_path / "operator" / "budget"
+    budget.mkdir(parents=True)
+    (budget / "quota.json").write_text(json.dumps(quota_shape))
+
+    def live_rollout(now, **kwargs):
+        return {"provider": "openai-codex", "state": "STALE", "observed_at": NOW - 90000, "windows": {}}
+
+    monkeypatch.setattr(bp.time, "time", lambda: NOW)
+    monkeypatch.setattr(codex_usage, "refresh", lambda now, **kwargs: False)
+    monkeypatch.setattr(codex_usage, "account_row", live_rollout)
+    assert bp.main(tmp_path) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["schema"] == 1
+    assert "codex-a" in out["accounts"]  # the tick completed and wrote a budget, not a crash

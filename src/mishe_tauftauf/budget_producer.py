@@ -993,11 +993,15 @@ def main(home: Path, out: Path | None = None) -> int:
     codex = codex_usage.account_row(now)
     # A STALE rollout row (the codex CLI is logged out) must not hide a live FRESH reading from the engine's own
     # codex-a credential (omp store): 2027-01-01 the engine read codex-a FRESH at 14:39Z while the rollout row said STALE.
-    engine_codex = ((status or {}).get("accounts") or {}).get(codex_usage.CODEX_ALIAS)
+    # quota.json may parse to any JSON shape (a list, a string): only a dict is read, never dereferenced blindly.
+    status_map: dict = status if isinstance(status, dict) else {}
+    accounts_raw = status_map.get("accounts")
+    accounts_map: dict = accounts_raw if isinstance(accounts_raw, dict) else {}
+    engine_codex = accounts_map.get(codex_usage.CODEX_ALIAS)
     if codex is not None and codex.get("state") != "FRESH" and isinstance(engine_codex, dict) and engine_codex.get("state") == "FRESH":
         codex = None
     if codex is not None:
-        status = dict(status or {}, accounts=dict((status or {}).get("accounts") or {}, **{codex_usage.CODEX_ALIAS: codex}))
+        status = dict(status_map, accounts=dict(accounts_map, **{codex_usage.CODEX_ALIAS: codex}))
     append_codex_history(home, now, codex)
     payload = build_budget(status, tap, now, load_burn_history(home, now))
     # RouterAI must be built before routing: build_routing() reads the whole payload through
