@@ -1052,6 +1052,11 @@ def process(seg: Segment, ledger: Ledger, site: Path, vocab: dict, room: str, de
         ledger.add("hint", 0.0, {"t": row["t"], "lang": row["lang"], "text": row["text"]},
                    when=seg.t)
         ah.chain_call_watcher(site)  # the resident listener answers calls as the one-shot window did
+    elif row.get("status") in ("NO_HINT", "SPOT_UNCONFIRMED"):
+        # A spoken yes/no answering an open long_lived confirmation has no wake word (no
+        # HINT row), so chain the watcher on ordinary room speech while the confirmation is
+        # fresh; it resolves the pending task from that row.
+        ah.chain_if_confirm_pending(site)
     return int(row.get("words") or 0)
 
 

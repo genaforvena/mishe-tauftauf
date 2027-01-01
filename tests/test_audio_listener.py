@@ -2013,3 +2013,20 @@ def test_memory_pressure_snapshot_keeps_unreadable_sources_none_not_zero(tmp_pat
     # A slice with no parseable avg60 is skipped, not named as the hottest.
     snap = al.memory_pressure_snapshot(root)
     assert snap["sibling_mem_name"] is None and snap["own_mem_psi60"] is None
+
+
+def test_plain_room_speech_chains_the_watcher_only_while_a_confirmation_is_pending(monkeypatch, tmp_path):
+    chained = []
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda site: chained.append(site))
+    monkeypatch.setattr(ah, "emit", lambda site, row: None)
+    monkeypatch.setattr(ah, "gate_wav", lambda p: "PASS")
+    monkeypatch.setattr(ah, "text_gate", lambda t: "PASS")
+    monkeypatch.setattr(al, "transcribe_segment", lambda wav, v, row=None: "да")
+    seg = al.Segment(time.time(), b"\0" * (al.SEG_S * al.BPS), 7.0)
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert chained == []
+    pending = tmp_path / "spatial" / "work" / "household" / "pending-confirm.json"
+    pending.parent.mkdir(parents=True, exist_ok=True)
+    pending.write_text("{}\n", encoding="utf-8")
+    al.process(seg, al.Ledger(), tmp_path, vocab(), "livingroom", "plughw:0,0")
+    assert chained == [tmp_path]

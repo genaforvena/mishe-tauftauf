@@ -326,6 +326,26 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
     spans = _own_spans(site)
     calls = [r for r in fresh if not any(a <= float(r["epoch"]) <= b for a, b in spans)
              and ht.names_mishe(str(r.get("text") or ""))]
+    off = (site / hi.OFF_FLAG).exists()
+    pending = None if off else hi.load_pending(site, now)
+    if pending is not None:
+        # A spoken long_lived confirmation needs a spoken yes. The room often answers just
+        # "да"/"нет" without the wake name (far-field mishears are common), so the first
+        # clear yes/no room row after the confirmation resolves it; a named call before it
+        # keeps the usual path below. Own voice spans are excluded so Mishe cannot answer
+        # its own confirmation.
+        p_t = float(pending.get("t") or 0.0)
+        first_call_t = float(calls[0]["epoch"]) if calls else None
+        for r in fresh:
+            e = float(r["epoch"])
+            if e <= p_t or any(a <= e <= b for a, b in spans):
+                continue
+            if first_call_t is not None and e >= first_call_t:
+                break
+            if hi.yes_no(str(r.get("text") or "")) is not None:
+                calls.append(r)
+                calls.sort(key=lambda r: float(r["epoch"]))
+                break
     if not calls:
         if not dry_run:
             save_state(site, newest)
@@ -337,7 +357,6 @@ def _once(site: Path, dry_run: bool, now: float | None) -> list[dict]:
             decisions.append({"t": float(call["epoch"]), "action": "skip", "reason": "quiet"})
         return _print(decisions)
     cursor = last
-    off = (site / hi.OFF_FLAG).exists()
     for i, call in enumerate(calls):
         call_t = float(call["epoch"])
         call_text = str(call.get("text") or "")

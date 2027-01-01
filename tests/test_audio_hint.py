@@ -330,3 +330,22 @@ def test_selftest_window_matches_segments_overlapping_its_interval(tmp_path):
     assert ah.selftest_window(tmp_path, 1029) is None
     (ah.out_dir(tmp_path) / ah.SELFTEST_WINDOW).write_text('{"id":"","since":1,"until":2}')
     assert ah.selftest_window(tmp_path, 2) is None
+
+
+def test_chain_if_confirm_pending_chains_only_while_the_confirmation_is_fresh(tmp_path, monkeypatch):
+    import os
+    import time
+    ah = load()
+    site = tmp_path
+    launched = []
+    monkeypatch.setattr(ah, "chain_call_watcher", lambda s: launched.append(s))
+    pending = ah.out_dir(site) / "pending-confirm.json"
+    now = time.time()
+    assert ah.chain_if_confirm_pending(site, now=now) is False
+    pending.write_text("{}\n", encoding="utf-8")
+    os.utime(pending, (now - 10, now - 10))
+    assert ah.chain_if_confirm_pending(site, now=now) is True
+    assert launched == [site]
+    os.utime(pending, (now - 181, now - 181))
+    assert ah.chain_if_confirm_pending(site, now=now) is False
+    assert launched == [site]

@@ -494,6 +494,28 @@ def chain_call_watcher(site: Path) -> None:
         print(f"call-watcher not started: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
 
 
+CONFIRM_PENDING_S = 180.0  # household_intent.PENDING_TTL_S: how long a spoken confirmation waits
+
+
+def chain_if_confirm_pending(site: Path, now: float | None = None) -> bool:
+    """Chain one watcher pass while a spoken long_lived confirmation is fresh.
+
+    The room's answer "да"/"нет" usually carries no wake name, so its row is NO_HINT and the
+    listener's HINT-row chain never runs; without this the watcher would not see the answer
+    before the confirmation expires. Freshness is the pending file's mtime — no JSON parsing
+    here; the watcher itself validates and clears the file.
+    """
+    path = out_dir(site) / "pending-confirm.json"
+    try:
+        age = (time.time() if now is None else now) - path.stat().st_mtime
+    except OSError:
+        return False
+    if not (0.0 <= age <= CONFIRM_PENDING_S):
+        return False
+    chain_call_watcher(site)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)

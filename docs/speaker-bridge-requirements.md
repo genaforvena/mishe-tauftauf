@@ -2565,3 +2565,28 @@ across a retry deadline.
   from the listener and the last `HINT` was 04:55:31Z, so no real call has
   reached System 1 since the pin moved. The initiative checks stay open until
   real calls arrive; the router has not been judged on a real call.
+
+2027-01-01 06:35-07:00Z (speaker, inbox wake): a spoken `long_lived` confirmation
+now accepts a bare «да»/«нет» answer, not only one that repeats Mishe's name.
+- Cause: after the watcher spoke the confirmation and saved `pending-confirm.json`
+  (180 s TTL), the next pass only treated rows containing Mishe's name as calls,
+  and the listener only chained the watcher on a `HINT` row (a row with a wake
+  word). A natural far-field answer «да» with no name produced no `HINT`, no
+  watcher pass, and the pending task silently expired; the unit test only
+  exercised «миша, да». Reproduced in a `/var/tmp` site: confirm stored the
+  pending file, then a «да» row at +10 s and a pass at +20 s returned no
+  decision, left the pending file in place and sent no wake.
+- Change: `tools/household_call_watcher.py` treats the first clear yes/no room row
+  after the confirmation (outside Mishe's own spoken spans, before any named call
+  in the same batch) as the pending answer; `tools/audio_hint.py:chain_if_confirm_pending`
+  chains one watcher pass on ordinary room speech while the pending file is fresh
+  (mtime within 180 s — no JSON parsing there); `tools/audio_listener.py` calls it
+  for `NO_HINT`/`SPOT_UNCONFIRMED` rows only. A clear «нет» declines silently with
+  no model call, as the named «миша, нет» already did.
+- Tests: `tests/test_household_call_watcher.py` two new cases (bare yes wakes with
+  the task; bare no declines silently without a model), `tests/test_audio_hint.py`
+  one new case (chains only while fresh), `tests/test_audio_listener.py` one new
+  case (plain room speech chains only while a confirmation is pending);
+  `tests/test_household_call_watcher.py tests/test_household_intent.py
+  tests/test_audio_hint.py tests/test_audio_listener.py`: 166 passed, 2 skipped;
+  `tools/check_parsing.py` PASS. Takes effect when delivery moves the pin.

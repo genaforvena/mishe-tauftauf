@@ -520,3 +520,49 @@ def test_intent_off_switch_restores_the_full_wake_without_the_model(tmp_path, mo
     assert out[-1]["action"] == "wake-speaker" and acks == [(NOW - 5, False)]
     assert called == [] and len(calls) == 1
     assert not (site / cw.hi.LOG_PATH).exists()
+
+
+def test_a_bare_spoken_yes_after_long_lived_confirmation_resolves_the_pending_task(tmp_path, monkeypatch):
+    """The room often answers just "да" without the wake name; the pending task must still wake."""
+    import json
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    said = []
+    monkeypatch.setattr(resp, "speak",
+                        lambda text, lang, site_, target=None: said.append(text) or (0, "bose"))
+    out_json = json.dumps({"intent": "long_lived", "task": "новая Mishe-plant в гараже",
+                           "reply": "Понял: новая Mishe-plant в гараже. Запускать?", "confidence": 0.8})
+    model_calls = []
+    monkeypatch.setattr(cw.hi, "_claude_runner",
+                        lambda p, timeout=9.0: model_calls.append(1) or (0, out_json, 1.2))
+    tau.accept(site, NOW - 5, "миша, давай вырастим новый росток", "")
+    assert cw.once(site, now=NOW)[-1]["action"] == "confirm"
+    assert (site / cw.hi.PENDING_PATH).exists()
+    tau.accept(site, NOW + 10, "да", "")
+    out = cw.once(site, now=NOW + 20)
+    assert out[-1]["action"] == "wake-speaker" and acks == [(NOW + 10, False)]
+    assert len(model_calls) == 1
+    message = calls[-1][1]["input"]
+    assert "the room confirmed aloud" in message and "новая Mishe-plant в гараже" in message
+    assert not (site / cw.hi.PENDING_PATH).exists()
+
+
+def test_a_bare_spoken_no_after_long_lived_confirmation_declines_without_a_model(tmp_path, monkeypatch):
+    import json
+    site, calls, acks = _site(tmp_path, monkeypatch)
+    cw.once(site, now=NOW - 60)
+    monkeypatch.setattr(resp, "speak", lambda text, lang, site_, target=None: (0, "bose"))
+    out_json = json.dumps({"intent": "long_lived", "task": "новая Mishe-plant в гараже",
+                           "reply": "Понял: новая Mishe-plant в гараже. Запускать?", "confidence": 0.8})
+    model_calls = []
+    monkeypatch.setattr(cw.hi, "_claude_runner",
+                        lambda p, timeout=9.0: model_calls.append(1) or (0, out_json, 1.2))
+    tau.accept(site, NOW - 5, "миша, давай вырастим новый росток", "")
+    assert cw.once(site, now=NOW)[-1]["action"] == "confirm"
+    tau.accept(site, NOW + 10, "нет", "")
+    out = cw.once(site, now=NOW + 20)
+    assert out[-1] == {"t": NOW + 10, "action": "silent", "intent": "nothing"}
+    assert calls == [] and len(model_calls) == 1
+    assert not (site / cw.hi.PENDING_PATH).exists()
+    rows = [json.loads(x) for x in (site / cw.hi.LOG_PATH).read_text(encoding="utf-8").splitlines()]
+    assert rows[-1]["why"] == "declined long_lived" and rows[-1]["call_t"] == round(NOW + 10, 3)
