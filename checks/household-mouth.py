@@ -169,35 +169,8 @@ def _reached_speaker(home: Path, heard: dict | None) -> str | None:
     return None
 
 
-def _watcher_silence(home: Path, heard: dict | None) -> dict | None:
-    """The call watcher's own ``silent`` decision for this heard call, or None.
-
-    The watcher logs its System 1 verdict on every call it classifies (``action`` silent with an
-    ``intent``), keyed by the call's time. A call it judged needs no line is a decision, not a
-    broken call path: 2027-01-01 14:18Z the room was heard, the watcher logged silent/nothing
-    and the check still said "check the call path".
-    """
-    if heard is None:
-        return None
-    try:
-        lines = (home / "spatial" / "work" / "household" / "call-watcher.log").read_text(
-            encoding="utf-8").splitlines()
-    except OSError:
-        return None
-    for line in reversed(lines[-400:]):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if (isinstance(row, dict) and row.get("action") == "silent"
-                and abs(float(row.get("t") or 0) - heard["t"]) < 0.05):
-            return row
-    return None
-
-
 def _last_line_note(last: dict | None, now: float, window_s: float,
-                    heard: dict | None = None, reached: str | None = None,
-                    silent: dict | None = None) -> str:
+                    heard: dict | None = None, reached: str | None = None) -> str:
     """Why there is no line in the window, without making a quiet room look like a dead mouth.
 
     Quiet is UNKNOWN because nothing was spoken for the check to judge, not because the
@@ -232,11 +205,6 @@ def _last_line_note(last: dict | None, now: float, window_s: float,
                 f"({_age_text(age)}) and the call reached the speaker mind "
                 f"(wake-speaker entry {reached}); no line followed after the reply window, "
                 "not a call-path fault")
-    if silent is not None:
-        intent = str(silent.get("intent") or "nothing")
-        return (f"{tail} but the room was heard at {_when_text(heard['t'], now)} "
-                f"({_age_text(now - heard['t'])}) and the call watcher chose no line "
-                f"(intent {intent}); a judged silence, not a call-path fault")
     return (f"{tail} but the room was heard at {_when_text(heard['t'], now)} "
             f"({_age_text(now - heard['t'])}) and nothing was spoken back: check the call "
             "path (listener to call watcher to mouth), not the room")
@@ -298,9 +266,7 @@ def measure(home: Path, now: float | None = None, window_s: float = WINDOW_S) ->
         talk = _talk_rows(home, now) or []
         heard = max((r for r in talk if r["t"] >= now - window_s), key=lambda r: r["t"], default=None)
         reached = _reached_speaker(home, heard)
-        silent = _watcher_silence(home, heard) if reached is None else None
-        reading.update(verdict=UNKNOWN,
-                       why=_last_line_note(last, now, window_s, heard, reached, silent))
+        reading.update(verdict=UNKNOWN, why=_last_line_note(last, now, window_s, heard, reached))
         return reading
     on_bose = sum(1 for r in spoken if r["target"] == "bose")
     on_note3 = len(spoken) - on_bose
