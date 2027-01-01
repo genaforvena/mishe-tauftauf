@@ -11031,3 +11031,116 @@ No code changed. Next measured question remains structural/open: the
 10.358 delivery-mechanism gap (rebuild non-component path-dependents on pin
 promotion) needs a strong-path design (fresh review + deterministic
 activation/revert/reapply), not a hot-path micro-optimization.
+
+### 10.360 10.358 delivery-gap repair design: refresh non-component Rust installs on pin delivery (2027-01-01)
+
+The 10.358 gap is now mapped to exact code. No implementation this wake; this
+section is the strong-path design a fresh reviewer can accept or reject.
+
+Current live evidence (2027-01-01 08:08Z): pin `ae3316140`; install records
+`mishe-snapshot` and `mishe-role-view` name `97c8bcda90d1`, the four other
+non-component installs (`mishe-unit-paths`, `mishe-signal-sample`,
+`mishe-systemd-show`, `mishe-cgroup-counters`) name `3ff697fce4bf`, and the
+four component installs (`mishe-records`, `mishe-tape`, `mishe-tape-facts`,
+`mishe-network-probe`) name their own promotion shas. `rust-measurement` is
+GREEN only because no crate source root changed between those install shas
+and the pin. `rust/mishe-role-view/Cargo.toml` path-links `../mishe-records`;
+`rust/mishe-snapshot/Cargo.toml` path-links `../mishe-records` and
+`../mishe-tape`, so the next records or tape edit reproduces 10.358.
+
+Why nothing rebuilds the dependents today:
+- `tools/delivery_check.py::main` builds every crate under `rust/` from the
+  release tree into the shared cargo cache (`build_cache(root, home)`), but
+  exports the binaries only to the test suite as `MISHE_*_BIN`. It never
+  installs anything into `$SITE_HOME/bin`.
+- `src/mishe_tauftauf/release_promotion.py::_promote` runs that check
+  (`cwd=source`), then `activate()`/`point()` moves the pin, then the observe
+  probe runs, then the record becomes `delivered`. `revert()` restores config
+  snapshots and moves the pin back. Neither activation nor revert touches
+  `$SITE_HOME/bin` or its install records.
+- `src/mishe_tauftauf/components.py::promote` builds and installs only
+  `rust/NAME` and its site install; by rule 1 (`docs/component-deploy.md`) it
+  must not install over a component-managed name, and it does not rebuild
+  path-dependent non-component crates.
+- The only remaining install path is manual:
+  `tools/install-rust-binaries.sh` builds all crates from checkout `HEAD` and
+  writes `$SITE_HOME/bin/NAME` plus `NAME.install.json` with
+  `source_commit=HEAD` (skipping component-managed names).
+- Detector: `checks/rust-measurement.py::binary_provenance` compares each
+  non-component install's `source_commit` with the release pin and
+  `_source_drift` diffs `crate_source_roots` (own crate plus transitive
+  `path =` dependencies) between install and pin; any difference makes
+  `rust-measurement` RED. Component binaries are compared against their own
+  promoted component sha instead (`install_commit != component_sha`).
+
+Proposed repair (delivery-mechanism change; strong path):
+1. Trigger point: `release_promotion._promote`, inside the existing delivery
+   lock/activation hold, after a GREEN check and before the observe probe, so
+   the probe and all future consumers see the refreshed binaries. No cargo
+   build in this step: consume the binaries the check just built in
+   `build_cache(source, home) / crate / release / binary`, checking the file
+   exists and is ELF (the same fail-closed test as `delivery_check.is_elf`).
+2. New helper (e.g. `src/mishe_tauftauf/site_binaries.py`) with
+   `refresh_dependents(home, source, sha)`:
+   - Derive crate `(crate_dir, binary)` pairs from the release tree's
+     `rust/*/Cargo.toml` via `release_boundary.crate_binaries` (same source of
+     truth as `delivery_check.binaries`, avoiding a fourth hard-coded map;
+     `CRATES` in `checks/rust-measurement.py` and the list in
+     `tools/install-rust-binaries.sh` remain the detector/legacy script and
+     must agree — a test pins that they do).
+   - Skip any binary whose `components/NAME/current` exists (component rule 1).
+   - Skip when `NAME.install.json` is absent or its `source_commit == sha`.
+   - Reuse `_source_drift` semantics (own crate + transitive path deps differ
+     between installed `source_commit` and `sha`); only then install.
+     Unreadable record/source is a failure to the promotion, not a silent
+     skip (UNKNOWN must not read as GREEN).
+   - Back up the old `bin/NAME` and `bin/NAME.install.json` to
+     `bin/NAME.prev-<ts>` and `bin/NAME.install.json.prev-<ts>` (same
+     convention as `components.install_to_site` and
+     `tools/install-rust-binaries.sh`), install atomically (tmp beside target
+     + `os.replace`), and write the record with `sha256`, `source_commit=sha`,
+     `source_dirty=false`, `installed_by="release promote"`. Record
+     `before`/`after` sha256 and backup paths in the release record so revert
+     is deterministic.
+3. Rollback/revert: an observe failure after activation restores the
+   recorded backups together with the config restore; `revert(home, id)`
+   restores them before/with `point(home, old)`, refusing if the current
+   `bin/NAME` or record no longer matches the digest the activation wrote
+   (same fail-closed rule as changed consumer configuration). Reapply of the
+   same sha refreshes again.
+4. Detector unchanged and not narrowed: `binary_provenance` stays the
+   independent check; skipped refresh still turns `rust-measurement` RED.
+   The release record also stores a post-refresh `provenance` snapshot so a
+   delivery that refreshes nothing is visible in evidence.
+
+Deterministic checks the strong patch must carry (fresh reviewer who did not
+author the change, plus activation/revert/reapply evidence in the strong
+patch record):
+- Unit tests for `refresh_dependents`: changed path-dependency triggers
+  install; unchanged source and component-managed names are skipped; missing
+  cache binary fails; backup + atomic record fields; unreadable install
+  record fails closed.
+- `tests/test_release_promotion.py` activation test on a temp site: delivery
+  from A to B whose crate source changed installs the check-built binary and
+  record (source_commit=B); a failing observe probe restores the previous
+  bytes and record; a normal revert restores them; re-promoting the same sha
+  refreshes again.
+- Controlled detector failure in `tests/test_rust_measurement.py`: with the
+  refresh skipped, `binary_provenance` reports drift naming the binary;
+  with it run, the same site is GREEN. Missing/stale cache stays UNKNOWN/RED.
+- Live exercise before/after on a temp site cannot replace the live
+  observation: after the first real delivery under the new mechanism, check
+  `binary_provenance` on the live pin and that the installed `source_commit`
+  equals the pin sha for the refreshed binaries.
+
+Scope limits: component binaries (`mishe-records`, `mishe-tape`,
+`mishe-tape-facts`, `mishe-network-probe`) keep their own promotion path and
+are excluded by rule 1; if a component's source changes in a commit, its
+promotion still must happen separately (existing `components` duty and
+`binary_provenance` component branch). The pin delivery refresh covers only
+the non-component binaries that path-depend on the changed crate. That
+component-lag window is a separate question, not part of this patch.
+
+Resolver: rust-plan author; detector: `rust-measurement` (drift) and the
+release record `provenance` field; recurrence interval: every pin delivery
+and the rust-measurement producer run (1800 s bound).
