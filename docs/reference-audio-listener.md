@@ -262,7 +262,7 @@ talks to an ordinary Mishe mind, with no speaker-specific persona setting (opera
 2026-12-21). There is no persistent proxy service, proxy inbox/status/config, or background
 worker queue:
 the mind does longer work in its own session and speaks every line it wants heard through the
-mouth (`.venv/bin/python tools/household_responder.py speak --site <SITE_HOME> --text "..."
+mouth (`python3 tools/household_responder.py speak --site <SITE_HOME> --text "..."
 --lang ru|en`), which obeys the same quiet flags, speaking lock and Bose/Note3 fallback. Its
 assistant text is not streamed to the speaker automatically; the charter instructs it to call
 the mouth. The interactive session ends when the engine's turn ends; a wake that called
