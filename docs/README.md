@@ -1,9 +1,10 @@
 # Documentation
 
 The book behind the [README](../README.md). New here? Read the README's
-["The few words you need" table](../README.md#the-few-words-you-need) first — it defines the six
-words the rest of this book uses. Start with the first row below if you are setting up; the
-second row is for reaching the owner's other home machines once a plant runs.
+["The few words you need" table](../README.md#the-few-words-you-need) first — it defines the
+words the rest of this book uses. To set up or operate a plant, start with
+[Getting started](getting-started.md); [Mesh](mesh.md) explains the culture, and
+[Home network](home-network.md) how to reach the owner's other home machines.
 
 | You want to… | Read |
 | --- | --- |
