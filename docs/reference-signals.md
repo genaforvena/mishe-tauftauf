@@ -52,7 +52,9 @@ The built-in signals are easy to misread from their names alone:
   deterministic System 0 rules cannot settle) for changes to source, tools or duties. While fresh budget
   evidence shows the RouterAI decision rung unfunded (balance below 0.1), the System 1 reading is held: it
   is not refreshed, ages out to UNKNOWN, and the first funded run wakes System 1 once with the newest code
-  commit; missing or stale budget evidence publishes normally. The exact routing rules, and what each System level is, are in
+  commit; missing or stale budget evidence publishes normally. `signal-coverage` does not call that aged
+  held reading a missed cadence: with fresh budget evidence below the minimum it counts the reading OK with a
+  note; missing or non-fresh budget keeps it RED. The exact routing rules, and what each System level is, are in
   [Decision rungs](decision-rungs.md). A failed read is UNKNOWN with its cause, never GREEN.
 - `silent-sources` names every declared source that went quiet: a registered signal or generated
   `mishe-*` unit whose last observation or journal activity is older than its bound (a signal's
