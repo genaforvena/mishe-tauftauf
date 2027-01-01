@@ -196,8 +196,8 @@ so this check does not wake the owner and defeat the damping that answer asked f
 When no subscriber is registered, any role's wake counts for this measurement only;
 counting it does not subscribe the role or route the original signal to it.
 
-A RED or UNKNOWN from `signal-coverage` itself wakes its resolver, steward, and health (its other
-subscriber). An ignored reading is aged from
+A RED or UNKNOWN from `signal-coverage` itself wakes its registered subscribers, steward and
+health (both listed in the signal registry). An ignored reading is aged from
 the turn of its RED/UNKNOWN run, not from the newest re-observation: a live producer
 that keeps declaring its input UNKNOWN refreshes its observed time but does not reset
 the bound. A lapsed known disposition whose resolver's wake already started and is
