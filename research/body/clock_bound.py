@@ -1207,6 +1207,57 @@ def _windows_by_bytes(rows: list[Row], position: int, count: int,
     return matches
 
 
+def _exact_agreement_run(rows: list[Row], receipts: list[Receipt],
+                         receipt_index: int, position: int,
+                         prefix: Sequence[int]) -> tuple[int, bool]:
+    """How many receipts before ``receipt_index`` agree exactly from position.
+
+    Walks backward over the receipts immediately before the repaired one,
+    stopping at the first receipt whose count window does not sum to its byte
+    witness (and is not an adjacent swapped pair).  Returns the number of
+    receipts that agreed and whether the history was exhausted (``j < 0``).
+
+    This is the cheap local test that separates a candidate window the
+    journal actually supports from one that merely happens to have the same
+    byte sum: in the redmi10 retry/replay clusters dozens of windows fit a
+    damaged receipt's bytes, and the true window agrees with hundreds or
+    thousands of receipts while every decoy breaks within a few.
+    """
+    j = receipt_index - 1
+    pos = position
+    run = 0
+    while j >= 0:
+        receipt = receipts[j]
+        count = receipt.records
+        if count <= 0:
+            j -= 1
+            continue
+        if pos - count < 0:
+            return run, False
+        want = receipt.byte_count
+        if want is None or prefix[pos] - prefix[pos - count] == want:
+            pos -= count
+            j -= 1
+            run += 1
+            continue
+        if j >= 1:
+            previous = receipts[j - 1]
+            previous_count = previous.records
+            previous_want = previous.byte_count
+            if (previous_count > 0 and previous_want is not None
+                    and pos - count - previous_count >= 0
+                    and prefix[pos] - prefix[pos - previous_count]
+                    == previous_want
+                    and prefix[pos - previous_count]
+                    - prefix[pos - previous_count - count] == want):
+                pos -= previous_count + count
+                j -= 2
+                run += 2
+                continue
+        return run, False
+    return run, True
+
+
 def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
                               receipt_index: int, candidates: list[tuple[int, int]],
                               prefix: Sequence[int] | None = None,
@@ -1221,20 +1272,38 @@ def _unique_consistent_window(rows: list[Row], receipts: list[Receipt],
     right one if the receipts around it still agree with their own byte
     witnesses when the walk resumes from it.
 
-    That test is what turns an ambiguous witness into a decidable one, and it
-    is available precisely because the damage is local: one lost receipt
-    cannot be placed by itself, but it can be placed by what its neighbours
-    still agree on.  On the live lane, four windows fit the damaged receipt's
-    bytes and row count, and exactly one of them leaves the rest of the
-    journal consistent.
+    The first test is a bounded local lookahead: how many receipts before the
+    damaged one agree exactly from the candidate's start (with adjacent
+    swaps accepted).  A candidate that is uniquely longest is the one the
+    journal supports.  This is cheap and decisive on the redmi10 replay
+    clusters, where the true window agrees for hundreds or thousands of
+    receipts while every byte-matching decoy breaks within a few.
 
-    If no candidate leaves the rest of the journal consistent, the answer is
-    ``None``: the pairing is left as the count says, and the contradiction is
-    reported rather than resolved by a guess.
+    When no candidate has a positive unique lead (for example a lane with
+    two lost-receipt gaps next to each other, where even the right window
+    breaks immediately at the older gap), the full recursive consistency
+    walk (:func:`_walk_is_consistent`) decides as before.  If it too leaves
+    zero or several candidates consistent, the answer is ``None``: the
+    pairing is left as the count says, and the contradiction is reported
+    rather than resolved by a guess.
 
     ``memo`` and ``counts`` are :func:`pair_lane`'s per-lane walk memo and
     cumulative receipt counts; they let the candidate walks share verdicts.
     """
+    if prefix is None:
+        prefix = body_bytes_prefix(rows)
+    scored = [(start, end,
+               *_exact_agreement_run(rows, receipts, receipt_index, start,
+                                     prefix))
+              for start, end in candidates]
+    best = max((run for _start, _end, run, _done in scored), default=0)
+    if best > 0:
+        top = [(start, end) for start, end, run, _done in scored
+               if run == best]
+        if len(top) == 1:
+            return top[0]
+        # Several candidates agree equally long: do not guess, let the full
+        # consistency walk decide.
     consistent = []
     for start, end in candidates:
         if _walk_is_consistent(rows, receipts, receipt_index, start,
