@@ -9,3 +9,11 @@ task:
 # iceman-contributor-free: 20 of 100 probe calls rejected with the label on, 0 of 100 off.
 tools:
   intentTracing: false
+# Nemotron's anchored (hashline) edits failed 126 of 212 calls in 24 h (2027-01-01 model-missteps):
+# 26 "payload line has no preceding hunk header" and about 50 "input must begin with [PATH#HASH]",
+# i.e. it writes PUT/CUT lines without the header. Replace mode (old text -> new text) takes that
+# format instead. Match is a substring of the model id. Prediction: nemotron edit failures fall
+# below the 15% limit in the next 24 h; if not, delete this entry.
+edit:
+  modelVariants:
+    nemotron: replace
