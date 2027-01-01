@@ -515,6 +515,9 @@ def publish(repo, home, unit_dir, *, now: float | None = None) -> dict:
     # what says which plant burns.  Kept under its own key so a reader can tell the dead
     # database (by_plant) from the live streams (wake_usage) instead of summing them blindly.
     usage["wake_usage"] = wake_usage(now, unit_dir=unit_dir)
+    # The stats.db column is frozen, so the 24 h figure the view shows comes from the wake
+    # streams too (same reader, 24 h window), under its own key beside the 1 h one.
+    usage["wake_usage_24h"] = wake_usage(now, hours=24, unit_dir=unit_dir)
     # Also keep the local copy: the budget view formats this file, and the local engine/budget.json
     # is written by the budget producer, which never computes per-plant usage.
     try:
