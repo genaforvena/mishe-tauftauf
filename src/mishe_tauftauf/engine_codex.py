@@ -18,7 +18,7 @@ from pathlib import Path
 from . import claude_error_text, codex_text, engine_process
 from .engine_omp import is_quota_error, is_rate_limit_error
 from .model_policy import refuse_banned_model
-from .engine_errors import EngineExhausted, EngineRateLimited, EngineRejected
+from .engine_errors import EngineAuthDead, EngineExhausted, EngineRateLimited, EngineRejected
 
 SANDBOX = "danger-full-access"
 """Sandbox passed as ``-s``: the operator's decision (2026-11-18); workspace-write was too narrow for minds."""
@@ -34,6 +34,12 @@ ERROR_EVENT_TYPES = frozenset({"error", "turn.failed"})
 
 # The ChatGPT-account refusal for a model name the account cannot use (measured 2026-11-15).
 UNSUPPORTED_MARKERS = ("is not supported when using codex with a chatgpt account", "model is not supported")
+
+# Plain-text auth errors codex prints when it cannot authenticate are not JSONL
+# events, so refused_before_effect sees none. Scanning raw output lets the router
+# cool codex-a and fall through to the next candidate instead of killing the role.
+# The decode lives in codex_text.raw_auth_error (external text boundary).
+AUTH_MARKERS = ("not logged in", "codex login", "CODEX_API_KEY")
 
 
 def command(model: str, cwd: Path, sandbox: str = SANDBOX, thinking: str | None = None) -> list[str]:
@@ -164,6 +170,9 @@ class CodexEngine:
             first_event=lambda: saw_provider_output(stream), first_output_s=FIRST_OUTPUT_S,
             on_first_output=lambda s: setattr(self, "first_output_s", s))
         error = refused_before_effect(stream) if code != 0 else None
+        raw_auth = codex_text.raw_auth_error(stream, AUTH_MARKERS)
+        if raw_auth is not None:
+            raise EngineAuthDead(f"codex not authenticated before any tool call: {raw_auth}")
         if error is not None and is_quota_error(error):
             # The refusal still names the window that reopens: record it before raising so the
             # router cools the account to the provider's reset, not the flat default (same as spent_quota).

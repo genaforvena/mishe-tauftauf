@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 
 def parse_timestamp(stamp) -> float | None:
@@ -89,3 +90,24 @@ def error_message(event: dict) -> str | None:
     if not isinstance(text, str) or not text:
         text = event.get("message")
     return text if isinstance(text, str) and text else None
+
+
+def raw_auth_error(stream: Path, markers: tuple[str, ...]) -> str | None:
+    """A plain-text auth error codex printed, else None.
+
+    Codex's login failure is not a JSONL event, so refused_before_effect misses it.
+    Scan raw output line by line; every line read here is external text so the decode
+    lives at this boundary and callers never parse.
+    """
+    if not stream.is_file():
+        return None
+    try:
+        with stream.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                low = line.lower()
+                for marker in markers:
+                    if marker in low:
+                        return line.rstrip("\n")
+    except OSError:
+        return None
+    return None
