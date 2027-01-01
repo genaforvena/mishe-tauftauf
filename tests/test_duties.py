@@ -412,3 +412,27 @@ def test_sibling_plant_reads_its_own_duties_and_scripts_not_main_pin(tmp_path):
     found = duties.declared(site, home, source=site)
     assert found[0]["command"][1] == str(site / "checks" / "queue-state.py")
     assert found[0]["command"][-1] == str(site)
+
+
+def test_signal_coverage_runs_the_pinned_check_in_a_sibling_plant(tmp_path):
+    """A sibling's seed checks/signal-coverage.py is stale; the generated duty must run the pin's copy.
+
+    finest-tunes' manifest names ``{home}/../checks/signal-coverage.py`` (a 589-line seed copy)
+    and every run hit the 120 s EngineTimeout while the pinned release's copy takes about 5.5 s.
+    Without a pin the word keeps resolving to the checkout.
+    """
+    import json
+    from mishe_tauftauf import duties
+    repo = tmp_path / "sibling"; repo.mkdir()
+    (repo / "checks").mkdir(); (repo / "checks" / "signal-coverage.py").write_text("# seed\n")
+    declaration = dict(name="signal-coverage", every=900, timeout=120, max_age=3600, resolver="steward",
+                       command=["{python}", "{home}/../checks/signal-coverage.py", "--home", "{home}"])
+    (repo / "duties.json").write_text(json.dumps(dict(duties=[declaration])))
+    home = repo / ".mishe-tauftauf"; home.mkdir()
+    found = duties.declared(repo, home, source=repo)
+    assert Path(found[0]["command"][1]).resolve() == (repo / "checks" / "signal-coverage.py").resolve()
+    pinned = home / "runtime" / "current" / "checks"; pinned.mkdir(parents=True)
+    (pinned / "signal-coverage.py").write_text("# pinned\n")
+    found = duties.declared(repo, home, source=repo)
+    assert found[0]["command"][1] == str(home / "runtime" / "current" / "checks" / "signal-coverage.py")
+    assert found[0]["command"][-2:] == ["--home", str(home)]

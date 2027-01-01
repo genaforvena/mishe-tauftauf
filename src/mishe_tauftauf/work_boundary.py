@@ -54,6 +54,15 @@ def _same_git_repo(a, b):
 
 
 def duty_word(word, *, home, repo, source, python):
+    # signal-coverage is Mishe's own observer. A sibling plant's checkout carries a seed copy of it
+    # (finest-tunes: 589 lines, each run EngineTimeout at 120 s on 2026-12-15 to 2027-01-01) while the
+    # pinned release carries the live one (1089 lines, about 5.5 s). Every plant therefore runs the
+    # pinned copy; other scripts of the same name keep resolving in their own checkout (rtail's
+    # queue-state.py). Without a pin, the word resolves as before.
+    if word.endswith("checks/signal-coverage.py"):
+        pinned = Path(home) / "runtime" / "current" / "checks" / "signal-coverage.py"
+        if pinned.is_file():
+            return str(pinned)
     # Executable repository paths come from the committed release through the
     # site's runtime/current pin link, so a pin move takes effect on the next
     # timer tick without rewriting ~112 producer units and re-arming every
