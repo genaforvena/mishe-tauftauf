@@ -60,7 +60,7 @@ the talk around it) to the `speaker` mind as a DM on the plant's chat tape
 (`mishe append --source household-talk`), which touches its inbox and wakes it like any other
 role. Every decision (call time, intent, action, model, latency) is appended to
 `spatial/work/household/intent.jsonl`; later right/wrong verdicts use
-`python tools/household_intent.py verdict --call-t EPOCH --right yes|no`. Creating
+`python3 tools/household_intent.py verdict --call-t EPOCH --right yes|no`. Creating
 `spatial/work/household/intent.off` is the reversible off switch: turns off System 1 and
 restores the unconditional ack and wake. "Names Mishe" is `household_text.names_mishe`: the wake words in
 `hint_vocabulary.json` (Cyrillic ones of four letters or more also at the end of a word,
