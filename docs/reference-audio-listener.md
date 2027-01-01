@@ -166,8 +166,14 @@ sender as row 4.6.
 `pw-record` and restores `a2dp-sink`), verified live at 14:37Z; the later reaper-race and
 zero-byte probe fixes landed in gbt main `35ccb5c` and the hub was reinstalled at 15:15Z.
 `audio_listener.py listen --capture-fifo PATH` reads the bridge FIFO through `cat` when
-the FIFO exists and gbt's `stream-status` is fresh (≤15 s), otherwise it falls back to
-`--device`. Even with a fresh bridge, a FIFO whose own recent segments are at floor level
+the FIFO exists and gbt's `stream-status` is fresh (≤15 s), its speaker link is connected
+and the status does not say `capture_flowing: false` or name a `capture_error` (older
+status files without those fields keep the link-only rule), otherwise it falls back to
+`--device`. Since 2026-01-01 05:45Z: with the capture profile restore failing, the bridge
+reported `capture_flowing: false` while the link stayed connected; choosing that FIFO read
+silence until the floor hold abandoned it to the camera, and the `gbt-capture-health`
+detector caught the listener holding an unhealthy FIFO. Even with a fresh bridge, a FIFO
+whose own recent segments are at floor level
 (share at or below RMS 200 reaching `LOW_LEVEL_SHARE` once `FLOOR_HOLD_S`, 60 s of
 FIFO-captured audio, has accumulated — the FIFO's floor and share in the status LOW
 rule; the camera's own status floor is RMS 120) is not abandoned on level alone: the

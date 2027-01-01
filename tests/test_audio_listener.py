@@ -1543,7 +1543,16 @@ def test_gbt_capture_ready_falls_back_to_camera_when_the_speaker_link_is_down(tm
     status.write_text(json.dumps({"link": "connected", "link_fresh": True,
                                   "capture_flowing": False}))
     now = status.stat().st_mtime + 1
+    assert al.gbt_capture_ready(fifo, status, now) is False
+    status.write_text(json.dumps({"link": "connected", "link_fresh": True,
+                                  "capture_flowing": True}))
+    now = status.stat().st_mtime + 1
     assert al.gbt_capture_ready(fifo, status, now) is True
+    status.write_text(json.dumps({"link": "connected", "link_fresh": True,
+                                  "capture_flowing": True,
+                                  "capture_error": "no_capture_source"}))
+    now = status.stat().st_mtime + 1
+    assert al.gbt_capture_ready(fifo, status, now) is False
     status.write_text(json.dumps({"link": "not-connected", "link_fresh": True,
                                   "speaker_sink": None, "capture_error": "profile_switch_failed"}))
     now = status.stat().st_mtime + 1

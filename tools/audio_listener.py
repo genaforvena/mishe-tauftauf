@@ -1084,8 +1084,12 @@ def gbt_capture_ready(fifo: Path = GBT_CAPTURE_FIFO, status: Path = GBT_STATUS,
     ``not-connected`` and no sink: opening the FIFO then returns EOF at once, and choosing
     it spins the listener in RESTARTING instead of using the camera (2026-12-24 14:52Z:
     the Bose disconnected and the listener captured nothing for ~2 h while the bridge
-    status stayed fresh). A status without a ``link`` word keeps the old existence+age
-    contract for older bridges.
+    status stayed fresh). A status that explicitly says the capture is not flowing (or
+    names a ``capture_error``) is not a usable source either: choosing it reads silence
+    until the floor hold abandons it to the camera (2026-01-01 05:45Z: the capture
+    profile restore failed and the bridge reported ``capture_flowing: false`` while the
+    link stayed connected). A status without a ``link`` word keeps the old existence+age
+    contract for older bridges, and neither capture field is required when absent.
     """
     try:
         if not fifo.exists():
@@ -1097,6 +1101,8 @@ def gbt_capture_ready(fifo: Path = GBT_CAPTURE_FIFO, status: Path = GBT_STATUS,
     except (OSError, ValueError):
         return False
     if not isinstance(doc, dict):
+        return False
+    if doc.get("capture_flowing") is False or doc.get("capture_error"):
         return False
     link = doc.get("link")
     if isinstance(link, str):
