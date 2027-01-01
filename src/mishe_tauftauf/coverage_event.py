@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-DECLARING_DUTIES = frozenset({"signal-coverage", "wake-waste"})
+DECLARING_DUTIES = frozenset({"signal-coverage", "wake-waste", "host-psi-interval"})
 EVENT_MARK = "signal-event: "   # keep in step with checks/signal-coverage.py EVENT_MARK
 
 

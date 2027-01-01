@@ -37,10 +37,15 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import math
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from mishe_tauftauf.coverage_event import EVENT_MARK
 
 OK, RED, UNKNOWN = 0, 2, 3
 
@@ -102,6 +107,16 @@ def _totals(row: dict) -> tuple[int, int] | None:
     return full, some
 
 
+def _event_identity(row: dict) -> str:
+    """Stable identity of the newest hit: its sample tick, never the window's moving count.
+
+    A second interval stall inside the 24 h RED moves this identity, so subscribers wake for the
+    new incident instead of the first hit's RED hiding every later one.
+    """
+    stamp = f"{row['checked_at']:.6f}"
+    return hashlib.sha256(stamp.encode("utf-8")).hexdigest()[:16]
+
+
 def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
     if not rows:
         return UNKNOWN, "no complete rows in the sample file tail"
@@ -157,7 +172,8 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
         return RED, (f"{hit_stamp}: interval memory full {full_pct:.2f}% over {dt:.0f} s "
                      f"reached the {MAX_FULL_PCT:g}% cut while avg60 full was {avg:.2f}% "
                      f"(state {row.get('state', '?')}, interval some {some_pct:.2f}%); "
-                     f"{len(hits)} of {len(intervals)} interval(s) disagree")
+                     f"{len(hits)} of {len(intervals)} interval(s) disagree"
+                     f"\n{EVENT_MARK}{_event_identity(row)}")
     first = time.strftime("%H:%M:%SZ", time.gmtime(intervals[0][0]["checked_at"] - intervals[0][1]))
     last = time.strftime("%H:%M:%SZ", time.gmtime(intervals[-1][0]["checked_at"]))
     return OK, (f"{len(intervals)} interval(s) {first}..{last} from {len(with_totals)} rows "

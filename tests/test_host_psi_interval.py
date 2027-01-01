@@ -179,3 +179,41 @@ def test_cli_exit_codes(tmp_path):
          "--samples", str(path), "--now", str(NOW)],
         capture_output=True, text=True)
     assert result.returncode == 2 and "host-psi-interval: RED" in result.stdout, result.stderr
+
+
+def _event_of(line):
+    from mishe_tauftauf import coverage_event
+    last = line.splitlines()[-1]
+    assert last.startswith(coverage_event.EVENT_MARK), line
+    return last[len(coverage_event.EVENT_MARK):]
+
+
+def test_a_new_hit_moves_the_declared_event_under_the_same_red(tmp_path):
+    """A second stall inside the 24 h RED is a new incident, not hidden by the first."""
+    from mishe_tauftauf import coverage_event
+    rows = series()
+    rows[-1]["observation"]["memory_full_total_us"] += int(0.06 * 137.0 * 1e6)
+    rows[-1]["observation"]["memory_full"] = 2.0
+    code1, line1 = interval.judge(rows, 0, NOW)
+    assert code1 == interval.RED, line1
+    event1 = _event_of(line1)
+
+    shifted = [dict(r, observation=dict(r["observation"])) for r in rows]
+    shifted[-1]["checked_at"] += 1.0
+    code2, line2 = interval.judge(shifted, 0, NOW + 1.0)
+    assert code2 == interval.RED, line2
+    assert _event_of(line2) != event1
+
+    # An older hit added behind the same newest hit leaves the identity unchanged.
+    older = [dict(r, observation=dict(r["observation"])) for r in rows]
+    delta = int(0.06 * 137.0 * 1e6)
+    older[-2]["observation"]["memory_full_total_us"] += delta
+    older[-2]["observation"]["memory_full"] = 2.0
+    older[-1]["observation"]["memory_full_total_us"] += delta
+    code3, line3 = interval.judge(older, 0, NOW)
+    assert code3 == interval.RED, line3
+    assert _event_of(line3) == event1
+
+    detail = tmp_path / "host-psi-interval.detail"
+    detail.write_text(f"host-psi-interval: RED {line1}\n")
+    assert coverage_event.declared_event("host-psi-interval", detail) == event1

@@ -367,9 +367,11 @@ transient stall stays visible for a day and then ages out, instead of holding
 the signal RED for the ~6-day 4096-row tail; the tail is read to bound file I/O,
 not as the judgement window. UNKNOWN when the newest row is stale (`> 600 s`),
 torn, lacks valid totals, or no usable interval exists; a counter reset or a gap
-over 600 s is skipped as missing evidence, never GREEN and never RED. Added
-2026-12-27 after the cumulative totals landed, so the replay is a continuing
-observation rather than a one-off check.
+over 600 s is skipped as missing evidence, never GREEN and never RED. Each RED
+declares an event identity from the newest hit's sample tick, so a new hit under
+an existing 24 h RED moves the revision and wakes subscribers instead of staying
+hidden behind the first hit's RED. Added 2026-12-27 after the cumulative totals
+landed, so the replay is a continuing observation rather than a one-off check.
 
 A memory RED (median or run) instead reads GREEN `neighbour-memory-only
 (<leaf>)` when every hot sample's holders `slices` hint names a non-own
