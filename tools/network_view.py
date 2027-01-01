@@ -2045,6 +2045,10 @@ def devices_line(now=None):
     unknown = False
     for name, result in sorted(devices.items()):
         problem = nb.device_ping_plain_problem(result)
+        # Same device, new address: the DHCP lease moved. It rides the device's own clause (after
+        # the loss and latency, never replacing them) so the pane cut keeps it: a trend appendix
+        # is cut off the live 192-column pane before it is ever read.
+        moved = lease_move_text(name, now)
         if problem:
             if (isinstance(result, dict) and result.get("wifi") == "ASSOCIATED"
                     and not nb.device_ping_steady_answered(result)):
@@ -2085,7 +2089,7 @@ def devices_line(now=None):
                     problem += (f", not answering since "
                                 f"{nb.since_clock(silence_start, now)}"
                                 f" ({covered(now - silence_start)})")
-            problem_parts.append(f"{name} {problem}")  # problems first: with several named devices the pane cut keeps the head clauses, so a silent device must not sit behind healthy ones
+            problem_parts.append(f"{name} {problem}" + (f", {moved}" if moved else ""))  # problems first: with several named devices the pane cut keeps the head clauses, so a silent device must not sit behind healthy ones
             unknown = True
         else:
             # Two shapes on one line: the spaced pass is the latency the device lives on, and the
@@ -2116,6 +2120,8 @@ def devices_line(now=None):
                           f"{result['steady_loss_pct']:.0f}% loss spaced out")
             else:
                 plain += f", {result['loss_pct']:.0f}% loss"
+            if moved:
+                plain += f", {moved}"
             # A lossy device also gets its router place (band and signal): strong signal plus loss
             # is the device's own Wi-Fi, while a weak one is distance, and a device sharing 2.4 GHz
             # is a different story from one alone on 5 GHz. Only when lossy: a healthy device's
@@ -2155,11 +2161,6 @@ def devices_line(now=None):
             day_trend = device_day_trend_text(rows, name, now)
             if day_trend:
                 trends.append(day_trend)
-            # Same device, new address: the DHCP lease moved. A trend clause, not the head, so the
-            # pane cut keeps the loss and latency a reader needs first.
-            moved = lease_move_text(name, now)
-            if moved:
-                trends.append(f"{name} {moved}")
             # A lossy device is the one a reader must see before a healthy one fits in the
             # same narrow row: at 80 columns live 2026-12-22 10:21Z the prefix cut kept
             # android off Wi-Fi and healthy Redmi-10, and hid iPad-Rozalia at 85/75% loss.
@@ -5852,17 +5853,27 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         dict(label_loss=True, short_name=True),
         dict(label_loss=True, include_median=False, short_name=True, short_peer=True),
         dict(label_loss=True, include_median=False, short_name=True),
+        # No band place, short names: the roomiest tier that still keeps each
+        # device's latency and loss, so a lease-move note never has to trade a
+        # healthy device's reading to fit the 192-column pane.
+        dict(label_loss=True, include_median=False, short_name=True, no_place=True, short_peer=True),
+        dict(label_loss=True, include_median=False, short_name=True, no_place=True),
         dict(),
     ]
     prefix = label + ("UNKNOWN: " if unknown else "")
     tiers = [prefix + "; ".join(bare_heads)]
+    spec_tiers = []  # every-device tiers that keep each device's latency and loss (no bare names)
     # A since-bearing twin sits directly before each shorter tier: a roomy pane keeps
     # "left Wi-Fi since HH:MMZ", a narrow one falls back to the same words without it
     # rather than dropping to the bare "silent" tiers.
     for spec in compact_specs:
-        tiers.append(prefix + "; ".join(_compact(h, keep_since=True, **spec) for h in heads))
+        tier = prefix + "; ".join(_compact(h, keep_since=True, **spec) for h in heads)
+        spec_tiers.append(tier)
+        tiers.append(tier)
     for spec in compact_specs:
-        tiers.append(prefix + "; ".join(_compact(h, **spec) for h in heads))
+        tier = prefix + "; ".join(_compact(h, **spec) for h in heads)
+        spec_tiers.append(tier)
+        tiers.append(tier)
     tiers += [
         label + "; ".join(_compact(h, short_problem=True) for h in heads),
         label + ("UNKNOWN: " if unknown else "") + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
@@ -5900,7 +5911,9 @@ def _device_ping_one_row(row, max_cols, suffix=""):
         # and losing the iPad's loss pair to gain the prefix is a worse trade
         # (80-column row iMac silent + Redmi + android + iPad 40/69% loss).
         for spec in compact_specs:
-            tiers.append(label + "; ".join(_compact(h, **spec) for h in heads))
+            tier = label + "; ".join(_compact(h, **spec) for h in heads)
+            spec_tiers.append(tier)
+            tiers.append(tier)
         tiers += [
             label + "; ".join(_compact(h, short_problem=True) for h in heads),
             label + "; ".join(_compact(h, label_loss=True, include_median=False, short_name=True, no_place=True, bare=True) for h in heads),
@@ -5953,19 +5966,33 @@ def _device_ping_one_row(row, max_cols, suffix=""):
     # All-device tiers first (age, then bare marker): naming every device
     # beats a prefix that keeps the age tail (live 2026-12-15 test: a
     # 1-device prefix with "; read 3 min ago" hid iPad's 40/60% loss).
-    def _pick(pool):
+    def _pick(pool, extra=""):
         for marker in (marker_age, " …"):
             for text in pool:
-                if len(text) + len(marker) + len(suffix) <= max_cols:
+                if len(text) + len(extra) + len(marker) + len(suffix) <= max_cols:
                     # Keep the same tier the bare-marker pass would choose (so a
                     # fuller device name is not traded away), and only upgrade
                     # its marker with the shorter age when that fits.
                     if (marker == " …" and marker_age_short
-                            and len(text) + len(marker_age_short) + len(suffix) <= max_cols):
+                            and len(text) + len(extra) + len(marker_age_short) + len(suffix) <= max_cols):
                         marker = marker_age_short
-                    return text + marker + suffix
+                    return text + extra + marker + suffix
         return None
-    picked = _pick(named)
+    # A DHCP lease move is a real diagnosis (a rotated private MAC, a new reservation). It is
+    # part of the device clause, but a compacted row loses it unless reattached: first try the
+    # all-device tiers that keep each device's latency and loss, with the move note appended;
+    # if none fits, keep the plain pick rather than trading a device's reading for the note.
+    move_notes = []
+    for h in heads:
+        m = re.search(r"moved to a new address at ((?:[0-9]{2}-[0-9]{2} )?[0-9]{2}:[0-9]{2}Z)", h)
+        name = _name(h)
+        if m and name:
+            note = f"{name} moved to a new address at {m.group(1)}"
+            if note not in move_notes:
+                move_notes.append(note)
+    move_extra = "".join(f"; {n}" for n in move_notes)
+    move_pool = [t for t in named if t in spec_tiers]
+    picked = (_pick(move_pool, move_extra) if move_extra else None) or _pick(named)
     if picked is not None:
         return picked
     picked = _pick(tiers)

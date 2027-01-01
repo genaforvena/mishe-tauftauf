@@ -4575,3 +4575,58 @@ def test_lease_move_older_than_a_day_is_not_named():
            _lease_row(now - 2 * 86400, "Redmi-10", "192.168.8.210"),
            _lease_row(now - 2 * 86400 + 600, "Redmi-10", "192.168.8.210")]
     assert view.lease_move_text("Redmi-10", now, rows=old) == ""
+
+
+def test_lease_move_is_shown_on_the_live_192_column_device_row(monkeypatch):
+    # The move used to be a trend clause: _fit_pane cuts the DEVICE PING trend appendix
+    # at the live 192-column pane width, so a real move was never visible. It rides the
+    # device clause and survives the compact all-device tiers when the pane has room,
+    # without trading away the other devices' latencies.
+    now = 1_798_842_854.0
+    devices = {
+        "Redmi-10": {"ok": True, "avg_ms": 200, "loss_pct": 0,
+                     "steady_avg_ms": 90, "steady_loss_pct": 0},
+        "android-c8555260fe2d8f99": {"ok": True, "avg_ms": 56, "loss_pct": 0,
+                                     "steady_avg_ms": 40, "steady_loss_pct": 0},
+        "iMac-Rozalia": {"ok": True, "avg_ms": 30, "loss_pct": 0,
+                         "steady_avg_ms": 18, "steady_loss_pct": 0},
+        "iPad-Rozalia": {"ok": True, "avg_ms": 20, "loss_pct": 0,
+                         "steady_avg_ms": 12, "steady_loss_pct": 0},
+    }
+    device_rows = [{"ts": now - 60, "devices": devices}]
+    lease_rows = [_lease_row(now - 3600, "iPad", "192.168.8.201"),
+                  _lease_row(now - 1200, "iPad", "192.168.8.201"),
+                  _lease_row(now - 600, "iPad", "192.168.8.235")]
+    monkeypatch.setattr(view.nb, "read_device_ping_rows", lambda path: device_rows)
+    monkeypatch.setattr(view, "router_rows", lambda: lease_rows)
+    line = view.devices_line(now)
+    assert "moved to a new address at" in line, line
+    assert "192.168" not in line, line
+    row = "  DEVICE PING   " + line + "   (named household devices, read-only pings)"
+    wide = view._fit_pane([row], max_rows=41, max_cols=192)[0]
+    assert "moved to a new address at" in wide, wide
+    assert "192.168" not in wide, wide
+    for latency in ("200 ms", "56 ms", "30 ms"):
+        assert latency in wide, wide
+    # On a narrow 120-column pane the move note yields to the readings instead of
+    # shortening devices down to bare names.
+    narrow = view._fit_pane([row], max_rows=41, max_cols=120)[0]
+    assert "moved to a new address" not in narrow, narrow
+    for latency in ("200 ms", "56 ms", "30 ms"):
+        assert latency in narrow, narrow
+
+
+def test_lease_move_is_shown_for_a_silent_device_on_the_192_column_pane():
+    row = ("  DEVICE PING   UNKNOWN: iMac-Rozalia not answering the LAN (no ARP answer), "
+           "still on Wi-Fi (associated but silent since 22:41Z (1.8 h)), "
+           "moved to a new address at 23:10Z; "
+           "Redmi-10 176 ms burst avg, 95 ms spaced avg, 0% loss; "
+           "android-c8555260fe2d8f99 71 ms burst avg, 45 ms spaced avg, 0% loss; "
+           "iPad-Rozalia 5 ms burst avg, 77 ms spaced avg, 0% loss; "
+           "spaced trend x; day trend y; read 1 min ago")
+    wide = view._fit_pane([row], max_rows=10, max_cols=192)[0]
+    assert "moved to a new address at 23:10Z" in wide, wide
+    assert "UNKNOWN:" in wide and "iMac-Roz…" in wide, wide
+    for latency in ("176 ms", "71 ms", "5 ms"):
+        assert latency in wide, wide
+    assert len(wide) <= 192, wide
