@@ -25,8 +25,10 @@ RETIRED = (
     "tests/test_laya_review.py",
 )
 TRANSPORT = "src/mishe_tauftauf/decision_provider.py"
-ENDPOINT = "/api/v1/systemone"
+ENDPOINT = "/v1/systemone"
 PROTOCOLS = "PROTOCOLS"
+# One protocol, two address prefixes: RouterAI serves it under /api, NVIDIA and local servers do not.
+EXPECTED = frozenset({"systemone", "systemone-v1"})
 
 
 def _protocol_value(tree):
@@ -71,8 +73,8 @@ def evaluate(repo):
                 protocols = _protocol_value(tree)
                 if protocols is None:
                     return 2, "cannot read PROTOCOLS from the transport"
-                if protocols != frozenset({"systemone"}):
-                    return 1, f"transport protocols are {sorted(protocols)!r}, expected ['systemone']"
+                if protocols != EXPECTED:
+                    return 1, f"transport protocols are {sorted(protocols)!r}, expected {sorted(EXPECTED)!r}"
         if endpoint_modules:
             return 1, "another module carries the endpoint: " + ", ".join(endpoint_modules)
         return 0, "retired paths absent; one systemone transport"

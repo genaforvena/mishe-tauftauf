@@ -100,6 +100,15 @@ class ProviderTests(unittest.TestCase):
     def test_loopback_http_is_the_only_plain_http(self):
         self.assertEqual(self.provider(base_url="http://127.0.0.1:8080/").base_url, "http://127.0.0.1:8080")
 
+    def test_each_protocol_posts_to_its_own_path(self):
+        for protocol, path in (("systemone", "/api/v1/systemone"), ("systemone-v1", "/v1/systemone")):
+            with self.subTest(protocol=protocol):
+                fake = _Fake(_answer("q", "alpha", {"alpha": 0.9, "beta": 0.05, "unclear": 0.05}, 0.9))
+                decision = dp.decide(self.provider(protocol=protocol, base_url="https://example.invalid"),
+                                     "q", "pick", "a lookup", CRITERIA, threshold=0.5, post=fake)
+                self.assertEqual(decision.choice, "alpha")
+                self.assertEqual(fake.calls[0][0], "https://example.invalid" + path)
+
     def test_missing_config_is_a_config_error_not_a_default(self):
         with self.assertRaises(dp.ProviderConfigError):
             dp.load_providers(self.root / "absent.json")

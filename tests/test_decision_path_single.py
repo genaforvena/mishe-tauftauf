@@ -9,7 +9,7 @@ spec = importlib.util.spec_from_file_location("decision_path_single", CHECK)
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
-TRANSPORT_TEXT = 'PROTOCOLS = frozenset({"systemone"})\n'
+TRANSPORT_TEXT = 'PROTOCOLS = frozenset({"systemone", "systemone-v1"})\n'
 
 
 def _repo(tmp_path):
@@ -45,6 +45,13 @@ def test_second_endpoint_module_reopens_the_goal(tmp_path):
         'URL = "https://routerai.ru' + check.ENDPOINT + '"\n', encoding="utf-8")
     status, reason = check.evaluate(repo)
     assert status == 1 and "other.py" in reason
+
+
+def test_second_module_with_the_unprefixed_endpoint_reopens_the_goal(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / "src" / "mishe_tauftauf" / "other.py").write_text(
+        'URL = "https://example.invalid/v1/systemone"\n', encoding="utf-8")
+    assert check.evaluate(repo)[0] == 1
 
 
 def test_changed_protocol_set_reopens_the_goal(tmp_path):

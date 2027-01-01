@@ -14,9 +14,10 @@ Two question kinds sit on top:
   - choice: one label from a criteria record, an always-present escape option,
     per-option probabilities, a confidence, and an escalation threshold.
 
-Protocols: only "systemone" (POST {base_url}/api/v1/systemone). Any other
-protocol is rejected when the config loads, so a config line cannot select a
-path that is not built.
+Protocols: "systemone" (POST {base_url}/api/v1/systemone, RouterAI) and
+"systemone-v1" (POST {base_url}/v1/systemone, NVIDIA and local servers). Same
+request and answer shape. Any other protocol is rejected when the config loads,
+so a config line cannot select a path that is not built.
 
 Config file shape:
     {"providers": {"routerai": {"protocol": "systemone",
@@ -55,7 +56,8 @@ from typing import Callable
 
 from .judges import QUESTIONS, Judgment, classify, document
 
-PROTOCOLS = frozenset({"systemone"})
+PROTOCOLS = frozenset({"systemone", "systemone-v1"})
+PROTOCOL_PATHS = {"systemone": "/api/v1/systemone", "systemone-v1": "/v1/systemone"}
 UNCLEAR = "unclear"
 UNCLEAR_CRITERION = "none of the above fits, or the state does not decide it"
 MAX_STATE_CHARS = 20_000
@@ -400,7 +402,7 @@ def _call(provider: Provider, question: str, instructions: str, state: str, opti
         return None, refused
     body = _systemone_body(provider, question, instructions, state, options)
     try:
-        raw = (post or _post)(f"{provider.base_url}/api/v1/systemone", body, key, provider.timeout)
+        raw = (post or _post)(provider.base_url + PROTOCOL_PATHS[provider.protocol], body, key, provider.timeout)
     except urllib.error.HTTPError as exc:
         detail = exc.read(200).decode("utf-8", errors="replace").replace("\n", " ")
         return None, f"HTTP {exc.code}: {detail}"
