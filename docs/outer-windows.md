@@ -51,7 +51,7 @@ Terms used below:
 | window | tool | owner | purpose |
 | --- | --- | --- | --- |
 | health | tools/health_view.py | steward | verdict of the tending pass (guard, units, wakes, signals, delivery); its OBSERVER block shows the tending pass's observer section unfiltered, and prints `UNKNOWN` with no other claim when that pass printed no observer section |
-| senses | tools/household_view.py | senses | the apartment map and what Mishe senses, including the Redmi10 clock offset and 24 h drift when at least two recent rows carry a lag sample, and the Redmi10 daily shape (hourly freshness, plus whole down days) described below; the transcript tail is capped with a named omission, long lines wrap instead of clipping, a shrunk SIGNAL VALIDITY section keeps its header and first reading line (verdict-flip history) above the named omission, and when the 41-row pane is over budget the DAYLIGHT/closing tail drops unprotected rows first (with a named cut line) while keeping the DAYLIGHT curve rows, the daylight caveat lines, MAP EVIDENCE, MAP LEARNED PRIORS, the optional hint, RHYTHM (a cut wrapped continuation marks the kept row with ` …`), WHERE IS and PATTERNS; blank separator rows in the head pay for those protected tail rows before any content row is dropped, and a head that still exceeds the pane keeps `TEXT AROUND US` among its core rows (WHERE IS ILYA is derived from the same map evidence — the room test's standing against its majority baseline and the live phone-app RSSI age, i.e. the Redmi10 body-app stream rather than the router's Wi-Fi association shown in PHONES — and stays UNKNOWN rather than reading a static "not validated yet"; the BRUNO clause reads the map's bruno ghost marker and states its label age and room as UNKNOWN instead of "no observation yet" (a ghost label 168 h or older reads `last label N d old (room), too old to place him` and names no label; a younger one keeps its label name), falling back to "no observation yet" only when the map state is fresh with no bruno marker), and the MOUTH line from the household-mouth signal is kept when the sound block is shrunk (and when the head itself still exceeds the pane it drops phone and sound detail rows first, keeping the PHONES heading, signal lines and body count, the SIGNAL VALIDITY header with its first reading, and the SOUND, VOICE, SENSOR FEEDS status rows: LISTENER with its wrapping lines and MOUTH); a copy loaded from a site release follows the pin itself (like senses-map): when the pinned household_view.py or its two models change, the new copy is probed (imports, draws a frame, stays up) and the pane re-execs onto it from the pinned release root, a copy that would not start is refused in the pane while the running copy keeps drawing, and a checkout run follows its own files |
+| senses | tools/household_view.py | senses | the apartment map and what Mishe senses, including the Redmi10 clock offset and 24 h drift when at least two recent rows carry a lag sample, and the Redmi10 daily shape (hourly freshness, plus whole down days) described below; the transcript tail is capped with a named omission, long lines wrap instead of clipping, a shrunk SIGNAL VALIDITY section keeps its header and first reading line (verdict-flip history) above the named omission, the named cut note survives the head trim, and when the 41-row pane is over budget the DAYLIGHT/closing tail drops unprotected rows first (with a named cut line) while keeping the DAYLIGHT curve rows, the daylight caveat lines, MAP EVIDENCE, MAP LEARNED PRIORS, the optional hint, RHYTHM (a cut wrapped continuation marks the kept row with ` …`), WHERE IS and PATTERNS; blank separator rows in the head pay for those protected tail rows before any content row is dropped, and a head that still exceeds the pane keeps `TEXT AROUND US` among its core rows (WHERE IS ILYA is derived from the same map evidence — the room test's standing against its majority baseline and the live phone-app RSSI age, i.e. the Redmi10 body-app stream rather than the router's Wi-Fi association shown in PHONES — and stays UNKNOWN rather than reading a static "not validated yet"; the BRUNO clause reads the map's bruno ghost marker and states its label age and room as UNKNOWN instead of "no observation yet" (a ghost label 168 h or older reads `last label N d old (room), too old to place him` and names no label; a younger one keeps its label name), falling back to "no observation yet" only when the map state is fresh with no bruno marker), and the MOUTH line from the household-mouth signal is kept when the sound block is shrunk (and when the head itself still exceeds the pane it drops phone and sound detail rows first, keeping the PHONES heading, signal lines and body count, the SIGNAL VALIDITY header with its first reading, and the SOUND, VOICE, SENSOR FEEDS status rows: LISTENER with its wrapping lines and MOUTH); a copy loaded from a site release follows the pin itself (like senses-map): when the pinned household_view.py or its two models change, the new copy is probed (imports, draws a frame, stays up) and the pane re-execs onto it from the pinned release root, a copy that would not start is refused in the pane while the running copy keeps drawing, and a checkout run follows its own files |
 | senses-map | tools/map_view.py | senses | terminal tile map of the apartment (rooms from floorplan.json, best-guess people from map-state.json), read-only; `--once` prints one frame; needs tools/map_render.py run first; the frame fits the 41-row pane (tiles, core status, legend and `map confidence` kept; a middle cut in core status or derived-detail lines is named in place); a copy loaded from a site release follows the pin itself — when the pinned map_view.py/map_tiles.py change, the new copy is probed (imports, draws a frame, stays up) and the pane re-execs onto it from the pinned release root, a copy that would not start is refused in the pane while the running copy keeps drawing, and a checkout run follows its own files instead |
 | network | tools/network_view.py | network | home network and connection; the frame is fitted to the actual pane size (`shutil.get_terminal_size`, capped at 192 columns with no row cap — `PANE_ROWS` (41) is only the default for callers that pass no size — floored at 40 columns and 8 rows; the pane size follows the attached client, so read it from tmux rather than assuming 80×24) (HOME INTERNET verdict, WI-FI block with every band's quality rows, OUTAGES span note with the newest outage, and closing note kept — though when no DOWN run is shown the span note and link-rate step continuations yield first on an over-budget pane, before SPEED/UPLOAD, VPN and DEVICE PING; on a pane below 120 columns every row is shortened to one row at a clause boundary with its age tail kept and marked `…` instead of wrapping, on a wide pane long lines wrap, the oldest outages go first, trend rows (including HOST BUSY) go before SPEED/UPLOAD on a narrow pane, while DEVICE PING and both WI-FI QUALITY bands are spared, recorded-clients detail is cut first while the DEVICE PING line is truncated to one row at a whole clause boundary keeping its read age and cut only last, and the cut note is capped at 2 rows narrow / 4 wide with an exact `and N more` count, all with a named omission) |
 | delivery | tools/delivery_view.py (redraws every 60 s in place; `--once` prints one report) | genome | checked-to-live time per promotion: check stage, wake fence, drain, review; per-record recovery and per-request rows are capped with a named omission, long lines wrap instead of clipping, and the waiting/owed/in-flight tail is never cut to fit the 41-row pane |
@@ -617,8 +617,14 @@ call open at the cut — an OMP `tool_execution_start` with no matching
 (idle <n>s)` instead: the output stopped because the tool had not returned, not
 because the model went silent (2026-12-27 01:45Z genome was 70.5 s into a bash
 call at its 2100 s cap while host memory pressure made the cap's own `ps` read
-time out). A call that has returned, or a missing or unreadable tail, keeps
-the silence shape.
+time out). When no tool call is open and the retained stream's last structural
+event is `turn_start`, the cause reads `hard cap waiting on a model turn
+(idle <n>s)` instead: the engine was waiting for the provider's next response,
+not stopped long before the ceiling (2027-01-01 09:01Z rust-plan: 42.1 s on a
+slow free model right after a `turn_start`, previously worded as `after 42.1s
+of silence`). It names the evidence, not whether the provider was slow or
+stalled. A call that has returned, a stream ending at `turn_end`, or a missing
+or unreadable tail keeps the silence shape.
 When the named running job's own command label is a `mishe yield` invocation
 (2026-12-21 00:26Z rust-plan, bg_12 running `bin/mishe wall write ... && bin/mishe
 yield --result changed`), the cause instead reads `hard cap over a backgrounded
@@ -629,7 +635,8 @@ A row from before the router recorded `idle_s`, or with no readable value,
 keeps the plain `hard cap` class. The same rules cover a `soft deadline` cut:
 its live-job and backgrounded-yield causes start with `soft deadline`, and its
 idle shapes use `deadline` instead of `hard cap` (for example `deadline busy at
-cutoff` or `deadline over an open <tool> call`).
+cutoff`, `deadline over an open <tool> call`, or `deadline waiting on a model
+turn`).
 
 When a no-yield stream's last readable event in the bounded tail is the engine's normal end marker
 and no terminal provider error was named, the cause is `no yield: engine ended its turn cleanly,
@@ -1001,8 +1008,9 @@ disabled or missing; UNKNOWN when systemctl is unreadable. A masked unit vanishe
 `list-units`, so that duty reads `list-unit-files` too; failed-state verdicts stay with
 `failed-unit-residue`.
 
-The `body-interior-rows` duty watches the Note3 delivered queue lane for a lost receipt:
-rows appended to `body/queues/note3.observations.log` that no receipt in the host's
+The `body-interior-rows` duty watches the Note3 delivered queue lane for a lost receipt,
+and its sibling `redmi10-body-interior-rows` watches the same way for Redmi10 (same check,
+`--node redmi10`): rows appended to `body/queues/<node>.observations.log` that no receipt in the host's
 `body/queues/writes.jsonl` journal owns. It pairs the lane with the node's observation
 receipts; host-written rows before the first receipt (the head) are expected and not
 counted. GREEN means every delivered row is owned by a receipt or is a head row; RED,
@@ -1026,6 +1034,16 @@ journal line, so a host stop between the two writes leaves precisely this: rows 
 receipt lost. The journal cannot reconstruct the missing receipt, so the RED stands as the
 honest record of that one batch until the lane is retired; a NEW RED after this one, or a count
 above 6, means another loss and needs its own investigation.
+
+The Redmi10 lane carries its own historical lost-receipt runs, found by pairing the full live
+lane on 2027-01-01: 162 unpaired interior rows in five runs, all delivered before the duty
+existed and standing as a known RED: 1249-1252 (4 rows, 2026-10-15 10:27:14Z), 1599622-1599627
+(6, 2026-11-27 19:13:23Z), 2538890-2539017 (128, 2026-12-15 14:20:15Z), 2542618-2542635
+(18, 2026-12-15 15:03:16Z), and 2604495-2604500 (6, 2026-12-16 17:24:15Z). All are ordinary
+sensor batches; three repeat verbatim in the rows right after the gap and the remaining two
+are blocks of the same repeated 6-row batches, the host's retry after a lost receipt.
+A count above 162 or a run outside those seq ranges means a new loss on Redmi10 and needs
+its own investigation.
 
 Each room box also carries a camera-coverage line, `seen N of M (P%) over <span>`:
 the share of retained duty rows in the trailing 24 h that are usable, counted in samples (the

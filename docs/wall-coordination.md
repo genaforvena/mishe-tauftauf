@@ -233,8 +233,9 @@ line cap from the index (`--staged`), the ratchet and the parsing guard from an
 index export in a scratch directory — so it refuses the commit that would carry a
 cut line, a risen count or an unapproved parse site and does not punish a peer's
 unstaged or untracked edit in the shared checkout. It warns and lets the commit
-through when a check cannot decide (exit 3 or 2, missing tools), never silently
-passing a rise or a violation; `--no-verify` or `core.hooksPath=/dev/null` skips
+through when a check cannot decide (exit 3, or the parsing guard's exit 2, or a
+missing tool), never silently passing a rise or a violation; `--no-verify` or
+`core.hooksPath=/dev/null` skips
 it, and CI stays the authoritative gate. The same installer also links the
 `prepare-commit-msg` hook `tools/prepare-commit-msg-amend-guard.sh`, which
 refuses `git commit --amend` when `HEAD` is already reachable from `origin/main`
