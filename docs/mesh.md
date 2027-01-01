@@ -95,8 +95,9 @@ reading turns RED because a test failed on `main`.
    which git reads as metadata; see [wall-coordination.md](wall-coordination.md)). The
    checkout's post-commit hook pushes `main` to `origin` in the background after each
    commit. If that push fails, the `push-lag` check (which compares local `main`
-   with `origin/main`) goes RED while local `main` is ahead; the hook's own log
-   does not decide anything.
+   with `origin/main`) goes RED once the oldest unpushed commit is more than 15
+   minutes old; a short gap reads GREEN. The hook's own log is not what decides
+   the reading.
 5. Delivery picks up the checked commit: it moves the pin,
    `runtime/current` (the link that names the release the services run),
    and observes the live consumers. New wakes pick up the new release at
