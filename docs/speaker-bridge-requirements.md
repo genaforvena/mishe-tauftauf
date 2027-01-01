@@ -2505,7 +2505,7 @@ ping-pong, plus a bridge retry loop after the 04:27Z reconnect.
   the camera remains the fallback microphone during the grace (it already
   carried 3007 of 3520 s in the last hour, listener status 04:48Z). Regression
   test `test_capture_loop_holds_the_fifo_out_after_a_speaking_lock_ends`;
-  `PYTHONPATH=src .venv/bin/pytest tests/test_audio_listener.py -q` ->
+  `env PYTHONPATH=src python3 -m pytest tests/test_audio_listener.py -q` ->
   103 passed, 2 skipped.
 - Separate live bridge defect after the 04:27:27-33Z Bose disconnect/reconnect:
   `stream-status` at 04:48-04:55Z showed `card_profile:
