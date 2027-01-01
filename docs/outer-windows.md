@@ -860,7 +860,13 @@ out), says none occurred when the journal covers the window, or marks the
 evidence unavailable when the journal rotated past it (an empty window alone
 is not rotation: the check probes the newest entry at or before the window
 start, so a quiet host reads as covered and only a window with nothing left
-behind it is marked unavailable). That past-trip
+behind it is marked unavailable). It also reads the sentinel's own
+`mishe-containment.service` runuser session lines in the same window: a loop
+gap at or above the 20 s `MAX_AGE` appends `sentinel loop gap N s across the
+trip (status aged past MAX_AGE 20s)`, naming a sentinel loop stall while it
+held the transition lock (observed 2026-12-31 12:57Z: 24.9 s gap, no check
+start timeout, emergency reason `transition lock wedged`), so the note never
+implies the check starved when it did not. That past-trip
 attribution does not change the check's exit code: a trip is a fact to read,
 not a fault this check judges.
 

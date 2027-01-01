@@ -420,7 +420,32 @@ def latest_trip(state: Path, now: float, run_sysj=None) -> str | None:
             note += f"; no {CHECK_UNIT} start timeout in the journal around the trip"
         else:
             note += f"; {CHECK_UNIT} timeout evidence unavailable (journal rotated past the trip)"
+        try:
+            gap = sentinel_loop_gap_around(run_sysj, at)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            gap = None
+        if gap is not None and gap >= MAX_STATUS_AGE_SECONDS:
+            note += (f"; sentinel loop gap {gap:.1f}s across the trip"
+                     f" (status aged past MAX_AGE {MAX_STATUS_AGE_SECONDS:g}s)")
     return note
+
+
+def sentinel_loop_gap_around(run_sysj, at: float) -> float | None:
+    """Longest sentinel loop spacing in the trip attribution window, or None.
+
+    The sentinel opens a runuser session for its io probe once per loop tick, so the
+    spacing of those journal lines is the loop period. A gap at or above MAX_AGE
+    means the sentinel itself went silent while holding its transition lock, not
+    that the independent check was starved: the check still runs every 3 s.
+    """
+    since, until = int(at - STALL_BEFORE_SECONDS), int(at + STALL_AFTER_SECONDS)
+    res = run_sysj(["-u", SENTINEL_UNIT, "--since", f"@{since}", "--until", f"@{until}",
+                    "-o", "short-unix", "--no-pager"])
+    if res.returncode != 0:
+        raise RuntimeError(f"system journal {SENTINEL_UNIT} failed: {res.stderr.strip()}")
+    opened = [t for line in res.stdout.splitlines() if "session opened for user" in line
+              and (t := _line_timestamp(line)) is not None]
+    return max((opened[i] - opened[i - 1] for i in range(1, len(opened))), default=None)
 
 
 def _line_timestamp(line: str) -> float | None:

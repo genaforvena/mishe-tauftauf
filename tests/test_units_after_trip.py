@@ -728,8 +728,8 @@ def test_latest_trip_treats_a_quiet_window_as_covered(tmp_path):
     journal = _FakeSystemJournal(coverage_line="500.0 mesh-home btmon[1]: old line\n")
     note = mod.latest_trip(tmp_path, 1000.0, run_sysj=journal)
     assert note.endswith("; no mishe-containment-check.service start timeout in the journal around the trip")
-    probe = journal.calls[-1]
-    assert probe[:2] == ["--until", "@600"] and "-n" in probe, "bounded probe at the window start"
+    probe = next(call for call in journal.calls if call[:2] == ["--until", "@600"])
+    assert "-n" in probe, "bounded probe at the window start"
 
 
 def test_latest_trip_reports_unreadable_journal(tmp_path):
@@ -739,6 +739,29 @@ def test_latest_trip_reports_unreadable_journal(tmp_path):
         json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
     note = mod.latest_trip(tmp_path, 1000.0, run_sysj=_FakeSystemJournal(returncode=1))
     assert note.endswith("; mishe-containment-check.service timeout evidence unreadable")
+
+
+def test_latest_trip_names_sentinel_loop_gap_when_status_aged_out(tmp_path):
+    # 2026-12-31 12:57Z: the check ran every 3 s with no start timeout, but the sentinel's
+    # own loop stalled 24.9 s holding the transition lock; the trip note must name that gap.
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    journal = _MarginJournal(sentinel_lines=[_opened(890.0, 1), _opened(914.9, 2)])
+    note = mod.latest_trip(tmp_path, 1000.0, run_sysj=journal)
+    assert note.endswith(
+        "; sentinel loop gap 24.9s across the trip (status aged past MAX_AGE 20s)")
+
+
+def test_latest_trip_omits_gap_when_sentinel_loop_kept_its_cadence(tmp_path):
+    import json
+    mod = _load()
+    (tmp_path / "tripped-900.json").write_text(
+        json.dumps({"at": 900.0, "reason": "external sentinel missing/stale/failed"}))
+    journal = _MarginJournal(sentinel_lines=[_opened(890.0, 1), _opened(892.1, 2), _opened(894.2, 3)])
+    note = mod.latest_trip(tmp_path, 1000.0, run_sysj=journal)
+    assert "sentinel loop gap" not in note
 
 
 def test_latest_trip_leaves_non_sentinel_reason_alone_and_skips_old_trips(tmp_path):
