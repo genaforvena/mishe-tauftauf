@@ -107,11 +107,15 @@ reading turns RED because a test failed on `main`.
    tool promoted on its own (see [per-component deploy](component-deploy.md))
    is served from `components/NAME/current` and is not moved by the pin.
 6. The next `ci` reading of the new commit decides. GREEN closes the
-   incident. If no run has finished yet, the newest finished run still
-   decides, and carries its cause either way: the old RED stands with a note
-   that a newer run is going, and an old pass reads GREEN with the finished
-   run named, so neither looks like a verdict on the newest commit. If CI (the automated build
-   and test runs) cannot be read, the reading is UNKNOWN with its reason, never a pass.
+   incident. If the newest commit's run has not finished, the newest finished
+   run on the branch still decides, and carries its cause either way: the old
+   RED stands with a note that a newer run is going, and an old pass reads
+   GREEN with the finished run named, so neither looks like a verdict on the
+   newest commit. If nothing on the branch has finished yet, the standing
+   result stays. If CI (the automated build and test runs) cannot be read, the
+   reading is UNKNOWN with its reason, never a pass. One exception: when the
+   newest commit is pending and the lookup of the newest finished run fails,
+   the standing result is kept (not turned into a pass).
 
 Nothing in that day needed a human, and nothing was declared done from a
 report alone: each step leaves a record someone can read afterwards.
