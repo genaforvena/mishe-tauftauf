@@ -199,6 +199,31 @@ def test_a_cap_while_a_tool_call_is_open_is_not_named_silence(tmp_path):
     assert "1x hard cap after 70.5s of silence (idle 70.5s)" in closed
 
 
+def test_a_cap_during_a_model_turn_is_named_as_a_turn_not_silence(tmp_path):
+    # 2027-01-01 09:01Z rust-plan: 42.1 s idle at the 2100 s cap on the slow tokenrouter free
+    # model (turns 20-40 s+) whose stream ended with a new turn_start after three successful
+    # edit calls. The gap was a model turn, not a stopped engine; a stream ending at turn_end
+    # or a closed tool keeps the silence shape (that closed case is asserted above).
+    (tmp_path / "wakes").mkdir()
+    events = [
+        {"type": "tool_execution_start", "toolCallId": "call-1", "toolName": "edit", "args": {}},
+        {"type": "tool_execution_end", "toolCallId": "call-1", "toolName": "edit", "result": {}},
+        {"type": "turn_end"},
+        {"type": "turn_start"},
+    ]
+    (tmp_path / "wakes" / "turn.prompt.out.jsonl").write_text(
+        "\n".join(json.dumps(e) for e in events) + "\n")
+    _, msg, _ = mod.evaluate([ev(wake="turn", cut="hard_cap", idle_s=42.1)], tmp_path, NOW)
+    assert "1x hard cap waiting on a model turn (idle 42.1s)" in msg
+    assert "of silence" not in msg
+
+    (tmp_path / "wakes" / "ended.prompt.out.jsonl").write_text(
+        json.dumps(events[0]) + "\n" + json.dumps(events[1]) + "\n" + json.dumps(events[2]) + "\n")
+    _, ended, _ = mod.evaluate([ev(wake="ended", cut="hard_cap", idle_s=42.1)], tmp_path, NOW)
+    assert "1x hard cap after 42.1s of silence (idle 42.1s)" in ended
+    assert "model turn" not in ended
+
+
 def test_soft_deadline_shape_is_named_from_the_recorded_idle_seconds(tmp_path):
     # 2026-12-19 05:14Z witness: cut at its 1800 s soft deadline with idle 9.8 s (still producing;
     # first output at 10 s), and 04:32Z health: the same cut at idle 19.9 s. Both are under the

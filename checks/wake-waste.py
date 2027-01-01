@@ -863,6 +863,31 @@ def tool_in_flight_at_cut(stream):
     return list(open_calls.values())[-1]
 
 
+def model_turn_at_cut(stream) -> bool:
+    """Whether the retained stream ended inside a model turn (``turn_start`` with no tool yet).
+
+    A cap at idle 42.1 s on 2027-01-01 09:01Z rust-plan (slow tokenrouter free model, turns
+    20-40 s+) read "hard cap after 42.1s of silence" while the stream showed three successful
+    edit calls in the previous turn and a new ``turn_start`` as its last structural event: the
+    engine was waiting for the provider's next response, not stopped long before the ceiling.
+    Naming the turn is a description of the evidence (the same way an open tool call is); it
+    does not claim whether the provider was slow or stalled, and idle_s stays printed. A stream
+    ending at ``turn_end`` or at a closed tool call keeps the silence shape.
+    """
+    if stream is None:
+        return False
+    last = None
+    try:
+        for event in stream_events(stream):
+            kind = event.get("type")
+            if kind in ("turn_start", "turn_end", "tool_execution_start", "tool_execution_end",
+                        "agent_end"):
+                last = kind
+    except OSError:
+        return False
+    return last == "turn_start"
+
+
 BACKGROUNDED_YIELD = re.compile(r"(?:^|[\s/])mishe\s+yield(?:\s|$)")
 """A background job whose command line runs the wake's own ``mishe yield``."""
 
@@ -1131,6 +1156,10 @@ def evaluate(events, home, now):
                     open_tool = tool_in_flight_at_cut(stream)
                     if open_tool:
                         shape = f"{bound} over an open {open_tool} call"
+                    elif model_turn_at_cut(stream):
+                        # 2027-01-01 09:01Z rust-plan: 42.1 s gap on the slow free model was
+                        # one turn, not a stopped engine; name the turn instead of "silence".
+                        shape = f"{bound} waiting on a model turn"
                 cause = f"{shape} (idle {ev['idle_s']:g}s)"
                 # Named only when a measurement exists; a row without it keeps the plain class.
         if cause == "no yield" and stream is not None and isinstance(key, str) and key.startswith("omp:"):
