@@ -111,6 +111,7 @@
     "tools/household_call_watcher.py",
     "tools/household_collector.py",
     "tools/household_features.py",
+    "tools/household_intent.py",
     "tools/household_patterns.py",
     "tools/household_selftest.py",
     "tools/household_text.py",
