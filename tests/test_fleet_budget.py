@@ -486,8 +486,35 @@ def test_wake_usage_names_the_plant_that_burned_from_the_wake_streams(tmp_path):
     _wake_stream(quiet, now - 60, turns=0)
     usage = fleet_budget.wake_usage(now, hours=1, unit_dir=units)
     assert usage["by_plant"]["busy"] == {"tokens": 2 * 115, "wakes": 1,
-                                         "cache_read": 200, "input": 20, "output": 10, "cache_write": 0}
+                                         "cache_read": 200, "input": 20, "output": 10, "cache_write": 0,
+                                         "cost": 0.0}
     assert usage["by_plant"]["quiet"] == {"tokens": 0, "wakes": 1}
+
+
+def test_wake_usage_sums_reported_cost_so_free_and_paid_plants_are_told_apart(tmp_path):
+    # 2027-01-01: mishe burned 444M tok/24 h for $0.00 (all free routes) while gbt spent
+    # $1.06 on 70M tok. A token-only view points at the wrong plant, so the same turns
+    # carry their provider-reported cost.
+    units = tmp_path / "units"
+    units.mkdir()
+    paid, free = tmp_path / "paid" / ".mishe-tauftauf", tmp_path / "free" / ".mishe-tauftauf"
+    (units / "mishe-plants.json").write_text(json.dumps({"plants": {
+        "paid": {"home": str(paid)}, "free": {"home": str(free)}}}))
+    now = 1_800_000_000.0
+    for home, cost in ((paid, 0.35), (free, 0.0)):
+        wakes = home / "wakes"
+        wakes.mkdir(parents=True)
+        turn = {"type": "message_end", "message": {
+            "role": "assistant", "provider": "opencode-go", "model": "m", "responseId": "r",
+            "completedAt": (now - 60) * 1000,
+            "usage": {"input": 10, "output": 5, "cacheRead": 100, "cacheWrite": 0,
+                      "cost": {"total": cost}}}}
+        stream = wakes / f"wake-role-{int((now - 60) * 1e9)}.prompt.out.jsonl"
+        stream.write_text(json.dumps(turn) + "\n")
+        os.utime(stream, (now - 60, now - 60))
+    usage = fleet_budget.wake_usage(now, hours=1, unit_dir=units)
+    assert usage["by_plant"]["paid"]["cost"] == 0.35
+    assert usage["by_plant"]["free"]["cost"] == 0.0
 
 
 def test_wake_usage_ignores_streams_outside_the_window(tmp_path):

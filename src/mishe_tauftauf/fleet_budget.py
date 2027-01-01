@@ -232,7 +232,10 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
     working plant read as an idle one (bssh 2026-12-15: 27 assistant turns in three
     streams, 0 tokens), so the count lands in ``undecodable`` and the plant makes no zero
     claim.  A turn that decodes but carries no usage (tool result, user message) is not
-    counted.
+    counted.  ``cost`` is the provider-reported spend the same turns carry: free-route
+    plants (mishe, tgft, rtail, bssh read 0.00 on 2027-01-01 while burning 491M tokens/24 h)
+    and paid ones (gbt+gk about $1.7/24 h) are told apart by it, so a reader does not
+    optimize a token count that costs no money.
 
     ``no_yield_by_role`` counts, per role, starts in the last 24 h (older than an hour, so a
     running wake is not counted) whose key has no yield receipt and no work record: the wake
@@ -281,12 +284,13 @@ def wake_usage(now: float, *, hours: float = WAKE_USAGE_WINDOW_H, unit_dir=None)
                                 continue
                             if decoded[0] < since:
                                 continue
-                            _turns, output, inp, cache_read, cache_write, _cost = decoded[3]
+                            _turns, output, inp, cache_read, cache_write, cost = decoded[3]
                             entry["tokens"] += output + inp + cache_read + cache_write
                             entry["cache_read"] = entry.get("cache_read", 0) + cache_read
                             entry["input"] = entry.get("input", 0) + inp
                             entry["output"] = entry.get("output", 0) + output
                             entry["cache_write"] = entry.get("cache_write", 0) + cache_write
+                            entry["cost"] = entry.get("cost", 0.0) + cost
                 except OSError:
                     continue
         no_yield: dict = {}

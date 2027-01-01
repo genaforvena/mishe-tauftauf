@@ -95,7 +95,10 @@ def wake_usage_row(wake, now: float) -> str:
         if row.get("error"):
             unread.append(f"{plant} UNKNOWN ({str(row['error'])[:60]})")
         elif isinstance(tokens, (int, float)) and not isinstance(tokens, bool) and tokens:
-            burned.append((tokens, f"{plant} {tokens:,.0f} tok"))
+            cost = row.get("cost")
+            paid = (f" (${cost:.2f})" if isinstance(cost, (int, float))
+                    and not isinstance(cost, bool) and cost > 0 else "")
+            burned.append((tokens, f"{plant} {tokens:,.0f} tok{paid}"))
         elif undecodable:
             # Turns in the window carried a usage block that could not be decoded: the
             # plant is not idle, its spend is unknown, so it is never shown as 0.

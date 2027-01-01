@@ -386,6 +386,17 @@ def test_wake_usage_row_names_the_plants_that_burned():
     assert view.wake_usage_row(wake, now) == "  wake usage 1h: mishe 83,304,546 tok; gk 1,200 tok"
 
 
+def test_wake_usage_row_shows_dollars_only_for_a_paid_plant():
+    # Free-route token counts (mishe, $0.00 in 24 h) must not read as money spent;
+    # paid plants (gbt, $1.06) carry their reported cost beside the token count.
+    now = 1_800_000_060
+    wake = {"window_h": 24.0, "observed_at": now, "by_plant": {
+        "mishe": {"tokens": 444_000_000, "wakes": 250, "cost": 0.0},
+        "gbt": {"tokens": 70_400_000, "wakes": 38, "cost": 1.061}}}
+    assert view.wake_usage_row(wake, now) == \
+        "  wake usage 24h: mishe 444,000,000 tok; gbt 70,400,000 tok ($1.06)"
+
+
 def test_wake_usage_row_names_a_scanned_plant_as_idle_not_missing():
     # A readable zero is a measured quiet plant (tgft 2026-12-19: 0 wakes in the hour).
     # Dropped from the line it read the same as a plant that was never scanned.
