@@ -704,3 +704,25 @@ def test_isolated_crate_ignores_workspace_mentions_outside_a_table(tmp_path):
     copy_text = manifest.read_text()
     assert copy_text.startswith('# [workspace] in a comment is not a table\n')
     assert copy_text.endswith('\n\n[workspace]\n')
+
+
+def test_a_crashed_feed_run_leaves_tmp_trees_that_the_sweep_reclaims(tmp_path):
+    # feed_tempdir() is a TemporaryDirectory under MISHE_FEED_TMPDIR: a killed run leaves
+    # tmpXXXX trees, which the pytest-of sweep never matches. Fresh trees and non-tmp entries stay.
+    feed = tmp_path / "feed"
+    old = 1000.0
+    stale = feed / "tmpabc123"
+    (stale / "log").mkdir(parents=True)
+    os.utime(stale / "log", (old, old))
+    os.utime(stale, (old, old))
+    live = feed / "tmpdef456"
+    live.mkdir()
+    os.utime(live, (old + 3500, old + 3500))
+    keep = feed / "other"
+    keep.mkdir()
+    os.utime(keep, (old, old))
+    removed = dc.reclaim_stale_feed_temps(feed, now=old + 3600)
+    assert removed == ["tmpabc123"]
+    assert not stale.exists()
+    assert live.exists()
+    assert keep.exists()

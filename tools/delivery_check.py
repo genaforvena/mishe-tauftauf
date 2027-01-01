@@ -298,6 +298,41 @@ def suite_temp() -> Path | None:
     return mount / "t" if mount is not None else None
 
 
+def reclaim_stale_feed_temps(temp: Path, *, now: float | None = None,
+                             age: float | None = None) -> list[str]:
+    """Remove stale ``tmp*`` trees that tests/test_feed.py left in the feed tmpfs dir.
+
+    feed_tempdir() uses TemporaryDirectory, so a run killed at its cap leaves ``tmpXXXX``
+    directories, not ``pytest-N`` trees: reclaim_stale_pytest_temps would never see them.
+    """
+    now = time.time() if now is None else now
+    age = STALE_PYTEST_TEMP_AGE_S if age is None else age
+    removed: list[str] = []
+    try:
+        children = [p for p in Path(temp).iterdir() if p.name.startswith("tmp")]
+    except OSError:
+        return removed
+    for tree in children:
+        if tree.is_symlink() or not tree.is_dir():
+            continue
+        try:
+            newest = tree.stat().st_mtime
+            for child in tree.iterdir():
+                try:
+                    if child.is_dir() and not child.is_symlink():
+                        newest = max(newest, child.stat().st_mtime)
+                except OSError:
+                    pass
+        except OSError:
+            continue
+        if now - newest < age:
+            continue
+        shutil.rmtree(tree, ignore_errors=True)
+        if not tree.exists():
+            removed.append(tree.name)
+    return removed
+
+
 def feed_temp_dir() -> Path | None:
     """The RAM tmpfs directory for the feed tests' per-append fsync-heavy temp trees, else None.
 
@@ -492,6 +527,9 @@ def main() -> int:
         for stale_root in stale_roots:
             for name in reclaim_stale_pytest_temps(stale_root):
                 sys.stderr.write(f"reclaimed stale pytest temp tree {name}\n")
+        if feed_temp is not None:
+            for name in reclaim_stale_feed_temps(feed_temp):
+                sys.stderr.write(f"reclaimed stale feed temp tree {name}\n")
         # The repository-wide gates first: a failure here fails the delivery in seconds instead of
         # after the build and the full suite (see PRE_GATE_TESTS).
         code = pre_gate(env)
