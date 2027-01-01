@@ -40,7 +40,7 @@ def _origin() -> pathlib.Path:
         _fail(
             "mishe_tauftauf is not importable though %s is present; an inherited "
             "PYTHONPATH shadows or breaks the import.\n"
-            "Test HEAD: env PYTHONPATH=src .venv/bin/pytest -q" % _PACKAGE)
+            "Test HEAD: env PYTHONPATH=src python3 -m pytest -q" % _PACKAGE)
     return pathlib.Path(spec.origin).resolve()
 
 
@@ -50,7 +50,7 @@ if _origin_path != _PACKAGE.resolve():
         "mishe_tauftauf is imported from %s, not this checkout (%s).\n"
         "A bare `pytest` here tests the pinned release, not HEAD, so its result "
         "does not describe the tree you are looking at.\n"
-        "Test HEAD: env PYTHONPATH=src .venv/bin/pytest -q\n"
+        "Test HEAD: env PYTHONPATH=src python3 -m pytest -q\n"
         "Test a release deliberately: run that release's own tests, "
         "e.g. .venv/bin/pytest SITE_HOME/releases/<sha>/tests -q"
         % (_origin_path.parent.parent, _ROOT))
