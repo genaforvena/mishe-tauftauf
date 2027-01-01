@@ -62,7 +62,7 @@ def notice(posts: int, titles: int, threads: int, total: int, reader: int,
     return (
         "> **Correction, %s (account reading).** The index page's list was "
         "rebuilt from the live account: every one of the %d published posts is "
-        "listed, including %d that had been published since the last refresh. "
+        "listed, including %d that the previous list had left out. "
         "The account now holds **%d published posts and %d distinct titles**. %d of "
         "these posts carry a conversation: %d comments in total, %d of them from "
         "other authors, %d different people. %d of these posts carry a "
