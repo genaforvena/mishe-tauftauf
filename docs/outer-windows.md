@@ -1045,6 +1045,11 @@ are blocks of the same repeated 6-row batches, the host's retry after a lost rec
 A count above 162 or a run outside those seq ranges means a new loss on Redmi10 and needs
 its own investigation.
 
+Both interior-rows duties run with a 240 s check budget (raised from 120 s on 2027-01-01):
+five runs in the two days before hit the 120 s engine timeout during host CPU saturation
+(while a pin-delivery job was competing), although a quiet full-lane scan takes 4-20 s; the
+unit's systemd start timeout follows at 380 s, inside the 900 s signal `max_age`.
+
 Each room box also carries a camera-coverage line, `seen N of M (P%) over <span>`:
 the share of retained duty rows in the trailing 24 h that are usable, counted in samples (the
 duty cadence is the unit, not wall time), with the span named from the rows' own oldest-to-newest
