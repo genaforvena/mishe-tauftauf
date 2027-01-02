@@ -315,8 +315,10 @@ signal revision, or a due follow-up is newer than its cursor (the last point it 
   default compaction point is the 1M window of the routed models, so no wake stream
   had ever compacted (checked 2027-01-02).
 - **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
-  resolver role, what it replaces), add its controlled-failure coverage by running
-  `pytest tests/test_duties.py`, then `mishe sync`. A site-only producer can go in
+  resolver role, `covers`, and the `replaces` list, empty when it is new coverage). Its RED,
+  crash and silence tests are parametrized over every duty, so they apply with no new test
+  code; run `PYTHONPATH=src python3 -m pytest tests/test_duties.py` (bare `pytest` tests the
+  pinned release, not the tree you edited), then `mishe sync`. A site-only producer can go in
   `SITE_HOME/producers.json` instead. A check script from the committed release
   runs through the site's `runtime/current` pin link when that pin is a release of
   the plant's own repository (the main plant), so a pin move takes effect on the
