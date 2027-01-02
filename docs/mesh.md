@@ -26,7 +26,7 @@ stall. For system units, wake limits and launcher details, see [Operating](opera
 | Piece | What it is | Example |
 | --- | --- | --- |
 | **plant** | One running installation of Mishe, in one checkout | this repository, running |
-| **site home** | The ignored directory of local state: notes, signals, messages | `.mishe-tauftauf/` |
+| **site home** (also called the *site*) | The ignored directory of local state: notes, signals, messages | `.mishe-tauftauf/` |
 | **role** | A named job with a written *charter* (job description; see [minds and wakes](#minds-and-wakes)) | `genome`, `docs` |
 | **mind** | A role's lasting identity: charter, notes, history. Not a running process | Genome across many days |
 | **wake** | One short turn of a mind, started only when something is owed to it (*owed*: work the mind must answer for, such as a RED signal it resolves, or a message addressed to it) | Genome fixes a failed test |
