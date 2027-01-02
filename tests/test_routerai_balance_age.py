@@ -8,6 +8,8 @@ produced_at gate (MAX_AGE_S) is what keeps a stale balance out; the row-level ch
 The strict xfail below records that gap. It is not fixed here: admission is dispatch-path code, and a
 dispatch change keeps separate fresh review. Remove the xfail marker with the fix.
 """
+import json
+
 import pytest
 
 from mishe_tauftauf import budget_producer as bp
@@ -43,3 +45,12 @@ def test_old_balance_refused_by_eligibility():
     cand = {"engine": "routerai", "free": False, "account": None, "model": "routerai/some-model"}
     ok, _reason = er._eligible("writer", cand, status, now * 1000)
     assert ok is False
+
+
+def test_missing_producer_timestamp_refuses_the_payload(tmp_path):
+    home = tmp_path / "site"
+    (home / "engine").mkdir(parents=True)
+    payload = _payload(1_800_000_000.0, 1_800_000_000.0)
+    del payload["produced_at"]
+    (home / "engine" / "budget.json").write_text(json.dumps(payload), encoding="utf-8")
+    assert er.live_status(home) is None
