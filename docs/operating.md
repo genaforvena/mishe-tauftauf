@@ -454,12 +454,13 @@ signal revision, or a due follow-up is newer than its cursor (the last point it 
     `release advance` and `release promote` refuse to run inside a wake: the wake holds the shared
     dispatch lock the promotion drains, so the call would wait on itself until the hard cap and block
     the delivery cadence.
-- **Pin lag:** `checks/pin-lag.py` reads the pin and `main` in the clone that
-  holds the pin SHA — the site clone, or, for a plant pinned from another
-  repository, the pin's own worktree's clone. The oldest commit not yet in
-  the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h,
+- **Pin lag:** `checks/pin-lag.py` reads the pin and the clone's HEAD (`main` in the
+  site clone) in the clone that holds the pin SHA — the site clone, or, for a plant
+  pinned from another repository, the pin's own worktree's clone. The oldest commit
+  not yet in the pinned release sets the colour: GREEN under 60 min, AMBER up to 3 h,
   RED beyond, UNKNOWN when there is no pin, the pin is not a commit in this
-  clone, or it is not an ancestor of HEAD. While a promotion is still running past the pin (a `work/releases`
+  clone, it is not an ancestor of HEAD, or HEAD and the unreleased list cannot be read.
+  While a promotion is still running past the pin (a `work/releases`
   record in a non-terminal phase, no older than `--red-age`, and not known dead —
   canonical liveness says its process is gone, as with a superseded retry whose
   pin already moved to a delivered record, or when the record predates this boot
