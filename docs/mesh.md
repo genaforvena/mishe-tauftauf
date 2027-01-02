@@ -176,7 +176,9 @@ cannot be read, the check leaves the source unknown rather than treating it as a
 A signal can declare a *reoffer*: when the interval passes and the problem is
 still there, the subscriber is woken again. If the signal reads clear by then,
 the re-offer is retired without a wake; a stale, RED or unreadable reading is
-still owed a wake. A current *disposition* — an answer naming who
+still owed a wake, except that a `wake_on: note` signal clears a re-offer on
+any fresh reading, RED included, because its verdict word never wakes a
+subscriber. A current *disposition* — an answer naming who
 owns the issue and when to check again — pauses repeat wakes for the reading it
 covers. An *acknowledged incident wait* — a waiting task in the role's work
 record that names the signal (see
