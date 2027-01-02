@@ -113,27 +113,23 @@ tokens and cost per provider and model for a window (`--window`, default 24h) wi
 It is read-only and local: it measures what the agents spent, not what Mishe owed. A
 row with unpriced requests and no priced cost prints `UNKNOWN` rather than `$0`.
 The omp one-shot engine runs with `--no-session`, so a wake's omp run writes no session
-file of its own, the stats ingest has nothing new to record from it, and the database's
-newest row stops advancing while wakes keep running (newest row 2026-12-12 14:46Z, read
-2026-12-13 21:29Z; the adapter has run this way since 2026-11-04). A zero window is
-therefore UNKNOWN rather than proof a plant was idle (the fleet usage line says
-`stats writer STALE`). Its `FRESH`/`STALE` state is judged by the newest row in the
-database, not the file mtime: a manual `omp stats` refresh rewrites the file even when it
-ingests nothing, so a young file with frozen content reads `STALE` and an empty
-database reads `UNKNOWN`, never `FRESH`. (The `stats-refresh` duty that once ran that
-refresh every 15 min was retired 2026-12-14: with `--no-session` it could only rewrite
-mtime over frozen content, and `fleet-budget`'s `stats_writer_stale` already names the
-dead writer at a 24 h threshold. The replacements are `stats_writer_stale` for the
-writer and the wake streams below for usage.) The wake streams under `SITE_HOME/wakes/` do carry per-turn
-`usage` records: `tools/wake_cost_rows.py --hours N` sums them per wake and model
-(turns, tokens, cost, seconds) without the database, and the fleet view's own
-`wake usage 1h:` and `wake usage 24h:` lines (via `fleet_budget.wake_usage`) name each
-plant that burned a shared subscription over the last hour and the last day; either row
-shows a paid plant's provider-reported dollars in parentheses when that window spent money, so the 24 h row is the one that
-still shows spend for a plant idle this hour — and list a scanned
-plant that spent nothing as `idle: tgft 0 tok` when it ran no wake, or `no tokens: gbt 0 tok (7 wakes)`
-when its wakes ran with zero usage (quota wait or 429 refusal), instead of dropping it. The budget view
-does not read them.
+file and the database's newest row stops advancing while wakes keep running. A zero
+window is therefore UNKNOWN rather than proof a plant was idle (the fleet usage line says
+`stats writer STALE`). `FRESH`/`STALE` is judged by the newest row in the database, not
+the file mtime: a manual `omp stats` refresh rewrites the file even when it ingests
+nothing, so an empty database reads `UNKNOWN`, never `FRESH`. The writer is named by
+`fleet-budget`'s `stats_writer_stale`; the retired `stats-refresh` duty survives only as a
+`duties.json` entry with its reason.
+
+For per-wake usage, read the wake streams under `SITE_HOME/wakes/`, which carry each turn's
+`usage` record. `tools/wake_cost_rows.py --hours N` sums them per wake and model (turns,
+tokens, cost, seconds) without the database. The fleet view's `wake usage 1h:` and
+`wake usage 24h:` lines (via `fleet_budget.wake_usage`) name each plant that burned a shared
+subscription in that window. A paid plant's provider-reported dollars appear in parentheses
+when the window spent money, so the 24 h row still shows spend for a plant idle this hour.
+A scanned plant that spent nothing is listed as `idle: tgft 0 tok` when it ran no wake, or
+`no tokens: gbt 0 tok (7 wakes)` when its wakes ran with zero usage (quota wait or 429
+refusal), rather than being dropped. The budget view does not read them.
 
 ### Reading RED lines on a fresh site
 
