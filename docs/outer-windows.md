@@ -1207,10 +1207,14 @@ Several lines in that pane are easy to misread. `activity living` and
 `activity bedroom` give the age of the newest usable 15-minute motion bucket,
 counted from the end of that bucket's 15-minute coverage window (an open bucket
 covering the reading time has age 0), because its frames describe that window,
-not its start. Their `(fresh)`/`(stale)` tag comes from the producer's own
-`current`/`historical` verdict (a bucket whose window ended more than 30 minutes
-ago), so the map text and `map-state.json` cannot disagree; the bar uses that
-same 30-minute scale.
+not its start. Their `(fresh)`/`(last usable frame)` tag comes from the
+producer's own `current`/`historical` verdict: a bucket whose window ended more
+than 30 minutes ago reads `(last usable frame)`, because the age is the room's
+last usable bucket, not a claim that the camera is silent; the cause suffix
+names the current gap. When the producer supplies no state, the renderer
+derives the same tag from the age against the same 30-minute scale. So the map
+text and `map-state.json` cannot disagree; the bar uses that same 30-minute
+scale.
 
 When a room is historical for a producer-named cause, the pane activity line
 carries a short suffix for it. When the newest camera frame is still inside
@@ -1236,9 +1240,9 @@ unavailable` when the host answered but reported no camera device
 delivered, capture/upload failed` for other failed captures, and `; rows
 delivered, no usable frame (mixed causes)` when one span mixed them;
 `; camera unreachable/blind` is kept only for a span with no row. Unknown
-producer cause text adds no suffix. A stale activity line beside a recent
-camera-frame line is then read as a sensor-floor or bucket-sparsity lag, not
-a dead camera. A lit bucket with too few measurable pairs keeps the sparse
+producer cause text adds no suffix. An activity line marked
+`(last usable frame)` beside a recent camera-frame line is then read as a
+sensor-floor or bucket-sparsity lag, not a dead camera. A lit bucket with too few measurable pairs keeps the sparse
 wording even when one pair was dim.
 For a dim bucket, the map says how many dates had any dim frame at that UTC
 hour and what share of retained frames were dim, for example `dim on 15/41
