@@ -451,8 +451,9 @@ no-yield outcomes).
 
 A role absent from the route table keeps using its
 `SITE_HOME/engines/ROLE.json` engine, but an `engine-wait` still holds it: a quota refusal on that legacy engine
-arms the wait to the provider reset (capped at one day, or 1800 s
-when no reset is stated), and a later trigger before that due time
+arms the wait to the provider's stated `retry-after-ms` when the refusal carries one (capped at one day; the
+omp opencode-go monthly refusal states it where its "resets in 14d 9h" text is unreadable to the reset parser),
+else to the provider reset (capped at one day), or 1800 s when neither is stated, and a later trigger before that due time
 returns `waiting` without calling the spent engine again. Once the
 wait is due, the intention clears and the engine runs as before.
 A plain provider 429 on a legacy engine is held the same way, because a legacy site has no router
