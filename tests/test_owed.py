@@ -10,6 +10,8 @@ def open_budget(request, tmp_path):
 
     A test that needs the gate closed (UNKNOWN at start) is marked ``closed_budget``.
     """
+    if request.node.get_closest_marker("no_budget_signal") is not None:
+        return
     store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=[])
     if request.node.get_closest_marker("closed_budget") is None:
         store.observe(tmp_path, "budget", "GREEN", now=0.0, source="t")
@@ -32,6 +34,21 @@ def test_signal_wake_held_unless_budget_green_or_free_route(home):
     owed.advance(home, "genome", held, now=100.0)
     store.observe(home, "budget", "GREEN", now=101.0, source="t")
     assert owed.check(home, "genome", now=101.0).reasons == ["signal:ci"]
+
+
+@pytest.mark.no_budget_signal
+def test_signal_wake_held_when_no_budget_signal_is_registered(tmp_path):
+    """No budget signal exists at all: the fixture default must not be the only thing that opens the gate.
+
+    Same state that caused the rate limits (four roles whose budget source was unknown).
+    """
+    store.register(tmp_path, "ci", max_age=60, subscribers=["genome"])
+    store.observe(tmp_path, "ci", "RED", now=100.0, source="t")
+    held = owed.check(tmp_path, "genome", now=100.0)
+    assert held.reasons == [] and held.held == ["signal:ci"]
+    assert held.held_by["signal:ci"].startswith("budget")
+    owed.advance(tmp_path, "genome", held, now=100.0)
+    assert owed.check(tmp_path, "genome", now=101.0).reasons == []
 
 
 @pytest.mark.closed_budget

@@ -79,6 +79,7 @@ def reclaim_stale_temps(root: Path, uid: int, now: float, age: float = STALE_TEM
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "closed_budget: the budget signal is UNKNOWN at test start")
+    config.addinivalue_line("markers", "no_budget_signal: the budget signal is never registered")
     # An explicit TMPDIR wins: delivery_check points it at tmpfs so the full suite
     # does not write its temp trees to the same /var/tmp partition the containment
     # guard probes with a five-second fsync timeout.  With no TMPDIR, keep the old
