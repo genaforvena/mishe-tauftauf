@@ -2278,7 +2278,7 @@ Learned prior fields also carry a forward slice: `forward_n`, `forward_days`,
 `forward_brier_learned`, `forward_brier_hand_set` and `forward_confirmed` score the
 newest 7 held-out days of the same leave-one-day-out rows against the hand-set
 constant, and a gate whose slice scores worse is written `adopted: false` with a reason
-ending `refused: the newest 7 days (N hours) scored learned X against hand-set Y`. The
+ending `refused: the newest 7 days (N hours) scored learned Brier X against hand-set Brier Y`. The
 aggregate averages all past days; the newest days are the closest evidence about next
 week, so the reader sees a gate that won on average but not lately as not adopted.
 The slice is absent when it has fewer than 8 hours or 5 dates. A recorded `level`
@@ -2494,7 +2494,7 @@ keeps the hand-set 0.4 (that hour's own held-out evidence is what withholds it).
 the worse guess in every window it could be scored for: bedroom day 0.2696 against the
 rate's 0.2479, bedroom night 0.2177 against 0.2085, living room day 0.2657 against 0.2494;
 the living room's night rate (0.2464) did not beat 0.2451, so that window keeps 0.4. A
-refused hour reads `room level prior 0.53 (… room level 0.530 kept)` instead of
+refused hour reads `room level prior 0.53 (… room level (activity rate) 0.530 kept)` instead of
 `hand-set prior 0.4 (…)`. A level without the day floor, a non-numeric value, a
 `forward_confirmed: false` newest-days loss (see the forward slice above) or an
 artifact written before this block still keeps the constant.
@@ -2545,9 +2545,9 @@ keeps the older wording, since its margin was never clustered. The check is an
 adoption rule for a shape win: a prior that beats both the hand-set constant and its
 window's base rate pooled is adopted only when the per-date mean is on the learned
 side (significant, or every date agreeing exactly). A mean on the base side refuses
-it (`learned prior 0.2440 beats hand-set pooled, but the margin does not survive
-clustering by date (t 0.34, base side): hand-set 0.4 kept`); a learned-side mean that
-is merely not significant keeps the adoption and says so (`pooled win; not
+it (`learned hour prior Brier 0.2451 beats hand-set pooled, but the margin does not survive
+clustering by date (t 0.31, base side): room level (activity rate) 0.533 kept`, live
+2027-01-02); a learned-side mean that is merely not significant keeps the adoption and says so (`pooled win; not
 significant once hours are clustered by date (t -1.25, learned side)`). A win that is
 only the level (does not beat the base rate) is decided before this check, as above.
 
