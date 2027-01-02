@@ -1376,7 +1376,11 @@ unknown or unreadable reading adds no clause. A trailing clause — bracketed
 hint or peer-delivery — survives the 170-column cap: the bracketed hint may
 lose its own parenthetical and `phone attached on ` prefix rather than being
 cut, secondary parenthetical asides in the reason are dropped first (for
-example the reader's stale thresholds), then the reason is cut at a word
+example the reader's stale thresholds), though a parenthetical whose first
+`;`-separated clause is a duration keeps that lead clause (live 2027-01-02:
+the stale reason's `(37.5 h ago; row 37 h old, reader requires <=2 min, stale
+beyond 15 min)` compacts to `(37.5 h ago)`, so the outage age survives beside
+the peer clause), then the reason is cut at a word
 boundary without leaving an unclosed parenthesis; a note whose embedded
 reason does not match is kept whole. The pane-fit cut keeps both phones' heads
 instead of dropping the second phone behind the first's second line. A phone

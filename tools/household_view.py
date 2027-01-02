@@ -659,26 +659,50 @@ def phones_signal_lines():
     return lines
 
 
+_PHONE_DURATION_LEAD = re.compile(
+    r"^\d+(?:\.\d+)?\s*(?:s|sec|min|h|d|days?|hours?|minutes?|seconds?)\b")
+
+
+def _drop_secondary_asides(text):
+    """Drop parenthetical asides, keeping a leading duration clause.
+
+    ``(37.5 h ago; row 37 h old, reader requires <=2 min, stale beyond 15 min)``
+    compacts to ``(37.5 h ago)``: the duration is the reason's headline fact
+    and was hidden when the whole parenthetical was dropped beside the
+    peer-delivery clause. A parenthetical without a duration lead (for example
+    ``(light and RSSI)`` or ``(04e8:6860)``) is removed whole.
+    """
+    def shrink(match):
+        inner = match.group(1)
+        lead = inner.split(";", 1)[0].strip()
+        if lead != inner.strip() and _PHONE_DURATION_LEAD.match(lead):
+            return f" ({lead})"
+        return ""
+    return re.sub(r"\s*\(([^()]*)\)", shrink, text)
+
+
 def _fit_phone_line(base, tail, limit=MAX_COLS):
     """Fit ``base`` plus a trailing clause into ``limit`` columns.
 
     Secondary parenthetical asides are dropped first (for example the
-    reader's stale thresholds); if the base still does not fit, cut it at a
-    word boundary without leaving an unclosed parenthesis, so the trailing
-    clause (actionable hint or peer-delivery state) survives intact.
+    reader's stale thresholds), keeping any duration lead such as
+    ``(37.5 h ago)`` because the outage age is the headline fact, not an
+    aside; if the base still does not fit, cut it at a word boundary without
+    leaving an unclosed parenthesis, so the trailing clause (actionable hint or
+    peer-delivery state) survives intact.
     """
     if len(base) + len(tail) <= limit:
         return base + tail
     budget = limit - len(tail)
     if budget <= 0:
         return tail[:limit]
-    compact = re.sub(r"\s*\([^()]*\)", "", base)
     # A bracket hint can itself be longer than the space left: drop its
     # parenthetical aside (USB product id) and the repeated "phone attached on"
     # lead before giving up any base words, so the duration and both phone
     # paths survive beside the actionable step.
     tail_short = re.sub(r"\s*\([^()]*\)", "", tail)
     tail_short = re.sub(r"\[\s*phone attached on ", "[", tail_short)
+    compact = _drop_secondary_asides(base)
     for candidate, tail_c in ((base, tail), (compact, tail), (base, tail_short), (compact, tail_short)):
         budget = limit - len(tail_c)
         if budget > 0 and len(candidate) <= budget:

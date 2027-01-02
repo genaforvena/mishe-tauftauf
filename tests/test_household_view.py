@@ -2234,6 +2234,36 @@ def test_phones_signal_lines_keep_peer_clause_in_the_row_cap(tmp_path, monkeypat
     assert len(line) <= hv.MAX_COLS
     assert line.endswith("; peer offline: off tailnet or unreachable")
     assert "Dec 21 23:35Z" in line and "on Wi-Fi 5 GHz -30 dBm" in line
+    assert "(136.7 h ago)" in line, line
+    assert line.count("(") == line.count(")")
+
+
+def test_phones_signal_lines_keep_stale_duration_when_capped(tmp_path, monkeypatch):
+    import json
+    # Live 2027-01-02 11:06Z: the age "37.5 h ago" sat in the same parenthetical
+    # as the reader's thresholds; the 170-column compaction used to drop the
+    # whole parenthesis, leaving only "last sent a row at Dec 31 21:31Z" beside
+    # the peer clause and hiding how long the outage had lasted.
+    detail = tmp_path / "household-phones.detail"
+    monkeypatch.setattr(hv, "PHONES_DETAIL", detail)
+    detail.write_text(json.dumps({
+        "note3": {"status": "ok"},
+        "redmi10": {"status": "stale", "reason": (
+            "Redmi10 phone last sent a row at Dec 31 21:31Z (37.5 h ago; "
+            "row 37 h old, reader requires <=2 min, stale beyond 15 min); "
+            "on Wi-Fi 5 GHz -34 dBm")}}))
+    monkeypatch.setattr(hv, "LATEST", _peer_latest(tmp_path, {
+        "id": "sense.body.redmi10.peer-delivery", "state": "verified",
+        "verdict": "peer-absent", "peer_online": False,
+        "delivery_age_seconds": 135000.0}))
+    lines = hv.phones_signal_lines()
+    assert len(lines) == 1
+    line = lines[0]
+    assert len(line) <= hv.MAX_COLS
+    assert "(37.5 h ago)" in line, line
+    assert "reader requires" not in line and "stale beyond" not in line
+    assert "on Wi-Fi 5 GHz -34 dBm" in line
+    assert line.endswith("; peer offline: off tailnet or unreachable")
     assert line.count("(") == line.count(")")
 
 
