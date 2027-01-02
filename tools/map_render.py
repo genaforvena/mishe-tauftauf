@@ -69,6 +69,16 @@ ACTIVITY_BUCKET_S = 15 * 60  # household_activity bucket width: coverage window 
 DIM_LUMA = 20.0  # below this mean luma a frame cannot show motion (sensor floor): the activity
                 # number is then a floor reading, not evidence the room is still. Same floor
                 # household_activity uses to refuse dim frames as quiet evidence.
+def _luma_phrase(luma):
+    """A bucket's luma as a reader should see it. Below the floor it says so; at or above
+    the floor the bucket was dim-touching on its pairs, so "below 20" would be false."""
+    if not isinstance(luma, (int, float)):
+        return None
+    if luma < DIM_LUMA:
+        return "mean luma %.1f below %.0f" % (luma, DIM_LUMA)
+    return "mean luma %.1f, frame pairs still dim-touching" % luma
+
+
 MIN_MEASURABLE_PAIRS = 3  # household_activity.buckets emits an activity median only at >=3 measurable pairs
 FUTURE_SLACK_S = 60          # a bucket this far past NOW is future-dated, rejected
 # "Bucket dim" says the frame cannot show motion; it does not say whether that is ordinary for the
@@ -346,8 +356,8 @@ def room_activity():
                 dim_short, dim_full, dim_h = dim_history_text(original_room, NOW.hour)
                 if dim_h is not None:
                     entry["dim_history"] = dict(dim_h, hour=NOW.hour, short=dim_short)
-                reasons.append("mean luma %.0f below %.0f: motion unmeasurable, activity is a floor reading (%s)"
-                               % (entry["mean_luma"] or 0, DIM_LUMA, dim_full))
+                reasons.append("%s: motion unmeasurable, activity is a floor reading (%s)"
+                               % (_luma_phrase(entry["mean_luma"]) or "mean luma unknown", dim_full))
         else:
             state = "UNKNOWN"
             reasons.append("no dated usable bucket")
@@ -372,11 +382,8 @@ def room_activity():
                     or newest_empty[0].isoformat(timespec="seconds") > last_usable):
                 _, kind, detail, luma = newest_empty
                 if kind == "dim":
-                    if luma is not None:
-                        extra = "newest bucket dim: mean luma %.0f below %.0f, motion unmeasurable" % (
-                            luma, DIM_LUMA)
-                    else:
-                        extra = "newest bucket dim: motion unmeasurable"
+                    lp = _luma_phrase(luma)
+                    extra = "newest bucket dim: " + (lp + ", " if lp else "") + "motion unmeasurable"
                     # "Dim" alone reads as a camera fault; say how usual it is for this hour.
                     dim_short, dim_full, dim_h = dim_history_text(original_room, NOW.hour)
                     extra += "; " + dim_full

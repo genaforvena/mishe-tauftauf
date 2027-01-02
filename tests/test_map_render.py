@@ -155,7 +155,7 @@ def test_floor_luma_bucket_is_marked_dim_not_still(tmp_path):
     state, svg = _render(site)
     living = state["room_activity"]["living_room"]
     assert living["dim"] is True
-    assert "mean luma 17 below 20" in living["reason"]
+    assert "mean luma 16.9 below 20" in living["reason"]
     assert "dim: motion unmeasurable at this luma" in svg
 
 
@@ -295,8 +295,28 @@ def test_newer_dim_bucket_named_dim_not_sparse(tmp_path):
     site = _site(tmp_path, activity)
     state, _ = _render(site)
     cause = state["room_activity"]["living_room"]["cause"]
-    assert "newest bucket dim: mean luma 20 below 20, motion unmeasurable" in cause
+    assert "newest bucket dim: mean luma 19.6 below 20, motion unmeasurable" in cause
     assert "measurable pair" not in cause
+
+
+def test_dim_touching_bucket_above_floor_is_not_called_below_floor(tmp_path):
+    # Live 2026-01-02 17:19Z: bedroom newest bucket at mean luma 29 with zero measurable
+    # pairs and dim-touching pairs was rendered "mean luma 29 below 20". It is above the
+    # floor; the wording must not claim otherwise.
+    now = _now()
+    stale = _bucket(now - datetime.timedelta(minutes=60), 0.04, luma=45.8)
+    stale["frame_pairs"] = 3
+    stale["dim_pairs"] = 0
+    dim = {"utc": (now - datetime.timedelta(minutes=10)).strftime("%H:%MZ"),
+           "utc_iso": _iso(now - datetime.timedelta(minutes=10)),
+           "activity": None, "mean_luma": 29.0, "frame_pairs": 0, "dim_pairs": 2}
+    activity = _activity({"bedroom": [stale, dim]})
+    activity["newest_frame_by_room"] = {"bedroom": _iso(now - datetime.timedelta(minutes=4))}
+    site = _site(tmp_path, activity)
+    state, _ = _render(site)
+    cause = state["room_activity"]["bedroom"]["cause"]
+    assert "mean luma 29.0, frame pairs still dim-touching, motion unmeasurable" in cause
+    assert "below 20" not in cause
 
 
 def test_newest_dim_bucket_with_zero_measurable_pairs_named_dim(tmp_path):
