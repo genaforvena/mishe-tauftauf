@@ -461,6 +461,30 @@ def test_usage_rows_keeps_the_no_yield_line_as_its_own_row(tmp_path):
     assert all("\n" not in row for row in rows)
 
 
+def test_usage_rows_shows_the_24h_wake_dollars_and_keeps_no_yield_once(tmp_path):
+    # A plant can spend $0 in the last hour and still carry the day's paid spend; the 24 h
+    # wake row is the only place that cost appears. no_yield_by_role is a 24 h count carried
+    # by both windows, so it must not be printed twice.
+    now = 1_800_000_060
+    home = _usage_site(tmp_path, {
+        "window": "24h", "observed_at": now,
+        "by_plant": {"mishe": {"tokens": 0, "requests": 0}},
+        "wake_usage": {"window_h": 1.0, "observed_at": now, "by_plant": {
+            "mishe": {"tokens": 500, "wakes": 2, "no_yield_by_role": {"health": 2}},
+            "gbt": {"tokens": 0, "wakes": 8}}},
+        "wake_usage_24h": {"window_h": 24.0, "observed_at": now, "by_plant": {
+            "mishe": {"tokens": 414_146_974, "wakes": 223, "cost": 0.0,
+                      "no_yield_by_role": {"health": 2}},
+            "gbt": {"tokens": 40_621_342, "wakes": 154, "cost": 0.7541}}}})
+    rows = view.usage_rows(home, "mishe", now)
+    assert rows == [
+        "  usage 24h: mishe 0 tok / 0 req",
+        "  wake usage 1h: mishe 500 tok; idle: gbt 0 tok",
+        "  wake usage 24h: mishe 414,146,974 tok; gbt 40,621,342 tok ($0.75)",
+        "  wakes with no yield, 24h by role: mishe 2 (health 2)",
+    ]
+
+
 def _site_with_release(tmp_path, release_tools):
     releases = tmp_path / "releases" / ("a" * 40)
     (releases / "tools").mkdir(parents=True)

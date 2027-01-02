@@ -133,6 +133,26 @@ def wake_usage_row(wake, now: float) -> str:
     return "\n".join(rows)
 
 
+def wake_usage_rows(usage: dict, now: float) -> list[str]:
+    """Both wake-usage windows (1 h and 24 h) as separate view rows, deduplicated.
+
+    The 24 h row is where the provider-reported dollars show up: a plant can spend nothing
+    inside the last hour yet have burned paid quota across the day.  ``no_yield_by_role`` is
+    always a 24 h count and appears under both windows, so it is kept once.
+    """
+    rows: list[str] = []
+    no_yield: list[str] = []
+    seen: set = set()
+    for key in ("wake_usage", "wake_usage_24h"):
+        block = wake_usage_row(usage.get(key), now)
+        for text in block.splitlines():
+            if text in seen:
+                continue
+            seen.add(text)
+            (no_yield if text.startswith("  wakes with no yield, 24h by role:") else rows).append(text)
+    return rows + no_yield
+
+
 def usage_rows(home: Path, name: str, now: float) -> list[str]:
     """One fleet-wide line: token use per plant over the usage window.
 
@@ -150,8 +170,7 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
         return ["  usage: UNKNOWN (engine/plant-usage.json missing or unreadable)"]
     if usage.get("error"):
         rows = [f"  usage: UNKNOWN ({str(usage['error'])[:100]})"]
-        wake = wake_usage_row(usage.get("wake_usage"), now)
-        return rows + wake.splitlines() if wake else rows
+        return rows + wake_usage_rows(usage, now)
     observed = usage.get("observed_at")
     if not isinstance(observed, (int, float)) or not 0 <= now - observed <= STALE_S:
         return ["  usage: UNKNOWN (per-plant usage stale or unobserved)"]
@@ -198,9 +217,7 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
                 "token use UNKNOWN, zero rows are not idle plants"]
         bits.extend(text for _, text in burning)
         rows = [f"  usage {window}: " + "; ".join(bits)]
-        wake = wake_usage_row(usage.get("wake_usage"), now)
-        if wake:
-            rows.extend(wake.splitlines())
+        rows.extend(wake_usage_rows(usage, now))
         return rows
     bits = [f"{name} {own}{_seen(by_plant[name])}"]
     others = []
@@ -232,9 +249,7 @@ def usage_rows(home: Path, name: str, now: float) -> list[str]:
         bits.append("unassigned " + ", ".join(sorted(unassigned)))
 
     rows = [f"  usage {window}: " + "; ".join(bits)]
-    wake = wake_usage_row(usage.get("wake_usage"), now)
-    if wake:
-        rows.extend(wake.splitlines())
+    rows.extend(wake_usage_rows(usage, now))
     return rows
 
 
