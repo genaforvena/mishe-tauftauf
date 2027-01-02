@@ -1266,6 +1266,14 @@ floor, where motion is unmeasurable by construction: the pane line gains
 value there reads as a floor reading, not as a still room. The room's state,
 bar and number are unchanged.
 
+When the newest bucket is dim and its mean luma is known, the bucket explanation
+carries that luma with the floor beside it, so the wording matches the number:
+`newest bucket dim: mean luma 12.3 below 20, motion unmeasurable` below the
+floor, and `newest bucket dim: mean luma 29.0, frame pairs still dim-touching,
+motion unmeasurable` at or above it (a bucket can be dim-touching on its pairs
+while its mean luma is above 20). The floor comparison is never printed above
+20, and one decimal keeps 19.6 from reading as `20 below 20`.
+
 A `historical` room prints `not current` in the footer. Any parenthesis after
 it names the room's current camera state, not a past gap: when the room's newest
 frame is inside the 30-minute freshness window the footer and the room's reason
