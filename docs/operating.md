@@ -61,7 +61,9 @@ It is GREEN only when every expected unit is present and unchanged, the Mishe pi
 (`runtime/current`, the release the units load) and wrapper (the launcher `mishe`
 runs through) match, release promotion probes pass, every duty (a periodic check
 that writes a signal; see [Mesh](mesh.md))
-has a resolver role (the role that repairs its failures) with a charter, the tape (the shared message log) parses, and the site is out of Git.
+has a resolver role (the role that repairs its failures) with a charter, the tape
+(the shared message log) parses, and the site's files are neither tracked nor
+staged in the Git repository that encloses it.
 "Pin and wrapper match" means the Mishe pin and the operator wrapper import every
 module they name. Any failed check after the unit read is RED; a unit that cannot be
 read at all is UNKNOWN. When expected units differ while a promotion holds the
