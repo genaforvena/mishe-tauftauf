@@ -528,162 +528,41 @@ signal revision, or a due follow-up is newer than its cursor (the last point it 
   the signal's `max_age`: on 2026-12-19 a 16–25 minute wait on "wake replay backlog
   still draining" printed beside `last delivery stage: verify` from a run that had
   already finished, and read as a slow delivery instead of a gate.
-- **Review backlog:** a review runs after delivery, so a delivered record can
-  sit with `review_pending` true. `checks/review-backlog.py` counts those
-  records: GREEN when every delivered release's review merged, and RED once any
-  delivered release owes a review or still carries a retry rung for a review
-  whose verdict has already merged (a future `review_retry_due` on a record
-  whose `review_pending` is false; `merge_review` clears and stops the rung
-  since 2026-12-23, and the past dues left on 434 already-reviewed records are
-  inert history, not RED). It names that armed-on-a-reviewed-release case apart
-  from review debt, so a regression of the clear-and-stop step reads RED again.
-  The signal detail carries the count, the
-  next retry rung (one scheduled retry attempt on the review ladder, eight
-  attempts at most) and the newest reviewer failure reason (a spent reviewer quota
-  shows there, verbatim, instead of hiding behind the ladder), and names the
-  records that cannot recover on their own: ladder exhausted, no rung recorded
-  past the grace, or a rung that never fired. When a verified
-  `mishe-release-records` install exists (or `MISHE_RELEASE_RECORDS_BIN` is
-  set) and that reader fails, the check reports UNKNOWN with the reason rather
-  than falling back to the slow Python ledger scan; only a fresh clone without
-  a verified binary uses that legacy scan. The work poll's re-arm scan also
-  arms a record that was never armed once its delivery is older than
-  `REVIEW_FIRST_STRAND_S` (2 h) and no review unit for its sha is live: the
-  first review's transient unit can be collected without writing a result, and
-  without this the record looked like a first review still in flight for good
-  (measured 2026-12-23: `8726520d1159`, delivered 2026-12-21 19:07Z, stayed
-  `review_pending` for 37 h and read as stranded). The scan arms only records
-  `review()` can act on — phase `delivered`, `reverting` or `reverted`, or an
-  observed record: a `review_pending` record still in `check-failed`,
-  `delivery-busy`, `activating`, `rolled-back`, `UNKNOWN`, `waiting-for-wakes`,
-  `checking` or `check-mutated-command` is skipped, because an armed rung there
-  could only exit 2 without a model call and would be re-armed on every poll
-  (measured 2026-12-23: 315 of 407 pending records, 304 older than 24 h; 136 of
-  188 retry starts in two hours were such refusals). The scan also retires a rung
-  an earlier scan already armed for such a record: under the delivery lock it
-  stops the live timer and drops the due time, so the timer does not fire once
-  for a guaranteed refusal (measured 2026-12-23 11:37Z: 213 such records still
-  carried a future due, the last at 13:13Z). The record keeps `review_pending`;
-  delivering it again arms a fresh rung.
-  A review request larger than the checker's input budget is a further
-  lane, named apart since 2026-12-14: `schedule_review_retry_if_needed`
-  marks the record `blocked: oversize` and records a fingerprint of the
-  request-builder sources. While that fingerprint matches, retries arm
-  nothing (the identical request would be rebuilt and refused). The
-  builder is code and shrinks over time: when its fingerprint changes
-  (or a legacy record carries none), the scan arms one delayed probe
-  (`REVIEW_OVERSIZE_PROBE_S`, staggered) and re-records the fingerprint;
-  the probe either fits now or fails locally before any model call.
-  A lost probe past its due time is re-armed like any lost rung.
-  Measured 2026-12-20: releases `02b2645dcd06` and `75eb9f4aa5e4`,
-  blocked before `da1f59f65` blanked duplicated after_text, both now fit
-  inside 1,750,000 bytes (1,671,760 and 1,650,788). The backlog detail
-  names still-blocked records `review request exceeds the
-  checker budget, no retry can fit it`, and records whose builder-change
-  probe is scheduled `review request exceeds the checker budget under the
-  current builder; builder-change probe armed for ...`.
+- **Review backlog:** a review runs after delivery, so a delivered record can sit with
+  `review_pending` true. `checks/review-backlog.py` reads those records and reports each
+  kind of debt on its own line, so each one reads as what it is:
+  - **Review debt** (RED): a delivered release whose review has not merged. A record that
+    never delivered (`check-failed`, `rolled-back`) owes no review and is not counted.
+  - **Armed on a reviewed release** (RED): a future `review_retry_due` left on a record whose
+    review already merged. `merge_review` clears and stops that rung; if the clear-and-stop
+    step regresses, the line reads RED again. Past dues on already-reviewed records are inert
+    history, not RED.
+  - **Oversize** (`blocked: oversize`): the review request is larger than the checker's input
+    budget. The record stays owed, and its worktree is freed for the disk-budget reclaim;
+    `review()` re-materialises the tree from Git when a probe runs. The request builder's
+    source fingerprint is recorded. When it changes, the scan arms one delayed probe
+    (`REVIEW_OVERSIZE_PROBE_S`). Until then retries arm nothing, because the same request
+    would be refused again.
+  - **Inconclusive** (`review_state` `inconclusive`): a merged review with no clear verdict
+    still owes evidence, and it does not borrow the stale reason of its earlier call.
+    `work poll` (`schedule_inconclusive_reruns`) re-runs at most three records per poll,
+    oldest first, each at most three scheduled times. It pauses for a day after two
+    consecutive `unknown` answers, or until a named quota reset plus 60 seconds when that is
+    later. Only the fresh answer's refusal text counts. A manual
+    `mishe release review --id <record>` still works.
+  - **Findings** (`review_state` `action-needed` with a `suspicious` row): a verdict that named
+    a defect, not review debt. The merge opens a six-hour fix-or-revert intention on the owner
+    (`review-<sha12>`). `work poll` re-arms a daily `review-findings` reminder while findings
+    stay open with no live disposition. The check reads the reviewer's own rows, not the
+    merge's word. A disposition that still says "still present" is re-checked against HEAD,
+    and RED stays until the owner re-verifies if the reviewed paths changed since.
 
-  The record stays `review_pending` and owed until a probe fits or the
-  release is split by a new commit. Its release tree does not stay
-  held for the review either: `blocked: oversize` — and an oversize
-  error not yet marked — frees the worktree for the disk-budget reclaim
-  (2026-12-15: 87 held trees, 3.50 GiB, against the 2 GiB alarm).
-  `review()` re-materialises the tree from Git when a probe runs.
-  A review that merged with no clear
-  verdict (`review_state` `inconclusive`) still owes a review: it is named on
-  its own line with its release shas, and it does not borrow the stale failure
-  reason of its earlier call, because only a re-run with the missing evidence
-  settles it. For `inconclusive` records whose error names a spent provider
-  window, the detail also counts them and names the earliest reset still ahead
-  (since 2026-12-13: 105 of 158 carried the claude weekly limit), and separately
-  counts how many name a reset that has already passed, because only a fresh
-  refusal can date the next window (2026-12-21: all 155 inconclusive records
-  named a reset and every one was past). Each record's reset is read at its own
-  review time, not
-  today: reading a dated reset already past at a later clock used to
-  advance it to the next year and name a window a year late, so each record
-  keeps its own review time; `reset_at` now returns `None` for a dated reset
-  whose next occurrence is more than 31 days out, and a retry rung armed
-  beyond 31 days is treated as misarmed and re-armed on the next work poll
-  (2026-12-16: 76 records armed for 2027-12-16 from a stale "resets Dec 16").
-  A record with no review time is read at the clock.
-  `merge_review` adopts a later verdict only when it ranks no lower, so a
-  re-run cannot erase a clear verdict or a finding. The line splits that debt
-  by whether a re-run can rebuild the reviewed trees: it tests that the record
-  names `sha` and `previous` as commits the shared checkout still holds, not
-  that its `source` directory exists, because `review()` re-materializes a
-  pruned tree from Git. A record whose commits are gone is named as evidence
-  debt, the rest as re-runnable now. The re-runnable line also names the
-  scan's own state, read from the re-run ledger rather than restated as a
-  rule: `the scan is paused until <time> after two consecutive unknown
-  answers`, `the scan pause lifts on the next work poll` (an unknown-answer
-  pause recorded under an earlier builder fingerprint, which the next work poll
-  lifts; the recorded horizon stays in the line as evidence), or `the scan is
-  not paused`, how many of the re-runnable
-  records have already used at least one re-run attempt, and how many are
-  still re-armable versus at the attempt cap (a capped record is not armed
-  again, except that a budget-named answer from an earlier builder
-  fingerprint gets one probe under the changed builder) — so a paused scan
-  never reads as a re-run in progress.
-  `work poll` is the consumer that re-runs those records:
-  `schedule_inconclusive_reruns` arms at most three per poll, oldest first,
-  each record at most three scheduled attempts in
-  total, and pauses for a day after two consecutive `unknown` answers (an
-  errored re-run counts as one: the reviewer refused rather than judged), or
-  until the refusing answer's named quota reset plus 60 seconds grace when that
-  is later. Only the fresh answer's refusal text counts: an earlier error left
-  on the record does not extend the pause, and an answer with no readable reset
-  keeps the fixed day. A delivered change to the request-builder fingerprint
-  clears an unknown-answer pause so one probe is re-armed, but it never lifts
-  a named quota-reset pause: that holds until the provider's reset plus grace,
-  even when the fixed day is longer. A ledger pause without a recorded builder
-  reason holds to its recorded horizon. So a
-  reviewer that keeps lacking evidence is not paid for repeatedly. An answer
-  that named the request budget (`context_complete` false,
-  `omitted_over_limit` or a truncated excerpt) is skipped only while the
-  request-builder fingerprint is unchanged; once a delivered change moves the
-  fingerprint, the scan arms one probe under the new builder even when the
-  record spent its attempt cap on the old one, and the re-runnable line counts
-  it as re-armable rather than capped. A manual
-  `mishe release review --id <record>` still works, and its queued earlier
-  result is archived rather than merged again. The caps are the point: a
-  single re-run measured on 2026-12-09 answered `unknown` again, so the
-  record kept `review_state` inconclusive. The signal layer has no intermediate code,
-  so the recovering queue is RED, not AMBER: an exit 1 publishes UNKNOWN with
-  the reason "check exit 1" and fails the producer unit (measured 22:29Z). A
-  record that never delivered
-  (`check-failed`, `rolled-back`) owes no review and is not counted.
-  A merged verdict that named a concrete defect (`review_state` `action-needed`
-  with a `suspicious` row) is a *finding*, not review debt: the answer arrived,
-  so it is not in the count, but the merge opened a six-hour fix-or-revert
-  intention on the owner (`review-<sha12>`). Because `owed` advances an
-  intention when a wake consumes it whether or not a decision was recorded,
-  `work poll` (`reoffer_open_review_findings`) re-arms one daily
-  `review-findings` intention per owner while they still have open findings
-  and no live `review-*` intention; a finding with a live disposition on
-  `review-<sha12>` is settled, and a reminder or six-hour notice already armed
-  before that decision is removed on the next poll so the owner is not woken
-  for settled work.
-  The check re-reads the reviewer's own rows rather than trusting the merge's
-  word, because the merge before 2026-11-18 collapsed every non-clear answer
-  into `action-needed`: a record whose rows allege no defect (only `unknown`)
-  owes the missing evidence, so it is counted as inconclusive, and a record
-  with no readable body keeps its merge word rather than being settled by an
-  absent answer. The check therefore names findings with no live disposition in
-  their own line, with owner counts and the oldest date, and keeps RED. The
-  durable record of a decision is a disposition on the key the duty carries,
-  `review-<sha12>`, which `review-backlog`, `owed` and the daily reminder read;
-  `review_state` keeps the reviewer's verdict so history is preserved. Measured 2026-12-19:
-  230 delivered records carried `action-needed` and the check counted every
-  one as merged, so a queue of named defects read as done; read by their rows
-  they are 206 findings (8 dispositioned, 198 open) and 24 records that allege
-  no defect and owe missing evidence. A live disposition whose own evidence
-  still claims the finding is unfixed ("still present", "no fix yet", ...) is
-  re-checked against HEAD: if any path the reviewed release touched changed
-  since that release, the check names the disposition and keeps RED until the
-  owner re-verifies at HEAD (measured 2026-12-25: a batch of 12 dispositions
-  asserted "Still present at HEAD; no fix yet" against old release trees and
-  7 named defects already fixed on main).
+  Reset dates are read at each record's own review time. `reset_at` returns `None` for a
+  dated reset more than 31 days out, and a rung armed beyond 31 days is re-armed. A delivery
+  older than `REVIEW_FIRST_STRAND_S` (2 h) with no live review unit is armed, so a first
+  review whose unit was collected without a result does not look in flight forever. A check
+  that exits 1 publishes UNKNOWN (`check exit 1`) and fails its producer unit.
+  The dated measurements behind each rule are in this section's git history.
 - **Linked sites:** `checks/linked-sites.py` (duty `linked-sites`, hourly) watches cross-plant
   message reciprocity. A cross-plant DM (`wall dm --source <site>/<role>`) is accepted only when
   `<site>` appears in the target site's `health/linked-sites.json` registry; without that entry
