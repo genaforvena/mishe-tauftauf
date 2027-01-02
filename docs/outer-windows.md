@@ -1308,6 +1308,14 @@ frames has a much newer attempt than kept frame (live 2026-12-19 05:22Z: the
 bedroom attempted 2 min ago at luma 4.6 while its newest usable frame was 8 h
 old), and the `latest bedroom camera attempt` line below reports that attempt.
 The shared line reads `camera frame UNKNOWN` when its own timestamp is absent or invalid.
+Because the producer publishes activity.json every ~11 minutes, the snapshot's
+newest usable frame can read minutes older than a capture already in
+signatures.jsonl for most of each cycle (live 2026-01-02 10:21Z: `bedroom 11 min`
+beside `latest bedroom camera attempt 117 s ago: image captured`). The line
+therefore ends `(activity run 23:41Z)` — or `(activity run 11-12 22:10Z)` when
+the snapshot is from an earlier UTC day — naming when the snapshot it reads was
+built; a missing, malformed or zone-less stamp omits the clause rather than
+assuming freshness. It is omitted when the line reads `camera frame UNKNOWN`.
 A core line follows it when a host reboot explains a longer camera age:
 `host rebooted 10 min ago (02:13Z): longer camera ages include downtime, not only
 camera loss`. It appears only when the host's own uptime (from `/proc/uptime`) is

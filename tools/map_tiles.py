@@ -1813,6 +1813,24 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     m["status"].extend(act_lines)
     frame_age = _frame_age(act, now)
     room_ages = _room_frame_age(act, now)
+    # Name when the activity snapshot behind these ages was built: the producer
+    # publishes every ~11 min, so for most of each cycle the snapshot's newest
+    # usable frame is older than a capture already in signatures.jsonl (live
+    # 2026-01-02 10:21Z: "bedroom 11 min" beside "latest bedroom camera attempt
+    # 117 s ago: image captured" on the same pane). Omitted when the stamp is
+    # missing or malformed; an unknown run time is not assumed fresh.
+    snap_note = ""
+    raw_snap = act.get("_generated_utc")
+    if isinstance(raw_snap, str) and raw_snap:
+        try:
+            snap_dt = datetime.datetime.fromisoformat(raw_snap.replace("Z", "+00:00"))
+        except ValueError:
+            snap_dt = None
+        if snap_dt is not None and snap_dt.tzinfo is not None:
+            snap_dt = snap_dt.astimezone(datetime.timezone.utc)
+            snap_note = " (activity run %s)" % snap_dt.strftime(
+                "%H:%MZ" if snap_dt.date() == now.astimezone(datetime.timezone.utc).date()
+                else "%m-%d %H:%MZ")
     # Two lines carry all three camera ages: the shared newest frame, each
     # room's last usable frame, and why activity ages lag frame ages. The old
     # four-line form (shared, living, bedroom, bucket note) cost a pane row
@@ -1820,7 +1838,8 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
     if frame_age is None:
         m["status"].append("camera frame UNKNOWN (no dated frame in either room in activity.json)")
     elif not room_ages:
-        m["status"].append("camera frame %s old (one room only; see activity below)" % _age_text(frame_age))
+        m["status"].append("camera frame %s old (one room only; see activity below)%s"
+                           % (_age_text(frame_age), snap_note))
     else:
         parts = []
         for rid, label in (("living_room", "living-room"), ("bedroom", "bedroom")):
@@ -1833,8 +1852,8 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         # the bedroom attempted 2 min ago at luma 4.6 while its kept frame was 8 h old).
         # The attempt line below names the newest attempt; a bare "newest frame"
         # contradicted it and read as a stopped camera.
-        m["status"].append("camera frame %s old; newest usable frame: %s"
-                           % (_age_text(frame_age), ", ".join(parts)))
+        m["status"].append("camera frame %s old; newest usable frame: %s%s"
+                           % (_age_text(frame_age), ", ".join(parts), snap_note))
     reboot = host_uptime_clause(now, [a for a in room_ages.values()] + [frame_age])
     if reboot:
         m["status"].append(reboot)

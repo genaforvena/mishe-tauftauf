@@ -517,6 +517,31 @@ def test_activity_lines_explain_bucket_clock_with_a_separate_frame_line():
     assert "newest frame:" not in frames[0]
     assert "living-room 50 s" in frames[0] and "bedroom 3 h" in frames[0]
 
+def test_camera_frame_line_names_the_activity_snapshot_run_time():
+    # Live 2026-01-02 10:21Z: the producer publishes activity.json every ~11 min,
+    # so the pane showed "camera frame 9 min old; ... bedroom 11 min" beside
+    # "latest bedroom camera attempt 117 s ago: image captured" (a kept frame the
+    # snapshot had not yet processed). The run time reconciles the two lines;
+    # a missing, malformed or zone-less stamp adds nothing rather than assuming.
+    act = {"_newest_frame_utc": "2026-11-13T23:49:50+00:00",
+           "_newest_frame_by_room": {"living_room": "2026-11-13T23:49:10+00:00",
+                                     "bedroom": "2026-11-13T20:49:50+00:00"},
+           "living_room": {"last_usable_utc": "2026-11-13T23:48:00+00:00", "activity": 0.01},
+           "bedroom": {"last_usable_utc": "2026-11-13T20:00:00+00:00", "activity": 0.02}}
+    def frame_line(stamp):
+        snap = dict(act)
+        if stamp is not None:
+            snap["_generated_utc"] = stamp
+        state = {"generated_utc": "2026-11-13T23:49:00Z", "markers": FRESH_ILYA,
+                 "room_activity": snap, "rssi": {"text": "UNKNOWN"}}
+        return [s for s in _model(state)["status"] if s.startswith("camera frame ")][0]
+    same_day = frame_line("2026-11-13T23:41:12+00:00")
+    assert same_day.endswith(" (activity run 23:41Z)"), same_day
+    assert "newest usable frame: living-room 50 s, bedroom 3 h" in same_day
+    assert frame_line("2026-11-12T22:10:00Z").endswith(" (activity run 11-12 22:10Z)")
+    for bad in (None, "", "not-a-date", "2026-11-13T23:41:12"):
+        assert "(activity run" not in frame_line(bad), bad
+
 def test_activity_line_marks_floor_luma_dim_from_mean_luma_without_flag():
     # Live 2026-12-13 00:30Z: map-state.json written before the renderer learned
     # the `dim` flag carries mean_luma 16.8 with no flag; the terminal view
