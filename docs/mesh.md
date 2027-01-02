@@ -654,7 +654,7 @@ sustained clear window, allows the scan.
 
 `mishe discover show` shows the acquisition freshness and each source's state; a new host scan
 cannot make an old phone sample current. A verified reading may also carry its own
-`expires_epoch_s`: once past it, `discover show` prints `UNKNOWN expired=verified` even inside
+`expires_epoch_s`: once past it, `discover show` prints `UNKNOWN expired (verified when scanned, validity ended since)` even inside
 a recent scan (the Note3 body-app `sense.space.light` reading is valid for 30 s inside the
 ~10-minute scan cadence; the adb sampler is the separate `sense.space.light.adb-sampler`
 reading and reports verified lux only inside its calibrated 0-14 lux band).
