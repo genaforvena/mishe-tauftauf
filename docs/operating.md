@@ -427,8 +427,9 @@ signal revision, or a due follow-up is newer than its cursor (the last point it 
     path/link/program-path, and shipped-command tests, serially with `-x` before the Rust build —
     then the Rust build and the whole suite run; a gate failure fails the delivery in
     seconds instead of after the build and the suite,
-  - the promotion writes its hold at promotion start, before the gate and check stages run,
-    so a wake triggered during the check cannot extend the later activation wait; the check
+  - the promotion writes its hold once it has the host-wide delivery-check slot (since 2027-01-01
+    the slot wait comes before the hold, and `delivery-time` reports it as `slot_wait`), before
+    the check stage runs, so a wake triggered during the check cannot extend the later activation wait; the check
     runs without the dispatch lock, and a check failure releases the hold and resumes owed
     wakes,
   - activation takes the dispatch lock and waits for running wakes: up to the longest

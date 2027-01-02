@@ -310,9 +310,13 @@ Since commit `9cb7945b6` (2026-12-26) each promotion record also stores
 the `delivery-time` summary prints the two stages before the checks: `pre`
 (`created_at - commit_at`: commit queue, push hook and sibling gate) and
 `end_to_end` (`delivered_at - commit_at`, the wait a committer sees), with the
-newest-delivery line starting `commit-to-delivered`. It also prints `residual`
-(`end_to_end - (pre + check + activation)`, equal to
-`total - (check + activation)`): the per-row wait plus any unrecorded gap,
+newest-delivery line starting `commit-to-delivered`. Since commit `240e94ad5`
+(2027-01-02) the check stage is split: `slot_wait` (`created_at` to
+`check_started_at`, the host-wide delivery-check slot wait) and `check`
+(`check_started_at` to `check.at`; legacy records without `check_started_at`
+keep the old `created_at` start and show no `slot_wait`). It also prints `residual`
+(`end_to_end - (pre + slot_wait + check + activation)`, equal to
+`total - (slot_wait + check + activation)`): the per-row wait plus any unrecorded gap,
 computed from one delivery row rather than by subtracting marginal quantiles
 (a p90 of the total is not the sum of the stage p90s), as a regression guard,
 not a delivery-time promise. Any stage line whose `n` is below 80% of the
