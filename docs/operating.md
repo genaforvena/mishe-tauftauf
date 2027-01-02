@@ -249,8 +249,12 @@ One producer starting several owed roles shares a single 30 s wait across them
 producer unit's own timeout; a role later in that loop that cannot take the
 lock with the budget left is deferred to the next scheduler pass the same way.
 Requested wakes may wait behind the site's concurrency limit (one running wake by
-default); they start as earlier wakes finish. A queued start re-evaluates the pressure
-cap on every attempt, so slots freed when host pressure clears are used immediately;
+default, `wake-concurrency.json`); they start as earlier wakes finish. While host
+pressure holds (a registered host-pressure signal is not a fresh GREEN, or it cleared
+less than 180 s ago), the shared cap is one running wake and consecutive non-speaker starts
+are at least 30 s apart, on top of each role's own 150 s spacing. The speaker lane is exempt. A queued start
+re-evaluates the pressure cap on every attempt, so slots freed when host pressure clears
+are used immediately;
 the interactive `speaker` role runs in its own lane: a dedicated slot outside the
 shared concurrency limit and pressure cap, one priority lane above the shared route
 `max_parallel` cap, a 5 s own start spacing, and no pressure start gate; it skips the
