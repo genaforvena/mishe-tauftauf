@@ -1082,7 +1082,14 @@ behind it. The hold applies unless the signal is a fresh `GREEN`
 fresh admitted free route (a model that costs no paid inference, `engine_router.has_free_route`): a free route has no account
 window for the Claude budget signal to describe, but it still needs its provider's local
 credential — a FREE row whose provider credential is unset is not capacity and lets no
-spontaneous wake through (2026-12-21). A role may name a different budget
+spontaneous wake through (2026-12-21).
+
+The same gate also holds **signal** wakes: a change-signal edge that would wake a paid
+role (`owed` in `src/mishe_tauftauf/owed.py`) is held while the role's budget reads
+not-GREEN, whatever the signal's own reading, including a GREEN recovery (2027-01-02).
+The held edge stays owed and is offered again once the budget clears. The `budget`
+signals themselves are exempt, since they are the gate's own input. A role may name a
+different budget
 signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. Without that field the
 role falls back to the aggregate `budget` signal, which goes RED on any account alert
 (a stale or unreadable account): a paid role then waits on an unrelated account and a
