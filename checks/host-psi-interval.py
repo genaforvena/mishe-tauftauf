@@ -171,7 +171,7 @@ def judge(rows: list[dict], torn: int, now: float) -> tuple[int, str]:
             if item[2] >= MAX_FULL_PCT and item[4] < MAX_FULL_PCT and item[5] < MAX_FULL_PCT]
     if hits:
         row, dt, full_pct, some_pct, avg, prev_avg = hits[-1]
-        hit_stamp = time.strftime("%H:%M:%SZ", time.gmtime(row["checked_at"]))
+        hit_stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["checked_at"]))
         return RED, (f"{hit_stamp}: interval memory full {full_pct:.2f}% over {dt:.0f} s "
                      f"reached the {MAX_FULL_PCT:g}% cut while avg60 full was {avg:.2f}% "
                      f"(state {row.get('state', '?')}, interval some {some_pct:.2f}%); "
