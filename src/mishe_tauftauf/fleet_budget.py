@@ -683,6 +683,11 @@ def _stream_provider_label(home, key: str) -> str | None:
     if stream.exists():
         label = router_text.provider_class(stream)
         if label:
+            # A monthly cap is not a rate limit: it stays blocked until the reset date, so
+            # the view names it apart from a transient 429 (gk 2026-01-02: OpenCode Go
+            # "usage limit reached (monthly, resets in 14d 7h)").
+            if label == "HTTP 429" and "monthly" in (router_text.terminal_error_label(stream) or "").lower():
+                return "HTTP 429 monthly cap"
             return label
         # A withdrawn model is a dead start: omp prints 'Model "provider/id" not found'
         # and exits without writing an event, so provider_class finds nothing and a plant

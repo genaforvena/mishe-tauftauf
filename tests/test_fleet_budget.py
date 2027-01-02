@@ -1466,3 +1466,17 @@ def test_fleet_verdict_appends_usage_to_green_and_red_but_not_unknown():
     assert fleet_budget.fleet_verdict(["x: finding"], usage=line) == (2, "x: finding; " + line)
     assert fleet_budget.fleet_verdict([], plants_seen=0, usage=line)[0] == 3
     assert "usage" not in fleet_budget.fleet_verdict([], plants_seen=0, usage=line)[1]
+
+
+def test_monthly_cap_429_is_named_apart_from_a_rate_limit(tmp_path):
+    # gk 2026-01-02: an OpenCode Go monthly cap arrived as HTTP 429 with "(monthly, resets in
+    # 14d 7h)". It must not read as the same transient 429 as a rate limit.
+    wakes = tmp_path / "wakes"
+    wakes.mkdir()
+    (wakes / "wake-monthly-1.prompt.out.jsonl").write_text(
+        '{"type":"agent_end","messages":[{"stopReason":"error","errorStatus":429,'
+        '"errorMessage":"429 OpenCode Go usage limit reached (monthly, resets in 14d 7h)"}]}\n')
+    (wakes / "wake-rate-1.prompt.out.jsonl").write_text(
+        '{"type":"agent_end","messages":[{"stopReason":"error","errorStatus":429}]}\n')
+    assert fleet_budget._stream_provider_label(tmp_path, "wake-monthly-1") == "HTTP 429 monthly cap"
+    assert fleet_budget._stream_provider_label(tmp_path, "wake-rate-1") == "HTTP 429"
