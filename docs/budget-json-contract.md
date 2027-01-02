@@ -651,6 +651,9 @@ since 2026-12-16); a mirrored plant's own stale mirror signals are skipped there
   the harness retried and then cut ends `aborted` ("Request was aborted"); the label
   then comes from the newest refusal before it (2026-12-21: 26 such wakes in this
   plant read `HTTP 429` instead of a bare `errored`).
+  A 429 whose terminal text says `monthly` (OpenCode Go's "usage limit reached (monthly,
+  resets in 14d 7h)") is named `HTTP 429 monthly cap`, not a rate limit: it holds until its
+  reset date, so the view does not read it as a burst (2027-01-02, commit 003e089c1).
   A Claude CLI wake keeps no stream, only its result document (`.prompt.out.json`), so
   the same class is read from that document's `api_error_status` (`errored (HTTP 429)`
   for a spent weekly window, 2026-12-23), and such a document counts as engine output
