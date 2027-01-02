@@ -324,12 +324,15 @@ drain it waits for is not extended), waits the hold out, and retries the same tr
 instead of recording an unserved skip. A manual or boot hold, a stale promotion hold, and a
 delivery admission without a promotion hold still skip at once and replay. Shortening the
 poll starts that hold
-sooner. Since 2026-12-22 the promotion writes its hold at promotion start, before the
-release check runs (the check still runs without taking the dispatch lock, so running wakes
-settle meanwhile); a wake triggered during the check stage can no longer take a slot and
-extend the later activation wait, and a check failure releases the hold and resumes owed
-wakes. Changing the rule that delivery must wait for running wakes requires fresh review
-and deterministic activation, revert and reapply checks. Before the check starts, the
+sooner. Since 2026-12-22 the promotion writes its hold before the release check runs (the
+check still runs without taking the dispatch lock, so running wakes settle meanwhile); a wake
+triggered once the hold is written can no longer take a slot and extend the later activation
+wait, and a check failure releases the hold and resumes owed wakes. Since 2027-01-01
+(f2d4c15e1) the hold is written after the host slot below is acquired, not at creation, so
+the pre-fence window includes that slot wait; the promotion records `check_started_at` at
+slot acquisition so delivery-time reports the slot wait and the suite time as separate stages.
+Changing the rule that delivery must wait for running wakes requires fresh review and
+deterministic activation, revert and reapply checks. Before the check starts, the
 promotion takes a host-wide slot shared by every plant of this user on the host: one
 delivery check runs at a time, and the next waits until 300 s after the previous check
 ended, so sibling plants' ~2.3G suite peaks do not run back-to-back on the shared

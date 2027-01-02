@@ -2420,6 +2420,7 @@ def _promote(home, repo, sha, *, check, observe, previous, activate=None, probe=
         # promotion queued behind a sibling plant's check does not fence new wakes while it
         # waits, and every launcher (cadence, wake-consumed request, manual) is spaced.
         with host_delivery_check_slot():
+            record["check_started_at"] = time.time()
             early_hold["text"], early_hold_at = write_promotion_hold(home)
             env = dict(os.environ, PYTHONPATH=str(source/"src"), MISHE_SEED_HOME=str(home))
             # check and observe run with cwd=source, so relative argv binds to the release tree.

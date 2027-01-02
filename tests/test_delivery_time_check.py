@@ -53,8 +53,29 @@ def test_stage_boundaries_come_from_the_record_fields(tmp_path):
     rows, newest, unreadable = dt.read_delivered(tmp_path, NOW, 86400.0)
     assert unreadable == []
     assert newest['total'] == 1021.0
-    assert (newest['check'], newest['wait'], newest['activation']) == (220.0, 770.0, 31.0)
+    assert (newest['slot_wait'], newest['check'], newest['wait'], newest['activation']) == (
+        None, 220.0, 770.0, 31.0)
     assert len(rows) == 1
+
+
+def test_slot_wait_and_check_are_split_and_residual_is_unchanged(tmp_path):
+    # check_started_at after the host-wide slot wait: slot wait and suite time are
+    # separate, and the wait+gap residual stays total - (slot_wait + check + activation).
+    record = delivered(NOW - 3600, check=250.0, wait=700.0, activation=30.0)
+    record['commit_at'] = record['created_at'] - 20.0
+    record['check_started_at'] = record['created_at'] + 90.0
+    record['check']['at'] = record['check_started_at'] + 160.0
+    record['lock_wait']['first_busy_at'] = record['check']['at']
+    record['lock_wait']['acquired_at'] = record['check']['at'] + 700.0
+    record['activation_started_at'] = record['lock_wait']['acquired_at']
+    record['delivered_at'] = record['activation_started_at'] + 30.0
+    (tmp_path / 'one.json').write_text(json.dumps(record))
+    rows, newest, unreadable = dt.read_delivered(tmp_path, NOW, 86400.0)
+    assert unreadable == [] and len(rows) == 1
+    assert newest['slot_wait'] == 90.0
+    assert newest['check'] == 160.0
+    assert newest['wait'] == 700.0
+    assert newest['residual'] == 700.0, "slot wait must not leak into the wait+gap residual"
 
 
 def test_a_record_without_a_stage_boundary_contributes_to_the_stages_it_has(tmp_path):
@@ -328,9 +349,9 @@ def test_fence_regime_splits_early_hold_from_legacy_and_reports_wait_and_starter
          'ended_at': legacy['lock_wait']['acquired_at']},
     ]
     line = dt.fence_regime_line(rows, wakes)
-    assert 'fence regime: 1 of 2 record(s) fenced at creation' in line
-    assert 'early-fenced n=1 wait p50' in line and 'check-window starters 0' in line
-    assert 'legacy n=1' in line and 'check-window starters 1' in line
+    assert 'fence regime: 1 of 2 record(s) hold written before the check' in line
+    assert 'early-fenced n=1 wait p50' in line and 'pre-fence starters 0' in line
+    assert 'legacy n=1' in line and 'pre-fence starters 1' in line
     assert dt.fence_regime_line([], wakes) == ''
 
 
@@ -344,7 +365,7 @@ def test_main_prints_the_fence_regime_line(tmp_path, capsys):
     code = dt.main(['--home', str(root.parent.parent), '--now', str(NOW),
                     '--min-count', '1'])
     assert code == 0
-    assert 'fence regime: 1 of 1 record(s) fenced at creation' in capsys.readouterr().out
+    assert 'fence regime: 1 of 1 record(s) hold written before the check' in capsys.readouterr().out
 
 
 def test_drain_attribution_measures_the_running_wake_not_the_poll(tmp_path):

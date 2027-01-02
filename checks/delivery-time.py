@@ -10,7 +10,10 @@ the split instead of re-deriving it by hand:
   pre         created_at - commit_at          (commit to promotion start: cadence queue,
                                               push hook, sibling gate)
   end_to_end  delivered_at - commit_at        (commit to live bytes; the wait a committer sees)
-  check       check.at - created_at          (the whole suite on the release tree)
+  slot_wait   check_started_at - created_at   (host-wide delivery-check slot wait before
+                                               the wake fence is written; f2d4c15e1)
+  check       check.at - check_started_at     (the whole suite on the release tree; legacy
+                                               records without check_started_at use created_at)
   wait        lock_wait.acquired_at - lock_wait.first_busy_at
               (the activation hold: running wakes must drain before the exclusive lock)
   activation  delivered_at - activation_started_at
@@ -58,22 +61,26 @@ anyway, so it is what can extend a wait past the fence (2026-12-20: speaker in
 The same line prints how long ago the newest late-starter hold was, so the
 24 h count is not read as a current late starter after a fix.
 
-The check-window starter line reads the wake work records beside the release
-records: how many waits had a wake start inside the check stage (before the
-promotion wrote its hold) that then ended the drain, and the wait a fence
-written at promotion start would have saved. Measured 2026-12-21 over 45
-deliveries: 19 waits had a start inside the check, 9 (20%) ended on one, and
+The pre-fence starter line reads the wake work records beside the release
+records: how many waits had a wake start before the promotion wrote its hold
+(``created_at`` .. ``hold_started_at``) that then ended the drain, and the wait
+a hold written at promotion start would have saved. Measured 2026-12-21 over 45
+deliveries: 19 waits had a start inside that window, 9 (20%) ended on one, and
 the projection over the window was 3.1 min/wait (up to 25 min on one wait);
 the cost side (check p50 4 min over the 24 h, 71 check-failed records in 7 d)
 is why this was published before the change. Commit 2026-12-22 writes the
 promotion hold at promotion start, so this line measures starts inside the
-pre-fence window that remain (expected 0).
+pre-fence window that remain (expected 0). Since f2d4c15e1 (2027-01-01) the
+promotion also waits in the host-wide delivery-check slot before it writes the
+hold, so this window now includes that slot wait (created_at .. check_started_at
+is ``slot_wait`` above); the output line now reads ``pre-fence starter``.
 
 The fence-regime line splits the delivered records by whether the hold was
 written before ``check.at`` (``fence_regimes``): early-fenced records against
-legacy records, each with its wait p50 and check-window starters, so the
+legacy records, each with its wait p50 and pre-fence starters, so the
 before/after comparison is printed directly instead of re-deriving it when
-judging whether the early fence shortened the wait.
+judging whether the early fence shortened the wait. Early-fenced means before
+the check, not at creation: after f2d4c15e1 the hold follows the slot wait.
 
 The drain line reports whether the last running wake was cut by the engine
 process: the check also prints the releasing wake's ``cut`` kind from its wake
@@ -321,6 +328,7 @@ def stages(record):
     if created is None or delivered is None:
         return None
     check = _number((record.get("check") or {}).get("at"))
+    check_started = _number(record.get("check_started_at"))
     wait = record.get("lock_wait") or {}
     busy = _number(wait.get("first_busy_at"))
     acquired = _number(wait.get("acquired_at"))
@@ -328,18 +336,22 @@ def stages(record):
     commit_at = _number(record.get("commit_at"))
     pre = None if commit_at is None else created - commit_at
     end_to_end = None if commit_at is None else delivered - commit_at
-    check_s = None if check is None else check - created
+    slot_wait = None if check_started is None else check_started - created
+    check_s = (None if check is None else
+               check - (check_started if check_started is not None else created))
     activation_s = None if started is None else delivered - started
     residual = None
     if pre is not None and check_s is not None and activation_s is not None:
-        # end_to_end - (pre + check + activation) = total - (check + activation), i.e. the
-        # wait plus any unrecorded gap; it must come from one row, never from marginal quantiles.
-        residual = end_to_end - (pre + check_s + activation_s)
+        # end_to_end - (pre + slot_wait + check + activation) = total - (slot_wait + check
+        # + activation), i.e. the wait plus any unrecorded gap; it must come from one row,
+        # never from marginal quantiles.
+        residual = end_to_end - (pre + (slot_wait or 0.0) + check_s + activation_s)
     return {
         "sha": str(record.get("sha") or "")[:10],
         "total": delivered - created,
         "pre": pre,
         "end_to_end": end_to_end,
+        "slot_wait": slot_wait,
         "check": check_s,
         "wait": None if busy is None or acquired is None else acquired - busy,
         "activation": activation_s,
@@ -352,6 +364,7 @@ def stages(record):
         "hold_started_at": _number(wait.get("hold_started_at")),
         "created_at": created,
         "commit_at": commit_at,
+        "check_started_at": check_started,
         "check_at": check,
         "acquired_at": acquired,
     }
@@ -360,8 +373,8 @@ def stages(record):
 def read_wakes(home: Path, since: float):
     """Wake work records started at or after ``since``; ``None`` when the directory cannot be read.
 
-    Used only to attribute waits to a wake that started inside the check stage
-    (``created_at`` .. ``hold_started_at``), before the promotion wrote its hold.
+    Used only to attribute waits to a wake that started before the hold was written
+    (``created_at`` .. ``hold_started_at``), while the promotion was unfenced.
     A wake record without numeric ``started_at``/``ended_at`` is skipped.
     """
     directory = home / "wakes"
@@ -395,11 +408,12 @@ def read_wakes(home: Path, since: float):
 def check_window_starters(rows, wakes, *, grace: float = 15.0):
     """How often a wake started before the hold was written and ended the drain.
 
-    The check stage runs before the promotion fences new wakes, so a wake
-    triggered inside it takes a free slot and can become the longest holder
-    (measured 2026-12-21 over 45 deliveries: 9 waits, 20%, ended on a wake
-    started inside the check, projected saving 3.1 min/wait on average and up
-    to 25 min on one wait).  Returns
+    The promotion writes its wake hold after the pre-fence window, so a wake
+    triggered inside ``created_at`` .. ``hold_started_at`` takes a free slot and can
+    become the longest holder (measured 2026-12-21 over 45 deliveries: 9 waits,
+    20%, ended on a wake started before the hold, projected saving 3.1 min/wait
+    on average and up to 25 min on one wait). Since f2d4c15e1 that window includes
+    the host-wide delivery-check slot wait. Returns
     ``(affected, with_starter, projected_saving, total_rows)``; ``affected``
     counts waits whose acquisition was set by such a starter, ``projected_saving``
     is seconds that a fence written at promotion start would have avoided
@@ -454,8 +468,8 @@ def fence_regimes(rows):
 def fence_regime_line(rows, wakes):
     """The before/after comparison for the early fence, or ``""`` with neither regime.
 
-    Prints the count fenced at creation, each regime's wait p50 (the stage the
-    fence can shorten) and check-window starters (what the fence removes). With
+    Prints the count written before the check, each regime's wait p50 (the stage the
+    fence can shorten) and pre-fence starters (what the fence removes). With
     only one regime so far this reads as the baseline; once records exist on
     both sides the same line answers the keep/revise question.
     """
@@ -474,9 +488,10 @@ def fence_regime_line(rows, wakes):
         if wait is not None:
             part += f" wait p50 {_span(wait)}"
         if starters is not None:
-            part += f", check-window starters {starters}"
+            part += f", pre-fence starters {starters}"
         parts.append(part)
-    return f"fence regime: {len(early)} of {len(early) + len(legacy)} record(s) fenced at creation; " + " vs ".join(parts)
+    return (f"fence regime: {len(early)} of {len(early) + len(legacy)} record(s) hold written "
+            "before the check; " + " vs ".join(parts))
 
 
 def drain_attribution(rows, wakes, *, grace: float = 5.0):
@@ -613,7 +628,7 @@ def summarise(rows, newest, window: float, now: float,
                 f"{newest['sha']} {_span(now - newest['delivered_at'])} ago")
     lines = [f"{len(rows)} delivered promotion(s) in the last {_span(window)}"]
     coverage_floor = max(1, math.ceil(coverage * len(rows)))
-    for name in ("total", "check", "wait", "activation", "pre", "end_to_end", "residual"):
+    for name in ("total", "slot_wait", "check", "wait", "activation", "pre", "end_to_end", "residual"):
         values = [row[name] for row in rows if row[name] is not None]
         if not values:
             if name in ("pre", "end_to_end", "residual"):
@@ -750,13 +765,14 @@ def main(argv=None) -> int:
         wakes = read_wakes(args.home, oldest - 3600.0)
         summary = check_window_starters(rows, wakes)
         if summary is None:
-            text += "\ncheck-window starter: wake records unreadable"
+            text += "\npre-fence starter: wake records unreadable"
         else:
             affected, with_starter, projected, total = summary
-            text += (f"\ncheck-window starter: {with_starter} of {total} wait(s) had a wake start "
-                     f"inside the check stage before the hold; {affected} of them ended at acquisition "
+            text += (f"\npre-fence starter (created_at..hold_started_at, includes any host "
+                     f"check-slot wait): {with_starter} of {total} wait(s) had a wake start "
+                     f"before the hold; {affected} of them ended at acquisition "
                      f"(projected {_span(projected)} total, {projected / total:.0f} s/wait saving if "
-                     f"fenced at promotion start)")
+                     f"the hold were written at promotion start)")
         regime = fence_regime_line(rows, wakes)
         if regime:
             text += f"\n{regime}"
