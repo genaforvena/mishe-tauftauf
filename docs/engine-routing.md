@@ -438,7 +438,10 @@ When every candidate is cooling for a provider-stated quota reset, the wait is a
 the latest such end (capped at one day) instead of the short recheck: a spent account is
 not re-started every few minutes just to fail again (2026-12-12: a weekly-limit account
 was re-dispatched every ~2.5 min while the router had already cooled it for the trusted
-reset). Only a stated reset qualifies. A failure backoff is written into the same cooling
+reset). Only a stated reset qualifies, and the latest stated end must lie farther out than
+the route table's `max_rate_limit_cool_off_s` (30 minutes by default): a shorter stated reset
+takes the ordinary recheck, which arms the same `engine-wait` retry 150 seconds out (the
+start spacing). A failure backoff is written into the same cooling
 table — the timeout case doubles its own window, 30 min up to 2 h, next to the timeout
 expiry it persisted for exactly that window. The first timeout is written under the
 role-scoped key, and later ones under the candidate's global key, which replaces the

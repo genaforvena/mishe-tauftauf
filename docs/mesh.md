@@ -297,9 +297,10 @@ must have at least one *admitted* candidate: a runner that is in the route table
 not cooling off after a failure, under its parallel limit and backed by a fresh account
 reading and a usable provider credential.
 If none is available, no model is called and no dispatch is created: the owed work
-stays open with a durable retry until one becomes available. When the only reason is a spent
-account, the retry is set to the provider's stated reset (at most one day) rather than a short
-recheck; see [engine routing](engine-routing.md).
+stays open with a durable retry until one becomes available. When every candidate is cooling
+for a provider-stated reset farther out than the ordinary rate-limit backoff, the retry is set
+to the reset (at most one day) rather than a short recheck; a shorter stated reset still
+rechecks. See [engine routing](engine-routing.md).
 
 The exact rules for how a turn is started, bounded and closed are in [its reference](reference-turns.md).
 

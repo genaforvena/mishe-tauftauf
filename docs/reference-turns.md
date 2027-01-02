@@ -109,9 +109,10 @@ an unresolved start the role stays owed and the next scheduler pass retries it.
 
 **No admitted model.** Before a dispatch is opened, the router's admission check runs. If no
 routed candidate is admitted, no dispatch is created and the role keeps one durable
-`engine-wait` retry. When every candidate is cooling for a provider-stated quota reset, that
-retry is set to the reset (at most one day); otherwise it is a short recheck. The detail is in
-[engine routing](engine-routing.md).
+`engine-wait` retry. When every candidate is cooling for a provider-stated quota reset that
+lies farther out than the maximum rate-limit backoff (`max_rate_limit_cool_off_s`, 30 minutes
+by default), that retry is set to the reset (at most one day); otherwise it is a short recheck
+150 seconds out (the start spacing). The detail is in [engine routing](engine-routing.md).
 
 **Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
 dispatch record open (`started` or `unknown`) and its cursor where it was, so nothing is
