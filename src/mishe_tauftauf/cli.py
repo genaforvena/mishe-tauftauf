@@ -303,7 +303,7 @@ def cmd_discover(args) -> int:
             # light: 30 s validity inside a ~10 min scan cadence). Its stored
             # state was valid at scan time; a reader at 'now' must see it as
             # UNKNOWN, matching what the scan notification already rechecks.
-            state = "UNKNOWN expired=verified"
+            state = "UNKNOWN expired (verified when scanned, validity ended since)"
         print(f"{item['id']} {state} sample={item['sample']}")
     return 0
 

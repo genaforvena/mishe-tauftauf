@@ -734,7 +734,8 @@ def test_discover_show_expires_readings_by_their_own_deadline(site, monkeypatch,
         ]})
     assert cli("discover", "show") == 0
     text = capsys.readouterr().out
-    assert "sense.space.light UNKNOWN expired=verified sample=note3 0lux" in text
+    assert ("sense.space.light UNKNOWN expired (verified when scanned, validity ended since) "
+            "sample=note3 0lux") in text
     assert "sense.space.light.adb-sampler verified sample=adb 0lux" in text
 
 
