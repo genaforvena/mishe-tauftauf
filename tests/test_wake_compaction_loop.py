@@ -232,6 +232,11 @@ def test_finished_wake_below_threshold_is_ignored(wakes):
 HANDOFF = '{"type":"auto_compaction_start","reason":"threshold","action":"handoff"}\n'
 
 
+def _prose_turn(text: str = "checked the next file and recorded the result") -> str:
+    return json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [
+        {"type": "text", "text": text}]}}, separators=(",", ":")) + "\n"
+
+
 def test_running_handoff_loop_without_yield_is_red(wakes):
     # 2026-11-28 docs wake 1795902391380412621: four threshold handoffs, no length turn, no context-full.
     module = load()
@@ -239,6 +244,29 @@ def test_running_handoff_loop_without_yield_is_red(wakes):
     code, message = module.evaluate(wakes, NOW)
     assert code == 2
     assert "docs wake-docs-777" in message
+    assert "4 handoff(s)" in message
+
+
+def test_routine_threshold_handoffs_with_work_between_are_not_a_loop(wakes):
+    # 2027-01-02 senses wake 1798866241325179900: 5 threshold handoffs over 75 assistant turns
+    # with prose, yielded `changed`; the raw count fired RED at 12, 18 and 24 min under the 60k
+    # overlay (8b3a56bbc).
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    body = "".join(_prose_turn() * 15 + HANDOFF for _ in range(5))
+    write_wake(wakes, started_ns, "senses", body, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 0
+    assert "GREEN" in message
+
+
+def test_repeated_handoffs_after_a_long_work_run_are_still_a_loop(wakes):
+    module = load()
+    started_ns = str(int((NOW - 12 * 60) * 1_000_000_000))
+    body = _prose_turn() * 20 + HANDOFF * 4
+    write_wake(wakes, started_ns, "docs", body, age_s=60)
+    code, message = module.evaluate(wakes, NOW)
+    assert code == 2
     assert "4 handoff(s)" in message
 
 

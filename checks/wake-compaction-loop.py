@@ -49,6 +49,13 @@ LONG_WAKE_S = 45 * 60  # fixed early warning; routed candidates have different h
 # that hands off again and again without yielding is looping even though no turn ever reports
 # ``length`` (the 2026-11-28 docs wake: 4 handoffs with the same goal, then a 300 s idle cut).
 MIN_HANDOFFS = 3
+# The 60k overlay (8b3a56bbc, 2027-01-02) made threshold handoffs routine in healthy long wakes:
+# the senses wake 1798866241325179900 handed off 5 times over 75 assistant turns (about 15 turns
+# per handoff) and yielded `changed`, while the raw count fired RED at 12, 18 and 24 min
+# (journal 05:16-05:27Z). A loop compacts again before doing work, not after a full context's
+# worth of turns. Require fewer than MIN_TURNS_PER_HANDOFF assistant turns between handoffs
+# (the 2026-11-28 docs wake handed off four times with no length or context-full overflow).
+MIN_TURNS_PER_HANDOFF = 3
 # A loop repeats itself; a busy wake does not. The turn count alone flagged productive wakes: the
 # 2026-12-08 field-review wake made 67 calls in 68 turns with one repeat and yielded `changed`
 # (commit bba9c686b) while the rule called it a loop, and wakes of 145, 137 and 128 turns with no
@@ -147,13 +154,18 @@ def scan(path):
     ``repeated_calls`` counts calls whose signature already appeared in the tail: the loop shape,
     unlike a long run of distinct work. ``recent_repeat`` is the largest count of one signature
     in the trailing ``RECENT_WINDOW`` tool calls (0 until the window fills): an interleaved poll
-    can stay below the whole-wake share while dominating the recent tail.
+    can stay below the whole-wake share while dominating the recent tail. ``rapid_handoffs`` is
+    the number of handoffs that followed the previous one with fewer than
+    ``MIN_TURNS_PER_HANDOFF`` assistant turns between them: the loop shape under threshold
+    compaction, unlike a routine handoff every ~8-15 turns.
     """
     length_turns = compactions = handoffs = gave_up = assistant_turns = prose_chars = 0
     repeated_calls = 0
     recent_calls = []
     recent_repeat = 0
     seen_calls = set()
+    turns_since_handoff = 0
+    rapid_handoffs = 0
     yielded = False
     engine = ""
     for line in _tail_text(path).splitlines():
@@ -173,7 +185,10 @@ def scan(path):
         elif COMPACT_RE.match(line):
             compactions += 1
         elif HANDOFF_RE.match(line):
+            if handoffs and turns_since_handoff < MIN_TURNS_PER_HANDOFF:
+                rapid_handoffs += 1
             handoffs += 1
+            turns_since_handoff = 0
         elif GAVE_UP_RE.match(line):
             gave_up += 1
         if not yielded and YIELD_RE.search(line):
@@ -186,6 +201,7 @@ def scan(path):
             message = event.get("message") if isinstance(event, dict) else None
             if isinstance(message, dict) and message.get("role") == "assistant":
                 assistant_turns += 1
+                turns_since_handoff += 1
                 content = message.get("content")
                 if isinstance(content, list):
                     for block in content:
@@ -208,11 +224,12 @@ def scan(path):
                                 recent_repeat = max(recent_repeat,
                                                     Counter(recent_calls)[signature])
     return (length_turns, compactions, handoffs, yielded, gave_up, engine, assistant_turns,
-            prose_chars, repeated_calls, recent_repeat)
+            prose_chars, repeated_calls, recent_repeat, rapid_handoffs)
 
 
-def is_overflowing(length_turns, compactions, handoffs, gave_up=0):
-    return length_turns + compactions >= MIN_OVERFLOWS or handoffs >= MIN_HANDOFFS or gave_up > 0
+def is_overflowing(length_turns, compactions, handoffs, gave_up=0, rapid_handoffs=0):
+    handoff_loop = handoffs >= MIN_HANDOFFS and rapid_handoffs >= MIN_HANDOFFS - 1
+    return length_turns + compactions >= MIN_OVERFLOWS or handoff_loop or gave_up > 0
 
 
 def wake_started_at(key, now):
@@ -265,8 +282,10 @@ def evaluate(wakes_dir, now):
             if age > WINDOW_S:
                 continue
             (length_turns, compactions, handoffs, yield_command, gave_up, engine,
-             assistant_turns, prose_chars, repeated_calls, recent_repeat) = scan(path)
-            overflowing = is_overflowing(length_turns, compactions, handoffs, gave_up)
+             assistant_turns, prose_chars, repeated_calls, recent_repeat,
+             rapid_handoffs) = scan(path)
+            overflowing = is_overflowing(length_turns, compactions, handoffs, gave_up,
+                                         rapid_handoffs)
             started_at = wake_started_at(key, now)
             elapsed = wake_elapsed(key, now, age)
             if age <= ACTIVE_S and not overflowing and started_at is None:

@@ -215,6 +215,13 @@ against 65 no-yield outcomes (on `opencode-go/subq-savant-1.4-free`, silent wake
 hard caps — that engine routinely writes no prose until its yield), while silent-at-45 yielded 12
 against 34 no-yield (31 hard caps). So the long-silent hit moves to 45 minutes, still ahead of typical
 routed caps; the overflow and tool-only hits still fire early.
+Threshold handoffs became routine under the 60k omp compaction overlay (`8b3a56bbc`, 2027-01-02):
+the senses wake `1798866241325179900` handed off 5 times over 75 assistant turns (about 15 turns
+per handoff) and yielded `changed`, while the raw count of 3 handoffs fired RED at 12, 18 and 24
+minutes. The handoff hit therefore requires at least 3 handoffs and at least 2 gaps of fewer than 3
+assistant turns between consecutive handoffs (a wake compacting again before doing work, not after
+a context's worth). The 2026-11-28 docs wake shape (4 threshold handoffs, no length or
+context-full overflow) stays RED.
 A wake doing distinct work is busy, not looping: on 2026-12-08 the
 field-review wake made 67 distinct calls in 68 turns and yielded `changed`, and wakes of 145, 137 and
 128 turns with no prose all completed with receipts, so the turn count alone is not the loop shape.
