@@ -49,6 +49,21 @@ def test_change_signal_green_edge_is_held_while_budget_closed(home):
     assert owed.check(home, "genome", now=101.0).reasons == ["signal:ci"]
 
 
+@pytest.mark.closed_budget
+def test_held_green_edge_is_reoffered_when_budget_clears_before_advance(home):
+    """Budget clears between the held check and the cursor advance: the held edge still owes a wake.
+
+    _settled_signal_revs must not absorb a held edge as a mid-wake recovery, or the
+    green-history cover would move the cursor past it and drop the wake for good.
+    """
+    store.observe(home, "ci", "GREEN", now=100.0, source="t")
+    held = owed.check(home, "genome", now=100.0)
+    assert held.held == ["signal:ci"]
+    store.observe(home, "budget", "GREEN", now=100.5, source="t")
+    owed.advance(home, "genome", held, now=101.0)
+    assert owed.check(home, "genome", now=101.0).reasons == ["signal:ci"]
+
+
 def test_budget_signal_itself_wakes_without_the_gate(tmp_path):
     """A budget resolver must be able to wake on the budget it owns, even while the budget is closed."""
     store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=["steward"])
