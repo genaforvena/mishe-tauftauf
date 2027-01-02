@@ -1438,7 +1438,10 @@ non-background pixels at column 899 for both tokens); the ".txt" tile legend
 still carries "not occupancy" and the renderer's evidence line carries the
 full "camera-motion proxy, not occupancy". A fresh label token still
 reads only `best guess <room> <conf>`, and the static SVG line no longer
-calls every guess "room level".
+calls every guess "room level". A measured-level guess names its source on the
+token as `room activity rate` (the same words as the legend; `guess_source` in
+`tools/map_tiles.py`, changed 2027-01-02 from `room level prior`). The evidence
+line keeps `room level prior`: that is renderer provenance, not token wording.
 
 At night and by day the guess takes the higher of the bedroom and living-room hour
 priors (each room read under its own window's gate), and on an exact tie it keeps the
