@@ -178,10 +178,14 @@ def _arm_model_wait(home, role: str, *, now: float, due: float | None = None,
 
 def _arm_quota_wait(home, role: str, *, now: float, error: BaseException) -> None:
     """Wait for a provider's stated quota reset, bounded when the text is absent or extreme."""
-    reset = claude_error_text.reset_at({"result": str(error)}, now=now)
-    due = now + QUOTA_WAIT_FALLBACK_SECONDS
-    if reset is not None:
-        due = min(reset, now + QUOTA_WAIT_MAX_SECONDS)
+    parsed = retry_after_ms(str(error))
+    if parsed is not None:
+        due = now + min(parsed / 1000.0, QUOTA_WAIT_MAX_SECONDS)
+    else:
+        reset = claude_error_text.reset_at({"result": str(error)}, now=now)
+        due = now + QUOTA_WAIT_FALLBACK_SECONDS
+        if reset is not None:
+            due = min(reset, now + QUOTA_WAIT_MAX_SECONDS)
     _arm_model_wait(home, role, now=now, due=due, preserve_earlier=False)
 
 

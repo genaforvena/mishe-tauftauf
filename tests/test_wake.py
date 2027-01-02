@@ -204,6 +204,26 @@ def test_quota_wait_falls_back_and_caps_unusual_reset_times(home):
     assert waits[0]["due"] == NOW + wake.QUOTA_WAIT_MAX_SECONDS
 
 
+def test_quota_wait_honours_provider_retry_after_and_caps_it(home):
+    # omp opencode-go monthly limit: EngineExhausted text carries retry-after-ms=1244285000
+    # but names "resets in 14d 9h", which the Claude reset parser does not read. Without
+    # honouring the marker the wait fell back to 30 min and every paid role re-fired a dead
+    # wake ~48 times a day (gbt/gk, 2027-01-02). The cap keeps it at one day per retry.
+    refusal = ("account out of quota before any tool call: 429 OpenCode Go usage limit reached "
+               "(monthly, resets in 14d 9h). To keep going now, an owner or admin can turn on "
+               "Use balance at https://opencode.ai/console/wrk_x/go (it switches back to your "
+               "Go allowance when the limit resets). retry-after-ms=1244285000")
+    wake._arm_quota_wait(home, "genome", now=NOW, error=wake.EngineExhausted(refusal))
+    waits = intentions.list_(home, "genome")
+    assert waits[0]["due"] == NOW + wake.QUOTA_WAIT_MAX_SECONDS
+
+    intentions.remove(home, "genome", wake.MODEL_WAIT_ID)
+    wake._arm_quota_wait(home, "genome", now=NOW,
+                         error=wake.EngineExhausted("quota exhausted retry-after-ms=90000"))
+    waits = intentions.list_(home, "genome")
+    assert waits[0]["due"] == NOW + 90
+
+
 def test_any_admitted_model_clears_the_wait_and_runs_owed_work(home, monkeypatch):
     candidate = {"engine": "omp", "model": "fixture/free", "account": None, "free": True}
     write_json(home / "engine" / "routes.json", {"version": 1, "roles": {"genome": [candidate]}})
