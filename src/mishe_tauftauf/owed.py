@@ -526,7 +526,11 @@ def check(home, role: str, *, now: float, guard_state=None, prune: bool = True) 
                 if last is not None:
                     snap.owed_at[name] = last
                 continue
-            if actionable and not signal_name_text.is_budget_signal(name):
+            if not signal_name_text.is_budget_signal(name):
+                # Every signal edge that would wake the role spends the same inference as a
+                # spontaneous intention, so it passes the gate whatever its reading: a
+                # change-signal GREEN edge (including a RED->GREEN recovery) is not
+                # ``actionable`` but still owes the resolver a wake.
                 if signal_allowed is None:
                     green, signal_why = _budget_gate(home, now, role)
                     signal_allowed = green or engine_router.has_free_route(
@@ -608,12 +612,18 @@ def _settled_signal_revs(home, snap: Snapshot, *, now: float) -> dict:
     of the cursor. A missing edge can hide a failure even when the latest reading
     is fresh, since the store publishes each revision before it appends its edge.
     """
+    held = getattr(snap, "held_signals", None) or {}
     revs = dict(snap.signal_revs)
-    for name, since in (getattr(snap, "held_signals", None) or {}).items():
+    for name, since in held.items():
         if name in revs:
             revs[name] = min(revs[name], since)
     recovered = {}
     for name, snap_rev in revs.items():
+        if name in held:
+            # A held edge is still owed. Absorbing it as a mid-wake recovery would drop the wake
+            # the hold deliberately kept (a change-signal GREEN edge has no earlier RED in its
+            # history, so the green-history cover would advance the cursor past it).
+            continue
         live_rev = signal_store.rev(home, name)
         if snap_rev >= live_rev:
             continue

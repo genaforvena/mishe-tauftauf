@@ -34,6 +34,21 @@ def test_signal_wake_held_unless_budget_green_or_free_route(home):
     assert owed.check(home, "genome", now=101.0).reasons == ["signal:ci"]
 
 
+@pytest.mark.closed_budget
+def test_change_signal_green_edge_is_held_while_budget_closed(home):
+    """A change-signal GREEN edge is not actionable, yet it still owes a wake and spends the gate.
+
+    genome non-author review 2026-01-02: a fresh GREEN edge or a RED->GREEN recovery woke
+    the role while the budget was UNKNOWN because the gate was nested under ``actionable``.
+    """
+    store.observe(home, "ci", "GREEN", now=100.0, source="t")
+    held = owed.check(home, "genome", now=100.0)
+    assert held.reasons == [] and held.held == ["signal:ci"]
+    owed.advance(home, "genome", held, now=100.0)
+    store.observe(home, "budget", "GREEN", now=101.0, source="t")
+    assert owed.check(home, "genome", now=101.0).reasons == ["signal:ci"]
+
+
 def test_budget_signal_itself_wakes_without_the_gate(tmp_path):
     """A budget resolver must be able to wake on the budget it owns, even while the budget is closed."""
     store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=["steward"])
