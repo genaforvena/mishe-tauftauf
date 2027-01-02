@@ -40,6 +40,7 @@ CHAR_PER_TILE = 2
 MAX_WIDTH = 100       # panes are 192 columns; the map never exceeds this
 STALE_MAP_S = 30 * 60
 ACTIVITY_FRESH_S = 1800   # bar scale only; the verdict comes from map_render's room_activity state
+ACTIVITY_BUCKET_S = 900   # mirrors household_activity.BUCKET: bucket coverage window width
 MIN_MEASURABLE_PAIRS = 3  # mirrors map_render.MIN_MEASURABLE_PAIRS: a bucket emits a median only at this many pairs
 DIM_LUMA = 20.0   # mirrors map_render.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
 DARK_LUMA = 4.0   # mirrors map_priors.DARK_LUMA / household_collector.BLIND_DARK_LUMA: no usable ok frame exists under it
@@ -914,7 +915,10 @@ def _camera_age(activity, now, generated_utc):
         return None
     if when.tzinfo is None:
         return None
-    return max(0.0, (now - when).total_seconds())
+    if when > now:
+        return (now - when).total_seconds()
+    # Bucket age counts from the end of its 15-minute coverage window (map_render contract).
+    return max(0.0, (now - (when + datetime.timedelta(seconds=ACTIVITY_BUCKET_S))).total_seconds())
 
 
 def _frame_age(act, now):
@@ -4373,7 +4377,7 @@ def derived_status_lines(site, state, now, phone_history=None):
         vantage_freshness_clause(site, now),
         camera_attempt_line(site, now),
         night_prior_line(site, state, now),
-        "activity age = newest usable 15-min bucket; bar is bucket age, not camera health",
+        "activity age = time since the newest usable 15-min bucket ended; bar is that age, not camera health",
         bedroom_quiet_line(site, now),
         learned_prior_line(site, now),
         learned_prior_brier_line(site, now),

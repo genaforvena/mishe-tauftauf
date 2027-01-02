@@ -466,9 +466,13 @@ def test_stale_state_is_flagged_and_sprites_are_hidden():
 
 
 def test_camera_age_is_derived_from_last_usable_bucket_when_no_age_field():
-    model = _model(_state(FRESH_ILYA))
+    # Age without age_s counts from the bucket's coverage-window end, per map_render.
+    rooms = {"living_room": {"last_usable_utc": "2026-11-13T23:25:00+00:00", "activity": 0.01},
+             "bedroom": {"last_usable_utc": "2026-11-13T20:00:00+00:00", "activity": 0.02,
+                         "state": "historical"}}
+    model = _model(_state(FRESH_ILYA, rooms=rooms))
     lines = [s for s in model["status"] if s.startswith("activity living")]
-    assert lines and "2 min" in lines[0] and "fresh" in lines[0]
+    assert lines and "10 min" in lines[0] and "fresh" in lines[0]
 
 
 def test_camera_age_field_adds_time_since_render():

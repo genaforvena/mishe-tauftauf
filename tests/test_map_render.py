@@ -71,7 +71,7 @@ def test_fresh_bucket_is_current_and_cited(tmp_path):
     assert "activity 0.090" in svg
     evidence = json.dumps(state["markers"])
     assert "camera busiest room bedroom" in evidence
-    assert "newest usable bucket 20 min old" in evidence
+    assert "newest usable bucket 5 min old" in evidence
 
 
 def test_clock_skew_bucket_is_not_described_as_negative_age(tmp_path):
@@ -89,6 +89,39 @@ def test_sub_minute_busiest_bucket_age_says_seconds_not_zero_min(tmp_path):
     state, _ = _render(site)
     evidence = json.dumps(state["markers"])
     assert re.search(r"newest usable bucket [0-9]+ s old", evidence)
+
+def test_closed_bucket_age_counts_from_coverage_end_not_start(tmp_path):
+    # Live 2027-01-01 13:01Z: the 12:30 bucket (window 12:30-12:45) is 31 min past its
+    # start but only 16 min past its window end while the 12:45 bucket waits for the
+    # next producer run. Measuring from the window end keeps it current, not stale.
+    now = _now()
+    site = _site(tmp_path, _activity({"living room": [
+        _bucket(now - datetime.timedelta(minutes=31), 0.02)]}))
+    state, _ = _render(site)
+    act = state["room_activity"]["living_room"]
+    assert act["state"] == "current"
+    assert 15 * 60 <= act["age_s"] <= 17 * 60
+
+
+def test_open_bucket_covering_now_is_current_with_zero_age(tmp_path):
+    now = _now()
+    site = _site(tmp_path, _activity({"living room": [
+        _bucket(now - datetime.timedelta(minutes=5), 0.02)]}))
+    state, _ = _render(site)
+    act = state["room_activity"]["living_room"]
+    assert act["state"] == "current"
+    assert act["age_s"] == 0.0
+
+
+def test_bucket_window_ended_past_freshness_is_historical(tmp_path):
+    now = _now()
+    site = _site(tmp_path, _activity({"bedroom": [
+        _bucket(now - datetime.timedelta(minutes=46), 0.02)]}))
+    state, _ = _render(site)
+    act = state["room_activity"]["bedroom"]
+    assert act["state"] == "historical"
+    assert "newest usable bucket 31 min old" in act["reason"]
+
 
 def test_historical_bucket_age_bands_to_hours_not_minutes(tmp_path):
     # 524 min live 06:43Z read beside the bedroom tile's `8 h`: same bucket, two units.
@@ -209,7 +242,7 @@ def test_historical_sparse_pairs_named_not_bare_no_usable(tmp_path):
     # pairs (<3 producer median threshold), so activity reads stale while the frame is
     # 5 min old. The cause must name the pair count, not just "no usable bucket".
     now = _now()
-    stale = _bucket(now - datetime.timedelta(minutes=42), 0.1)
+    stale = _bucket(now - datetime.timedelta(minutes=60), 0.1)
     sparse = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
               "utc_iso": _iso(now - datetime.timedelta(minutes=12)),
               "activity": None, "mean_luma": 88.4, "frame_pairs": 2}
@@ -251,7 +284,7 @@ def test_newer_dim_bucket_named_dim_not_sparse(tmp_path):
     # newer 21:30Z bucket had 1 measurable + 2 dim pairs at luma 19.6. Frames kept
     # arriving; calling that "bucket sparse (1 pair)" hides nightfall.
     now = _now()
-    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=23.3)
+    stale = _bucket(now - datetime.timedelta(minutes=60), 0.026, luma=23.3)
     stale["frame_pairs"] = 3
     stale["dim_pairs"] = 0
     dim = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
@@ -269,7 +302,7 @@ def test_newer_dim_bucket_named_dim_not_sparse(tmp_path):
 def test_newest_dim_bucket_with_zero_measurable_pairs_named_dim(tmp_path):
     # Living 21:15Z live shape: 5 dim pairs, 0 measurable pairs, luma 19.6.
     now = _now()
-    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=23.3)
+    stale = _bucket(now - datetime.timedelta(minutes=60), 0.026, luma=23.3)
     stale["frame_pairs"] = 3
     dim = {"utc": (now - datetime.timedelta(minutes=27)).strftime("%H:%MZ"),
            "utc_iso": _iso(now - datetime.timedelta(minutes=27)),
@@ -302,7 +335,7 @@ def _write_frames(site, rows):
 
 def _dim_site(tmp_path, rows):
     now = _now()
-    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=23.3)
+    stale = _bucket(now - datetime.timedelta(minutes=60), 0.026, luma=23.3)
     stale["frame_pairs"] = 3
     dim = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
            "utc_iso": _iso(now - datetime.timedelta(minutes=12)),
@@ -382,7 +415,7 @@ def test_mixed_lit_bucket_stays_sparse_not_dim(tmp_path):
     # Counterexample: 2 measurable + 1 dim pair in a lit room (luma 70): the
     # reason the median failed is sparse measurable pairs, not darkness.
     now = _now()
-    stale = _bucket(now - datetime.timedelta(minutes=42), 0.026, luma=70.0)
+    stale = _bucket(now - datetime.timedelta(minutes=60), 0.026, luma=70.0)
     sparse = {"utc": (now - datetime.timedelta(minutes=12)).strftime("%H:%MZ"),
               "utc_iso": _iso(now - datetime.timedelta(minutes=12)),
               "activity": None, "mean_luma": 70.0, "frame_pairs": 2, "dim_pairs": 1}

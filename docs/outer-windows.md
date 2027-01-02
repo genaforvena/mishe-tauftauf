@@ -1205,9 +1205,12 @@ renderer still publishes and every person marker is UNKNOWN (`no label ever reco
 
 Several lines in that pane are easy to misread. `activity living` and
 `activity bedroom` give the age of the newest usable 15-minute motion bucket,
-and their `(fresh)`/`(stale)` tag comes from the producer's own
-`current`/`historical` verdict (a bucket older than 30 minutes), so the map text
-and `map-state.json` cannot disagree; the bar uses that same 30-minute scale.
+counted from the end of that bucket's 15-minute coverage window (an open bucket
+covering the reading time has age 0), because its frames describe that window,
+not its start. Their `(fresh)`/`(stale)` tag comes from the producer's own
+`current`/`historical` verdict (a bucket whose window ended more than 30 minutes
+ago), so the map text and `map-state.json` cannot disagree; the bar uses that
+same 30-minute scale.
 
 When a room is historical for a producer-named cause, the pane activity line
 carries a short suffix for it. When the newest camera frame is still inside
@@ -1282,7 +1285,11 @@ says `activity UNKNOWN`. So `historical` means "no recent usable camera data",
 never "the room is empty".
 
 A healthy camera can read an 18-minute-old bucket at a draw just before the
-next bucket completes — bucket cadence, not a camera failure.
+next bucket completes — bucket cadence, not a camera failure. Counting age from
+the window end also keeps a closed bucket current while it waits up to the
+producer's 10-minute cadence to publish the next one, instead of flipping to
+stale for a few minutes each cycle; a camera that truly stops still turns
+historical once its last usable window ended over 30 minutes ago.
 
 The shared `camera frame` timestamp is the newest usable frame in either room
 (the producer's max over the frames it kept: `ok`, not `dark_flat`, luma at or

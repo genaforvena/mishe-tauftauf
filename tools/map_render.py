@@ -17,8 +17,10 @@ Outputs (overwritten each run, under SITE/senses/map):
 
 Activity freshness: a bucket needs an absolute "utc_iso" (a bare HH:MM label is
 UNKNOWN, never today). A bucket later than now (plus slack) is rejected as future-dated.
-A room whose newest usable bucket is older than ACTIVITY_FRESH_S is "historical",
-not current, and is never cited as the busiest room now.
+A bucket's age is counted from the end of its 15-minute coverage window (an open
+bucket covering now has age 0), because its frames describe that window, not its
+start; a room whose newest usable bucket window ended more than ACTIVITY_FRESH_S
+ago is "historical", not current, and is never cited as the busiest room now.
 
 Rules:
   - A marker's room comes only from the newest label for that person.
@@ -62,7 +64,8 @@ RSSI_HISTORY = ""  # SITE/senses/map/rssi-history.jsonl, set by configure()
 ROUTER_STATION = ""  # SITE/senses/map/router-station-redmi10.jsonl, set by configure()
 RSSI_MOTION = ""  # SITE/senses/map/rssi-motion-router-station.json, set by configure()
 NOW = datetime.datetime.now(datetime.timezone.utc)
-ACTIVITY_FRESH_S = 30 * 60   # newest usable bucket older than this is historical
+ACTIVITY_FRESH_S = 30 * 60   # newest usable bucket window ended longer ago than this is historical
+ACTIVITY_BUCKET_S = 15 * 60  # household_activity bucket width: coverage window ends at start + this
 DIM_LUMA = 20.0  # below this mean luma a frame cannot show motion (sensor floor): the activity
                 # number is then a floor reading, not evidence the room is still. Same floor
                 # household_activity uses to refuse dim frames as quiet evidence.
@@ -260,8 +263,10 @@ def dim_history_text(room, hour):
 def room_activity():
     """Newest usable activity per room, with freshness (derived numbers only).
 
-    state: "current" (newest dated bucket within ACTIVITY_FRESH_S), "historical" (older),
-    or "UNKNOWN" (no dated usable bucket). A bare HH:MM label is never given a date.
+    state: "current" (newest dated bucket window ended within ACTIVITY_FRESH_S ago),
+    "historical" (older), or "UNKNOWN" (no dated usable bucket). Bucket age is counted
+    from its 15-minute coverage window end; an open bucket covering NOW has age 0.
+    A bare HH:MM label is never given a date.
     """
     out = {}
     try:
@@ -317,7 +322,11 @@ def room_activity():
             reasons.append("%d future-dated bucket(s) rejected" % future)
         if dated:
             when, last = max(dated, key=lambda x: x[0])
-            age = (NOW - when).total_seconds()
+            if when > NOW:
+                age = (NOW - when).total_seconds()
+            else:
+                ended = when + datetime.timedelta(seconds=ACTIVITY_BUCKET_S)
+                age = max(0.0, (NOW - ended).total_seconds())
             state = "current" if age <= ACTIVITY_FRESH_S else "historical"
             if state == "historical":
                 reasons.append("newest usable bucket %s old" % map_tiles._age_text(age))

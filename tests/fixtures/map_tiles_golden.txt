@@ -11,7 +11,7 @@ SENSES MAP  apartment, best guess (2026-11-13 23:50Z)
  :////////...............:...................:
  +:::::::::::::::::::::::+:::::::::::::::::::+
 +-- status ------------------------------------------------------------
-activity living  [#########.] 2 min (fresh)
+activity living  [##########] 0 s (fresh)
 activity bedroom [..........] 3 h (stale)
 camera frame UNKNOWN (no dated frame in either room in activity.json)
 phone Redmi10 [##########] newest row 15 s (status ok)
