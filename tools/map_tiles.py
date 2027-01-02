@@ -2062,8 +2062,11 @@ def _person_line(person, m):
             # A refused gate keeps the window's measured level (adopted but no
             # hour cell in use); name it "room level" so the legend does not
             # read as an unvalidated guess and does not hide the refusal.
-            suffix = "room level"
-            short_suffix = "room level"
+            # Said as a rate, not a chance: the same room-level number is
+            # the guess for everyone, so "53% room level" read as a personal
+            # probability (live 2027-01-02: Ilya and Rozalia both showed 53%).
+            suffix = "room activity rate"
+            short_suffix = "room activity rate"
         else:
             suffix = "unvalidated"
             short_suffix = suffix

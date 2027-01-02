@@ -297,8 +297,8 @@ def test_guess_line_names_room_level_when_gate_refused():
                               "evidence": evidence}},
     }
     text = mt.frame(_model(_state(markers)), NOW)
-    assert "I Ilya: guess living room (43% room level); last label bedroom 2026-11-11, 31.6d ago" in text, text
-    assert "R Rozalia: guess living room (43% room level); last label living room 2026-11-11, 31.6d ago" in text, text
+    assert "I Ilya: guess living room (43% room activity rate); last label bedroom 2026-11-11, 31.6d ago" in text, text
+    assert "R Rozalia: guess living room (43% room activity rate); last label living room 2026-11-11, 31.6d ago" in text, text
     assert "(43% unvalidated)" not in text, text
     assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines()), text
 
@@ -328,7 +328,7 @@ def test_guess_source_ignores_learned_number_in_a_refusal_reason():
                               "evidence": evidence}},
     }
     text = mt.frame(_model(_state(markers)), NOW)
-    assert "I Ilya: guess living room (52% room level); last label bedroom 2026-11-11, 42.7d ago" in text, text
+    assert "I Ilya: guess living room (52% room activity rate); last label bedroom 2026-11-11, 42.7d ago" in text, text
     assert "learned hour prior" not in text, text
     assert all(len(line) <= mt.MAX_WIDTH for line in text.splitlines()), text
 
