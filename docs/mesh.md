@@ -703,8 +703,10 @@ the role may be routed to) with fresh ledger evidence (the append-only log of ro
 wake outcomes, see [budget contract](budget-json-contract.md)) and a free slot on that route (fewer running wakes there than its parallel cap, and not
 cooling off after a recent failure). At each
 attempt the router checks the budget again, so a spontaneous wake stays on free routes and cannot spend
-paid inference while the budget stays RED or UNKNOWN. Messages, signal edges and requested follow-ups retain normal routing. See [quota
-acquisition](claude-quota.md).
+paid inference while the budget stays RED or UNKNOWN. Messages and requested follow-ups are
+never held. A signal edge that would wake a paid role is held while its budget is not GREEN,
+unless a free route has a slot; see [the budget gate](operating.md#the-budget-gate) and
+[quota acquisition](claude-quota.md).
 
 The camera sense and the floor plan (who is labelled in each room, and how each value is marked as given, measured, inferred, assumed or unknown) are
 described in [outer windows](outer-windows.md#senses-behind-the-map-camera-and-floor-plan).
