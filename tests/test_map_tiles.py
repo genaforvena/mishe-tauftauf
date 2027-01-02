@@ -5008,6 +5008,25 @@ def test_rssi_motion_status_line_ages_input_from_now_not_report_time(tmp_path):
     assert "pre-start" not in line, line
 
 
+def test_rssi_motion_status_line_carries_60m_reason_and_progress(tmp_path):
+    # Live 2027-01-02 07:01Z companion: reason under house, not top level, with counts.
+    _write_rssi_motion_reports(tmp_path, "2027-01-02T07:01:29Z", 288)
+    comp = {"state": "UNKNOWN", "protocol_start_utc": "2026-12-27T00:00:00Z",
+            "house": {"state": "UNKNOWN", "joined": 49, "active": 8,
+                      "reason": "need >= 300 joined buckets and >= 20 active"}}
+    (tmp_path / "senses/map/rssi-motion-router-station-60m.json").write_text(json.dumps(comp))
+    line = mt.rssi_motion_status_line(
+        str(tmp_path), datetime.datetime(2027, 1, 2, 7, 29, tzinfo=UTC))
+    assert "60m UNKNOWN need >= 300 joined buckets and >= 20 active (49 joined, 8 active so far)" in line, line
+    # Malformed counts add only the reason, never a guessed number.
+    comp["house"]["joined"] = "many"
+    (tmp_path / "senses/map/rssi-motion-router-station-60m.json").write_text(json.dumps(comp))
+    line = mt.rssi_motion_status_line(
+        str(tmp_path), datetime.datetime(2027, 1, 2, 7, 29, tzinfo=UTC))
+    assert "60m UNKNOWN need >= 300 joined buckets and >= 20 active" in line
+    assert "active so far" not in line, line
+
+
 def test_rssi_motion_status_line_labels_pre_start_and_gates_combined_age(tmp_path):
     _write_rssi_motion_reports(tmp_path, "2026-12-26T23:50:00Z", 30,
                                companion_reason="no usable camera coarse buckets since protocol start")

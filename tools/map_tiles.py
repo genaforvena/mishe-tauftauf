@@ -4328,13 +4328,29 @@ def rssi_motion_status_line(site, now):
             cstate = cdoc.get("state")
             if cstate == "UNKNOWN":
                 cstart = _parse(cdoc.get("protocol_start_utc"))
-                reason = cdoc.get("reason") or ""
+                house60 = cdoc.get("house") if isinstance(cdoc.get("house"), dict) else {}
+                reason = cdoc.get("reason") or house60.get("reason") or ""
                 if cstart is not None and now < cstart:
                     companion = "; 60m UNKNOWN pre-start"
-                elif "no usable camera coarse buckets since protocol start" in reason:
+                elif "no usable camera coarse buckets since protocol start" in str(reason):
                     companion = "; 60m UNKNOWN (no usable camera coarse buckets yet)"
                 else:
-                    companion = "; 60m UNKNOWN"
+                    # The companion report names why it is not yet UNKNOWN-with-a-verdict:
+                    # "need >= 300 joined buckets and >= 20 active" plus its progress. A bare
+                    # "60m UNKNOWN" left the reader unable to tell a broken study from one
+                    # still collecting; the signal line already prints this same clause.
+                    c_joined, c_active = house60.get("joined"), house60.get("active")
+                    tail = ""
+                    if (isinstance(c_joined, int) and not isinstance(c_joined, bool)
+                            and isinstance(c_active, int) and not isinstance(c_active, bool)):
+                        tail = " (%d joined, %d active so far)" % (c_joined, c_active)
+                    reason = reason.strip() if isinstance(reason, str) else ""
+                    if reason:
+                        companion = "; 60m UNKNOWN %s%s" % (reason, tail)
+                    elif tail:
+                        companion = "; 60m UNKNOWN%s" % tail
+                    else:
+                        companion = "; 60m UNKNOWN"
             elif cstate in ("SIGNAL", "NO_SIGNAL"):
                 companion = "; 60m %s" % cstate
     except (OSError, ValueError):

@@ -2022,8 +2022,10 @@ line); it reads UNKNOWN for a missing, unreadable, malformed, stale or
 incomplete report, adds the failed gate clause on `NO_SIGNAL`, and appends the
 60-minute companion's state (`60m SIGNAL`/`NO_SIGNAL`, `60m UNKNOWN pre-start`
 before its probe start, `60m UNKNOWN (no usable camera coarse buckets yet)`
-after start while no camera coarse bucket is usable, otherwise `60m UNKNOWN`;
-a missing or malformed companion file adds nothing). The line labels its age
+after start while no camera coarse bucket is usable, otherwise `60m UNKNOWN` plus
+the companion's own reason and progress when present (`60m UNKNOWN need >= 300
+joined buckets and >= 20 active (49 joined, 8 active so far)`); a missing or
+malformed companion file adds nothing). The line labels its age
 `input RSSI <age> old` (since 2026-12-27): it adds the report's own age to
 `newest_rssi_age_s`, the correlation input row, and the 6 h staleness gate
 judges that combined age. The `input` prefix keeps it distinct from the
