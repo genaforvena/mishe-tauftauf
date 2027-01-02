@@ -1239,9 +1239,10 @@ a dead camera. A lit bucket with too few measurable pairs keeps the sparse
 wording even when one pair was dim.
 For a dim bucket, the map says how many dates had any dim frame at that UTC
 hour and what share of retained frames were dim, for example `dim on 15/41
-dates at 21Z (22% of 1051 frames)`. The date count describes how widely the
-condition appeared across dates; the frame share describes how much of the
-sampled camera history fell below the motion floor.
+dates at 21Z; 22% of 1051 frames`. The semicolon separates the two measures:
+the date count describes how widely the condition appeared across dates, and
+the frame share describes how much of the sampled camera history fell below
+the motion floor. The frame share is not a share of dates.
 
 A room whose newest usable bucket has a mean luma below 20 is at the sensor
 floor, where motion is unmeasurable by construction: the pane line gains
