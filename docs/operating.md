@@ -120,8 +120,8 @@ window is therefore UNKNOWN rather than proof a plant was idle (the fleet usage 
 `stats writer STALE`). `FRESH`/`STALE` is judged by the newest row in the database, not
 the file mtime: a manual `omp stats` refresh rewrites the file even when it ingests
 nothing, so an empty database reads `UNKNOWN`, never `FRESH`. The writer is named by
-`fleet-budget`'s `stats_writer_stale`; the retired `stats-refresh` duty survives only as a
-`duties.json` entry with its reason.
+`fleet-budget`'s `stats_writer_stale`; the retired `stats-refresh` duty survives only in the `retired`
+list of `duties.json`, with its reason.
 
 For per-wake usage, read the wake streams under `SITE_HOME/wakes/`, which carry each turn's
 `usage` record. `tools/wake_cost_rows.py --hours N` sums them per wake and model (turns,
