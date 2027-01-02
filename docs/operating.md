@@ -573,33 +573,20 @@ signal revision, or a due follow-up is newer than its cursor (the last point it 
   this way and fixed by hand; the inbound half was added the same day after finest-tunes named
   this site while this registry did not name it; the retired `checks/cross-plant-dm.py` tested DM
   acceptance in a temp site, not live reciprocity, so it would not have caught the live gap.)
-- **Containment-probe filesystem:** `checks/vartmp-fs-stall.py` watches
-  `/var/tmp`, where the host guard runs its 5 s bounded write/fsync/read probe.
-  That directory is on `/dev/nvme1n1p1`; the root probe in
-  `/var/lib/mishe-rootprobe` is on `/`. The per-second dual probe records both
-  directories in the shared log, while `root-fs-stall` deliberately filters to
-  `dir=root`. The guard's own five-second timeout often stops the dual probe
-  before it can log a slow row, so the check also reads the guard's receipts
-  under `/var/lib/mishe-containment/` (`pressure-*.json` and `tripped-*.json`):
-  a receipt whose `observation.probes.io` timed out or took >=5 s counts as a
-  stall row (a timeout counts as at least 5 s even if the recorded elapsed time
-  is shorter). The guard stamps its receipt when the probe finishes, while the
-  dual probe stamps rows at probe start, so the check places each guard row at
-  its probe start (stamp minus elapsed); a guard timeout that is part of the
-  same stall as a dual-probe slow row then falls in one episode, not two
-  (2026-12-26: a 5.76 s dual-probe stall at 17:29:54Z and a 5.21 s guard
-  timeout stamped at 17:30:00.12Z read as one episode). Receipts within 2 s
-  merge into one, and the detail line notes
-  `N guard io-probe stall receipt(s) (M timeout) from pressure/trip records`.
-  A timed-out receipt whose probe never printed its `phase=start`
-  marker is excluded — pressure and trip records alike — and counted on
-  the detail line (`; excluded N guard io-probe timeout(s) whose probe
-  never printed phase=start (fork/exec or CPU starvation, not /var/tmp)`):
-  the child never entered the probe, so the wait was process startup or CPU
-  starvation, not a `/var/tmp` stall. A probe killed by `cgroup.kill` still
-  carries the marker because the timeout read keeps its flushed stderr, so
-  an entered trip probe still counts; an unstarted trip receipt had also made
-  the trip appear inside its own stall span (2026-12-21 19:28:10Z).
+- **Containment-probe filesystem:** `checks/vartmp-fs-stall.py` watches `/var/tmp`,
+  where the host guard runs its 5 s bounded write/fsync/read probe. The root probe
+  in `/var/lib/mishe-rootprobe` is on `/`. The per-second dual probe logs both
+  directories, but `root-fs-stall` keeps only `dir=root`. The guard often times out
+  before the dual probe logs a slow row, so the check also reads the guard's
+  receipts under `/var/lib/mishe-containment/` (`pressure-*.json`, `tripped-*.json`).
+  A receipt whose `observation.probes.io` timed out or took >= 5 s is a stall row,
+  and a timeout counts as at least 5 s. Each row starts at its receipt stamp minus
+  its elapsed time, because the guard stamps at finish and the dual probe at start.
+  Receipts within 2 s merge into one episode; the detail line reports them as
+  `N guard io-probe stall receipt(s) (M timeout)`.
+  A timed-out receipt whose probe never printed `phase=start` is excluded, whether
+  pressure or trip: the child never entered the probe, so the wait was process
+  startup or CPU starvation, not a `/var/tmp` stall. The detail line counts these.
   Those excluded unstarted timeouts are not unobserved: the `containment-trips`
   duty (`checks/containment-trips.py`, every 120 s, max age 600 s, resolver
   health) reads the same `/var/lib/mishe-containment/` receipts
