@@ -307,7 +307,9 @@ signal revision, or a due follow-up is newer than its cursor (the last point it 
   OOM-killed as a group (2026-12-15 09:36Z). The omp engine passes a per-run
   overlay (`wake_omp_overlay.yml`, `task.maxConcurrency` 4, the `SUBAGENT_CAP`,
   plus per-model settings such as `tools.intentTracing` and `edit.modelVariants`,
-  which picks replace-mode edits for a model whose anchored edits fail) at launch
+  which picks replace-mode edits for a model whose anchored edits fail, and
+  `compaction.thresholdTokens` 60000: omp's default compaction point is the 1M
+  window of the routed models, so no wake stream ever compacted, 2027-01-02) at launch
   instead of editing the shared `~/.omp/agent/config.yml` your interactive omp also reads.
 - **A duty:** add it to `duties.json` (producer command, `every`, `max_age`, a
   resolver role, what it replaces), add its controlled-failure coverage by running
