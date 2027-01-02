@@ -1721,11 +1721,14 @@ def _status(m, floor, state, state_reason, phone, now, stability=None):
         a = act.get(rid) or {}
         age = _camera_age(a, now, gen) if state else None
         frac = _fresh_fraction(age, ACTIVITY_FRESH_S)
-        verdict = {"current": " (fresh)", "historical": " (stale)",
+        # "(stale)" read as silence from the device (2026-01-02 bedroom: "8 h (stale)"
+        # beside a camera that answered 2 min ago). The age is the room's last usable
+        # frame/bucket, so the label says that; the cause suffix still names the gap.
+        verdict = {"current": " (fresh)", "historical": " (last usable frame)",
                    "UNKNOWN": " (UNKNOWN)"}.get(a.get("state"))
         if verdict is None:
             verdict = "" if age is None else (
-                " (fresh)" if age <= ACTIVITY_FRESH_S else " (stale)")
+                " (fresh)" if age <= ACTIVITY_FRESH_S else " (last usable frame)")
         # dim from the renderer's flag; the mean-luma fallback only applies when the
         # renderer did not record pair evidence (pre-fix state with no frame_pairs key).
         is_dim = a.get("dim") is True or ("frame_pairs" not in a and "dim_pairs" not in a and _num(a.get("mean_luma")) and a["mean_luma"] < DIM_LUMA)

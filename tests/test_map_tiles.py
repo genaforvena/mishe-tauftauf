@@ -1188,7 +1188,7 @@ def test_producer_state_is_authoritative_over_the_bar_scale():
     living = [s for s in status if s.startswith("activity living")][0]
     bedroom = [s for s in status if s.startswith("activity bedroom")][0]
     assert "18 min" in living and "(fresh)" in living
-    assert "2 min" in bedroom and "(stale)" in bedroom
+    assert "2 min" in bedroom and "(last usable frame)" in bedroom
 
 
 def test_fresh_activity_bar_keeps_one_tick_near_the_limit():
@@ -1206,7 +1206,7 @@ def test_fresh_activity_bar_keeps_one_tick_near_the_limit():
     living = [s for s in status if s.startswith("activity living")][0]
     bedroom = [s for s in status if s.startswith("activity bedroom")][0]
     assert "[#.........]" in living and "28 min" in living and "(fresh)" in living
-    assert "[..........]" in bedroom and "30 min" in bedroom and "(stale)" in bedroom
+    assert "[..........]" in bedroom and "30 min" in bedroom and "(last usable frame)" in bedroom
     assert mt._bar(0.0) == ".........."
     assert mt._bar(0.001) == "#........."
     assert mt._bar(None) == "UNKNOWN   "
