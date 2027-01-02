@@ -127,9 +127,11 @@ dead writer at a 24 h threshold. The replacements are `stats_writer_stale` for t
 writer and the wake streams below for usage.) The wake streams under `SITE_HOME/wakes/` do carry per-turn
 `usage` records: `tools/wake_cost_rows.py --hours N` sums them per wake and model
 (turns, tokens, cost, seconds) without the database, and the fleet view's own
-`wake usage 1h:` line (via `fleet_budget.wake_usage`) names each plant that burned a shared
-subscription over the last hour, and lists a scanned plant that spent nothing as
-`idle: tgft 0 tok` instead of dropping it. The budget view does not read them.
+`wake usage 1h:` and `wake usage 24h:` lines (via `fleet_budget.wake_usage`) name each
+plant that burned a shared subscription over the last hour and the last day — the 24 h
+line is where provider-reported dollars appear beside paid plants — and list a scanned
+plant that spent nothing as `idle: tgft 0 tok` instead of dropping it. The budget view
+does not read them.
 
 ### Reading RED lines on a fresh site
 
