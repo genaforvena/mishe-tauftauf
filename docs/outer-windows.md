@@ -1414,8 +1414,8 @@ rejected or stale learned value has no measured room level to keep) reads
 value in use without a camera-motion witness, or absent or malformed evidence,
 keeps the plain form, never claiming hand-set without that witness. A refused
 gate with a stated reason keeps the window's measured level instead (`room level
-prior` in the evidence), and the legend reads `guess living room (43% room level)` — naming
-the measured level, never hand-set. When the weight in use is an adopted learned
+prior` in the evidence), and the legend reads `guess living room (43% room activity rate)` — naming
+the measured level as the room's activity rate, never hand-set or a personal chance. When the weight in use is an adopted learned
 hour cell (its own note reads `learned prior <p> (n=<n` — not merely because the
 day/night prior prefix names a learned camera-motion proxy, or a refused gate's
 parenthesised reason cites learned numbers) and the label date and age are
