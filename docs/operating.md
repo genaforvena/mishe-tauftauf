@@ -1075,50 +1075,29 @@ baseline with `--write-baseline` (lowering a count, raising coverage).
 
 ## The budget gate
 
-The `budget` signal (from the budget producer) holds **spontaneous** intentions — a
-mind's idle initiative, the wake a mind schedules for itself with no message or signal
-behind it. The hold applies unless the signal is a fresh `GREEN`
-(state `OK`), so RED, UNKNOWN and STALE all hold. The one other way through is a
-fresh admitted free route (a model that costs no paid inference, `engine_router.has_free_route`): a free route has no account
-window for the Claude budget signal to describe, but it still needs its provider's local
-credential — a FREE row whose provider credential is unset is not capacity and lets no
-spontaneous wake through (2026-12-21).
+The `budget` signal holds **spontaneous** intentions (a mind's idle initiative, a wake it
+schedules for itself with no message behind it) unless it reads a fresh `GREEN`. RED,
+UNKNOWN and STALE all hold. The one other way through is a fresh admitted free route with
+a slot (`engine_router.has_free_route`). A free route still needs its provider's local
+credential: a FREE row with the credential unset is not capacity (2026-12-21).
 
-The same gate also holds **signal** wakes: a change-signal edge that would wake a paid
-role (`owed` in `src/mishe_tauftauf/owed.py`) is held while the role's budget reads
-not-GREEN, whatever the signal's own reading, including a GREEN recovery (2027-01-02).
-Here "held" is this budget state only; it is not the overdue-intention check's HELD
-(a live owner is still coming, see the overdue-intention check above).
-The held edge stays owed and is offered again once the budget clears. The `budget`
-signals themselves are exempt, since they are the gate's own input. A role may name a
-different budget
-signal with `budget_signal` in `SITE_HOME/engines/ROLE.json`. Without that field the
-role falls back to the aggregate `budget` signal, which goes RED on any account alert
-(a stale or unreadable account): a paid role then waits on an unrelated account and a
-free-model role's spontaneous wakes still admit: `owed` ORs the budget gate with
-`engine_router.has_free_route` (a free route with a slot). The `fleet-budget` duty
-reports every readable `engines/ROLE.json` that names no `budget_signal`, or names one
-its site does not register, or names a registered one whose reading was observed and
-has since expired — but only names it a dead gate when the signal's beat has stopped
-(no fresh `.ran` beat within its registered max_age). It also names a registered gate of
-the wrong kind: a paid-account role under `budget-free` (its free-route gate reads GREEN
-while the paid account is spent), or a free-model role under a paid-account gate
-(`budget-claude`, `budget-codex`, `budget-opencode-go`). A model is free when its name
-contains "free" or the budget view lists it `free: true` in `free_models`. A live producer
-beating within max_age reporting UNKNOWN (a spent account quota, say) is reporting the world, not a
-dead gate, and is left to the signal's own subscribers. The unregistered shape holds
-just as hard: `signal_store.read` raises "not registered", so `owed._budget_gate`
-returns False — but a free route with a slot still admits spontaneous wakes; the
-finding names whether the role's spontaneous wakes wait or still admit (bssh,
-2026-12-20: four free-model roles named `budget-free`, which only a fleet mirror would
-register, and bssh is outside `fleet.json`). A message, or a due follow-up the mind asked
-for, is never held by it (`owed.py`, `_budget_green`). A signal edge is held while the gate
-is closed and no free route has a slot, as a spontaneous intention is; a change-signal GREEN
-edge is still owed once the gate opens (`tests/test_owed.py`). Each held tag in the dossier
-names the reading that held it beside it, such as
-`intention:idle (budget is STALE 87%)` or `intention:idle (budget is RED 100%; no
-free route has a slot)`, so a spent window and an unobserved one read
-differently instead of both appearing as a bare hold.
+The same gate holds **signal** wakes. A change-signal edge that would wake a paid role
+(`owed.py`, `_budget_gate`) is held while the role's budget is not GREEN, even when the
+signal itself reads GREEN. The edge stays owed and is offered again once the budget clears.
+A different gate is named by `budget_signal` in `SITE_HOME/engines/ROLE.json`; without it
+the role uses the aggregate `budget` signal, which goes RED on any account alert. The
+`budget` signals are exempt, since they are the gate's own input.
+
+Held by the gate: spontaneous intentions, and signal edges (unless a free route has a slot).
+Never held: a message, or a due follow-up the mind asked for (`_budget_green`). Each held tag
+names the reading beside it, such as `intention:idle (budget is STALE 87%)`, so a spent
+window and an unobserved one read differently.
+
+The `fleet-budget` duty reports misconfigured gates: a role with no `budget_signal`, one the
+site does not register, an expired reading, or the wrong kind (a paid role under
+`budget-free`, or a free model under a paid gate). It reports a dead gate only when the
+signal's beat has stopped. A live producer reporting UNKNOWN is the world, not a dead gate.
+An unregistered gate still admits spontaneous wakes through a free route with a slot.
 
 ## Source and local state
 
