@@ -5133,11 +5133,16 @@ def draw():
     # ROUTER LOAD) because the cap was still 41 from the 192x42 pane of
     # 2026-12-12; the unwrapped frame was 52 rows. Row growth stays bounded by
     # the frame's own length, and a small pane (80x24) keeps the old floors.
+    if FULL_FRAME:
+        # `--once --full`: the whole frame, uncut, for a reader who wants the
+        # readings the pane's cut note only names (the pane itself stays fitted).
+        return "\n".join(out)
     max_rows = max(8, size.lines - 1)
     max_cols = min(PANE_COLS, max(40, size.columns))
     return "\n".join(_fit_pane(out, max_rows=max_rows, max_cols=max_cols))
 
 
+FULL_FRAME = False  # set by `--once --full`: draw() skips the pane fit
 PANE_ROWS, PANE_COLS = 41, 192  # defaults for a large pane; draw() fits the actual terminal
 
 
@@ -6781,6 +6786,7 @@ def render_frame():
 
 if __name__ == "__main__":
     if "--once" in sys.argv:
+        FULL_FRAME = "--full" in sys.argv
         print(draw())
     else:
         report_window_state_if_live()

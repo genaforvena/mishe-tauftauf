@@ -10,6 +10,9 @@ connection in plain words. Every number carries its age, and anything unmeasured
 - UNKNOWN means the view could not measure it, not that all is well. A stale probe
   (`STALE` after 5 minutes) keeps its last numbers on screen, so check the age before trusting them.
 - Speed and upload run only once a night, 02:00–04:59 local, so an old speed number is expected.
+- A pane that says `N reading(s) cut to fit the pane` names the readings it dropped to fit the
+  screen. To see all of them, run `python3 tools/network_view.py --once --full` (one uncut frame,
+  not the pane's fitted layout; add `--full` only with `--once`).
 - A question about one household device (is it lossy, is it silent, is it on 2.4 or 5 GHz)
   is answered by the `DEVICE PING` line under "What the view says about it", not by the router table.
 - The router log fields below are for whoever reads `network/router.jsonl` directly. You can skip

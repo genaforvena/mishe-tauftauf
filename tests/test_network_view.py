@@ -3118,6 +3118,18 @@ def test_narrow_pane_keeps_the_last_probe_freshness_header():
     assert fitted[-1] == "  note: closing", fitted
 
 
+def test_full_frame_is_uncut_when_the_flag_is_set(monkeypatch):
+    # `--once --full` must show every reading the pane's cut note only names.
+    # The fitted pane (80x24 here) still cuts; the flag lifts the fit.
+    monkeypatch.setattr(view.shutil, "get_terminal_size", lambda *a, **k: view.shutil.os.terminal_size((80, 24)))
+    monkeypatch.setattr(view, "render_frame", lambda: "", raising=False)
+    fitted = view._fit_pane(["  HOME INTERNET: OK"] + ["  detail %d %s" % (i, "word " * 60) for i in range(60)])
+    assert any("cut to fit the pane" in l for l in fitted)
+    monkeypatch.setattr(view, "FULL_FRAME", True)
+    out = view.draw()
+    assert "cut to fit the pane" not in out
+
+
 def test_fit_pane_wraps_and_names_the_cut():
     rows = view._fit_pane(["  HOME INTERNET: OK"] + ["  detail %d %s" % (i, "word " * 60) for i in range(60)]
                           + ["  note: closing line"])
