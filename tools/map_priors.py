@@ -349,11 +349,11 @@ def _learn_room(series, now):
         # measured level when it beat the hand-set constant and the newest days
         # did not contradict it, else the constant.
         if level and level.get("forward_confirmed") is not False:
-            kept = "room level %.3f" % level["p_level"]
+            kept = "room level (activity rate) %.3f" % level["p_level"]
         elif level:
             kept = (
                 "hand-set %.1f (room level %.3f refused: the newest %d days (%d hours) "
-                "scored level %.4f against hand-set %.4f)"
+                "scored level Brier %.4f against hand-set Brier %.4f)"
                 % (HAND_NIGHT, level["p_level"], FORWARD_DAYS, level["forward_n"],
                    level["forward_brier_level"], level["forward_brier_hand_set"]))
         else:
@@ -367,7 +367,7 @@ def _learn_room(series, now):
             doc["adopted"] = pooled
             if not pooled:
                 doc["reason"] = (
-                    "learned hour prior does not beat hand-set %.1f on held-out %s hours; %s kept"
+                    "learned hour prior Brier does not beat hand-set %.1f on held-out %s hours; %s kept"
                     % (HAND_NIGHT, window, kept))
             elif b_base is not None and b_learn >= b_base:
                 # Adoption answers "better than the constant the renderer would otherwise
@@ -375,8 +375,8 @@ def _learn_room(series, now):
                 # over the hand-set value alone may be the room's level, not its hours.
                 # An equal score is not a win: the shape must be strictly better.
                 doc["reason"] = (
-                    "learned prior %.4f beats hand-set %.1f but not the %s base rate %.4f: "
-                    "the win is the level, not the hour shape; %s kept"
+                    "learned hour prior Brier %.4f beats hand-set %.1f but not the %s base rate "
+                    "(Brier %.4f): the win is the level, not the hour shape; %s kept"
                     % (b_learn, HAND_NIGHT, window, b_base, kept))
             else:
                 # The shape beats both pooled competitors, but hours cluster by date
@@ -388,11 +388,11 @@ def _learn_room(series, now):
                 doc["adopted"] = pooled
                 if pooled:
                     doc["reason"] = (
-                        "learned hour prior beats hand-set %.1f and the %s base rate on held-out %s hours%s"
+                        "learned hour prior's Brier beats hand-set %.1f and the %s base rate on held-out %s hours%s"
                         % (HAND_NIGHT, window, window,
                            "" if not clustered_reason else "; " + clustered_reason))
                 else:
-                    doc["reason"] = ("learned prior %.4f %s: %s kept"
+                    doc["reason"] = ("learned hour prior Brier %.4f %s: %s kept"
                                      % (b_learn, clustered_reason, kept))
         # A pooled Brier margin can be carried by a few high-residual days, and hours
         # are not independent rows in either window: each date contributes a cluster.
@@ -409,10 +409,10 @@ def _learn_room(series, now):
             if doc["adopted"] and forward["forward_confirmed"] is False:
                 doc["adopted"] = False
                 doc["reason"] += (
-                    "; refused: the newest %d days (%d hours) scored learned %.4f against "
-                    "hand-set %.4f" % (FORWARD_DAYS, forward["forward_n"],
-                                       forward["forward_brier_learned"],
-                                       forward["forward_brier_hand_set"]))
+                    "; refused: the newest %d days (%d hours) scored learned Brier %.4f against "
+                    "hand-set Brier %.4f" % (FORWARD_DAYS, forward["forward_n"],
+                                             forward["forward_brier_learned"],
+                                             forward["forward_brier_hand_set"]))
         return doc
 
     held = [(t, pred, base, y) for t, pred, base, _, y in predictions

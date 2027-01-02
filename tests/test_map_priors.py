@@ -273,6 +273,8 @@ def test_night_base_rate_is_scored_so_a_level_win_is_not_an_hour_shape(tmp_path)
     assert night["brier_learned"] == night["brier_night_base"] == 0.0
     assert night["brier_learned"] < night["brier_hand_set"]
     assert "not the night base rate" in night["reason"]
+    assert "learned hour prior Brier" in night["reason"]
+    assert "room level (activity rate)" in night["reason"]
 
 
 def test_night_base_rate_recorded_and_beaten_by_a_real_hour_shape(tmp_path):
@@ -284,6 +286,7 @@ def test_night_base_rate_recorded_and_beaten_by_a_real_hour_shape(tmp_path):
     night = out["rooms"]["bedroom"]["night_gate"]
     assert night["brier_learned"] < night["brier_night_base"] < night["brier_hand_set"]
     assert "and the night base rate" in night["reason"]
+    assert "learned hour prior's Brier beats hand-set" in night["reason"]
 
 
 def test_main_writes_priors_json_atomically(tmp_path):
@@ -459,6 +462,26 @@ def test_clustered_adoption_refuses_a_margin_that_flips_to_the_base_side():
     assert mp._clustered_adoption(True, {}) == (True, "")
 
 
+def test_clustered_refusal_reason_names_brier_scores_and_the_activity_rate(tmp_path):
+    # The refusal sentence prints the learned Brier score (an error, lower is
+    # better) beside the kept room level (an activity rate, a probability). Live
+    # 2027-01-02 05Z: "learned prior 0.2451 beats hand-set pooled, but the margin
+    # does not survive clustering by date (t 0.31, base side): room level 0.533
+    # kept" read as if 0.2451 were a probability that lost to 0.533. The kept
+    # number is a rate, not an error score, and both must say which they are.
+    rows = []
+    for day in range(1, 21):
+        rows += [_row(day, h, 0.9 if h == 10 else 0.001) for h in range(5, 21)]
+    for day in range(21, 23):
+        rows.append(_row(day, 10, 0.001))
+    day_gate = _build(tmp_path, rows)["rooms"]["bedroom"]["day_gate"]
+    assert day_gate["adopted"] is False
+    reason = day_gate["reason"]
+    assert "learned hour prior Brier 0.0062 beats hand-set pooled" in reason
+    assert "does not survive clustering by date (t 0.49, base side)" in reason
+    assert ("room level (activity rate) %.3f kept" % day_gate["level"]["p_level"]) in reason
+
+
 def test_level_is_recorded_only_on_a_clearing_win_over_the_hand_set():
     # Live 2026-12-18: every window's base rate scored better than the hand-set 0.4 on
     # held-out hours (living-room night the near tie, 0.2464 vs 0.2451). The level rides
@@ -498,6 +521,8 @@ def test_level_only_win_is_recorded_beside_its_shape_caveat(tmp_path):
     assert ("room level %.3f refused: the newest %d days" % (
         level["p_level"], mp.FORWARD_DAYS)) in day_gate["reason"]
     assert "hand-set 0.4 (room level" in day_gate["reason"]
+    assert "scored level Brier" in day_gate["reason"]
+    assert "hand-set Brier" in day_gate["reason"]
 
 
 def test_level_block_records_its_newest_days_forward_slice():
@@ -571,3 +596,5 @@ def test_adopted_gate_is_refused_when_the_newest_days_lose(tmp_path):
     assert night["forward_days"] == 7 and night["forward_confirmed"] is False
     assert night["adopted"] is False
     assert "refused: the newest 7 days" in night["reason"]
+    assert "learned Brier" in night["reason"]
+    assert "hand-set Brier" in night["reason"]
