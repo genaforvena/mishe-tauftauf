@@ -199,7 +199,7 @@ def guess_source(evidence):
     if kind == "hand-set":
         return "hand-set prior, unvalidated"
     if kind == "room-level":
-        return "room level prior"
+        return "room activity rate"
     if evidence.startswith("ghost:"):
         return "aged last label"
     return None

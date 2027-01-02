@@ -183,7 +183,7 @@ def test_guess_source_mirrors_the_legend_witnesses():
     assert mt.guess_source(
         "night prior 21-05 UTC (assumed local night, living_room; room level prior 0.43 "
         "(refused)); last label: ghost"
-    ) == "room level prior"
+    ) == "room activity rate"
     assert mt.guess_source("ghost: label bedroom_at_mac is 5.0d old; camera") == "aged last label"
     assert mt.guess_source("no room label ever; camera") is None
     assert mt.guess_source(42) is None
@@ -312,7 +312,7 @@ def test_guess_source_ignores_learned_number_in_a_refusal_reason():
                 "living_room; room level prior 0.52 (learned prior 0.2448 beats "
                 "hand-set pooled, but the margin does not survive clustering by "
                 "date (t 0.23, base side): room level 0.524 kept)); last label: ghost")
-    assert mt.guess_source(evidence) == "room level prior"
+    assert mt.guess_source(evidence) == "room activity rate"
     # "learned priors stale" is a hand-set reason, not a learned hour in use.
     stale = ("day prior 07 UTC (learned camera-motion proxy, not occupancy; "
              "bedroom; hand-set prior 0.4 (learned priors stale)); last label: ghost")
