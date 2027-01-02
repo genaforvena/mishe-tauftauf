@@ -1087,6 +1087,8 @@ spontaneous wake through (2026-12-21).
 The same gate also holds **signal** wakes: a change-signal edge that would wake a paid
 role (`owed` in `src/mishe_tauftauf/owed.py`) is held while the role's budget reads
 not-GREEN, whatever the signal's own reading, including a GREEN recovery (2027-01-02).
+Here "held" is this budget state only; it is not the overdue-intention check's HELD
+(a live owner is still coming, see the overdue-intention check above).
 The held edge stays owed and is offered again once the budget clears. The `budget`
 signals themselves are exempt, since they are the gate's own input. A role may name a
 different budget
