@@ -55,7 +55,7 @@ USER = "ilya_mozerov_867dbdd91feb"
 NOTICE = re.compile(r"^\s*(>\s*)?\**\s*(correction|update|earlier correction)\b", re.I)
 """A correction or update notice at the head of a body."""
 
-LIST_ENTRY = re.compile(r"^- \[([^\]]+)\]\((https://dev\.to/[^)]+)\) — (\d+) reader comments?", re.M)
+LIST_ENTRY = re.compile(r"^- \[(.+)\]\((https://dev\.to/[^)]+)\) — (\d+) reader comments?", re.M)
 """One line of the index page's conversation list."""
 
 WORDS = {
@@ -565,6 +565,28 @@ def _self_test() -> int:
         print("self-test FAILED: a page whose claims hold was read RED:")
         for failure in failures:
             print("  " + failure)
+        return 1
+
+    # A title containing brackets is still a conversation-list entry. With a
+    # non-greedy title capture the Cargo "[workspace]" row was silently skipped,
+    # so its reader count was never compared against the account.
+    bracket_body = body.replace(
+        "- [A post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments",
+        "- [A [workspace] post](https://dev.to/ilya_mozerov_867dbdd91feb/a-post-aaa) — 3 reader comments")
+    bracket_published = [
+        {"id": 1, "title": "A [workspace] post", "url": "https://dev.to/x/a-post-aaa"},
+        {"id": 2, "title": "B post", "url": "https://dev.to/x/b-post-bbb"},
+    ]
+    failures = check(bracket_body, bracket_published, bodies, threads, 3, 3, 1)
+    if failures:
+        print("self-test FAILED: a bracketed-title entry that holds was read RED:")
+        for failure in failures:
+            print("  " + failure)
+        return 1
+    failures = check(bracket_body.replace("— 3 reader comments", "— 2 reader comments"),
+                     bracket_published, bodies, threads, 3, 3, 1)
+    if not failures:
+        print("self-test FAILED: a wrong reader count on a bracketed-title row was read GREEN")
         return 1
 
     # The same page with one count wrong must read RED.  Each mutation below
