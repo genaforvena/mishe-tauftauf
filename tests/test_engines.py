@@ -342,3 +342,10 @@ def test_omp_wake_overlay_turns_off_the_intent_label():
     # calls; the label-only one is rejected as having no arguments (2027-01-01, iceman).
     overlay = engine_omp.overlay_file().read_text(encoding="utf-8")
     assert "tools:\n  intentTracing: false\n" in overlay
+
+
+def test_omp_wake_overlay_sets_a_fixed_compaction_threshold():
+    # The legacy threshold is contextWindow - reserve; routed models have 1M windows, so no
+    # wake compacted across 559 long streams (2027-01-02). Fixed 60k makes long wakes compact.
+    overlay = engine_omp.overlay_file().read_text(encoding="utf-8")
+    assert "compaction:\n  thresholdTokens: 60000\n" in overlay

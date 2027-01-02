@@ -17,3 +17,12 @@ tools:
 edit:
   modelVariants:
     nemotron: replace
+# Automatic compaction never fires in a Mishe wake: omp's default threshold is the model's
+# context window minus the reserve, and the routed models have 1M windows. Across 559 >=30-turn
+# wake streams in 7 days (2027-01-02 read) no stream refused a context drop; last-turn context
+# median 92k, max 270k; first-turn dossier+prompt median 17.5k, growth ~1.7k tokens/turn.
+# A fixed 60k threshold would clamp about 24% of those streams' cache_read (80k ~11%, 120k ~0).
+# Prediction: long wakes compact near 60k and their cache_read falls; if compaction loops,
+# summaries lose needed file facts, or omp rejects the key, revert this entry. Review 12:00Z.
+compaction:
+  thresholdTokens: 60000
