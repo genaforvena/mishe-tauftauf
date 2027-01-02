@@ -121,6 +121,13 @@ reading turns RED because a test failed on `main`.
 Nothing in that day needed a human, and nothing was declared done from a
 report alone: each step leaves a record someone can read afterwards.
 
+Commits that do not break anything still have a reader. The `repo-change`
+signal wakes the docs role on every commit: it names the docs that mention
+each changed path, and the docs role fixes or deletes a passage the commit made
+stale, or records that the docs are still right. Authors update the
+explanations their own change affects; the docs role is the net under them,
+not a gate on their commit.
+
 ## Signals and recovery
 
 **In plain words.** A signal is a note a script keeps up to date about one thing that can go wrong:
