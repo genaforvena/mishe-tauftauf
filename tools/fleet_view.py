@@ -85,7 +85,7 @@ def wake_usage_row(wake, now: float) -> str:
         return "  wake usage: UNKNOWN (no per-plant wake totals)"
     hours = wake.get("window_h")
     span = f"{hours:g}h" if isinstance(hours, (int, float)) else "window"
-    burned, unread, idle = [], [], []
+    burned, unread, quiet, idle = [], [], [], []
     for plant in sorted(by_plant):
         row = by_plant[plant]
         if not isinstance(row, dict):
@@ -106,11 +106,21 @@ def wake_usage_row(wake, now: float) -> str:
         elif isinstance(tokens, (int, float)) and not isinstance(tokens, bool):
             # Readable and zero: the plant was scanned and spent nothing. Hidden, it read
             # as missing; named, the reader can tell a quiet plant from an unread one.
-            idle.append(f"{plant} 0 tok")
+            # A plant with wake streams in the window (wakes > 0) was not idle: it woke
+            # and either waited without a model call or was refused (429, zero usage).
+            # Calling that idle hides a spent account, so name the wake count instead.
+            wakes = row.get("wakes")
+            n = wakes if isinstance(wakes, int) and not isinstance(wakes, bool) else 0
+            if n > 0:
+                quiet.append(f"{plant} 0 tok ({n} wake{'s' if n != 1 else ''})")
+            else:
+                idle.append(f"{plant} 0 tok")
     burned.sort(reverse=True)
     bits = [text for _, text in burned]
     if unread:
         bits.extend(unread)
+    if quiet:
+        bits.append("no tokens: " + ", ".join(quiet))
     if idle:
         bits.append("idle: " + ", ".join(idle))
     lost = []

@@ -522,7 +522,10 @@ plant (`from`) and when it was copied (`copied_at`); `produced_at` is kept uncha
   `fleet-budget` signal text below carries tokens only, no cost. A plant whose site cannot be read is
   named UNKNOWN, never shown as zero; a stale scan is UNKNOWN. A plant that was scanned and
   spent nothing is a measured zero, not a missing plant: it is listed after the spenders as
-  `idle: tgft 0 tok`, while a plant with undecodable turns keeps its UNKNOWN text. A turn
+  `idle: tgft 0 tok` when no wake stream fell in the window, or `no tokens: gbt 0 tok
+  (7 wakes)` when that plant woke and every turn was zero-usage (a model-less quota wait or
+  a 429 refusal, as gbt/gk showed on 2027-01-02) — a spent account is not called idle —
+  while a plant with undecodable turns keeps its UNKNOWN text. A turn
   the decoder cannot read (a provider error with no response id, a missing counter) is
   counted as `undecodable` rather than dropped, and a plant with no decoded tokens but
   such turns is named `PLANT UNKNOWN (N undecodable turn(s))` instead of reading as idle;

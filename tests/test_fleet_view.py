@@ -402,10 +402,22 @@ def test_wake_usage_row_names_a_scanned_plant_as_idle_not_missing():
     # Dropped from the line it read the same as a plant that was never scanned.
     now = 1_800_000_060
     wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
-        "mishe": {"tokens": 500, "wakes": 2}, "tgft": {"tokens": 0, "wakes": 0},
-        "gbt": {"tokens": 0, "wakes": 1}}}
+        "mishe": {"tokens": 500, "wakes": 2}, "tgft": {"tokens": 0, "wakes": 0}}}
     assert view.wake_usage_row(wake, now) == \
-        "  wake usage 1h: mishe 500 tok; idle: gbt 0 tok, tgft 0 tok"
+        "  wake usage 1h: mishe 500 tok; idle: tgft 0 tok"
+
+
+def test_wake_usage_row_zero_tokens_with_wakes_is_not_idle():
+    # gbt/gk on 2027-01-02 01:19Z: 7 and 4 wake streams in the hour, all zero usage from
+    # 429 quota refusals. Calling that "idle" hides a spent account; name the wakes instead.
+    now = 1_800_000_060
+    wake = {"window_h": 1.0, "observed_at": now, "by_plant": {
+        "mishe": {"tokens": 500, "wakes": 2},
+        "gbt": {"tokens": 0, "wakes": 7},
+        "gk": {"tokens": 0, "wakes": 1},
+        "tgft": {"tokens": 0, "wakes": 0}}}
+    assert view.wake_usage_row(wake, now) == \
+        "  wake usage 1h: mishe 500 tok; no tokens: gbt 0 tok (7 wakes), gk 0 tok (1 wake); idle: tgft 0 tok"
 
 
 def test_wake_usage_row_is_absent_without_the_record():
@@ -479,7 +491,7 @@ def test_usage_rows_shows_the_24h_wake_dollars_and_keeps_no_yield_once(tmp_path)
     rows = view.usage_rows(home, "mishe", now)
     assert rows == [
         "  usage 24h: mishe 0 tok / 0 req",
-        "  wake usage 1h: mishe 500 tok; idle: gbt 0 tok",
+        "  wake usage 1h: mishe 500 tok; no tokens: gbt 0 tok (8 wakes)",
         "  wake usage 24h: mishe 414,146,974 tok; gbt 40,621,342 tok ($0.75)",
         "  wakes with no yield, 24h by role: mishe 2 (health 2)",
     ]

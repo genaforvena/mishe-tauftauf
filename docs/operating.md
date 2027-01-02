@@ -131,7 +131,8 @@ writer and the wake streams below for usage.) The wake streams under `SITE_HOME/
 plant that burned a shared subscription over the last hour and the last day; either row
 shows a paid plant's provider-reported dollars in parentheses when that window spent money, so the 24 h row is the one that
 still shows spend for a plant idle this hour — and list a scanned
-plant that spent nothing as `idle: tgft 0 tok` instead of dropping it. The budget view
+plant that spent nothing as `idle: tgft 0 tok` when it ran no wake, or `no tokens: gbt 0 tok (7 wakes)`
+when its wakes ran with zero usage (quota wait or 429 refusal), instead of dropping it. The budget view
 does not read them.
 
 ### Reading RED lines on a fresh site
