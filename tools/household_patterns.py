@@ -26,6 +26,9 @@ MIN_HOURS_PER_DAY = 6
 MIN_PAIRS_PER_HOUR = 3
 MAX_GAP_S = 300
 DIM_LUMA = 20.0  # mirrors map_tiles.DIM_LUMA: below this mean luma motion is unmeasurable (sensor floor)
+LIGHTS_OUT_MIN_S = 1800  # a lights-out event needs lit and dim runs each >= 30 min
+MOTION_CHANGE = 0.02  # lit-pair grid change above ~p90 of lit pairs (~0.024); filters camera noise
+WITHIN_S = 1800  # H4: lights out follows last motion within 30 min
 
 
 def site_home(arg):
@@ -70,9 +73,82 @@ def frame_changes(rows):
         ga, gb = a["grid"], b["grid"]
         if len(ga) != len(gb):
             continue
-        change = sum(abs(x - y) for x, y in zip(ga, gb)) / len(ga) / 255.0
-        out.append((b["captured_at_epoch_s"], change))
+        out.append((b["captured_at_epoch_s"], _grid_change(ga, gb)))
     return out
+
+
+def _grid_change(ga, gb):
+    return sum(abs(x - y) for x, y in zip(ga, gb)) / len(ga) / 255.0
+
+
+def light_runs(rows):
+    """Split living-room frames into lit/dim runs; a gap > MAX_GAP_S ends a run."""
+    runs = []
+    state = start = last = None
+    run = []
+    for row in rows:
+        luma = row.get("mean_luma")
+        if not isinstance(luma, (int, float)):
+            continue
+        t = row["captured_at_epoch_s"]
+        if last is not None and t - last > MAX_GAP_S:
+            if state is not None:
+                runs.append((state, start, last, run))
+            state = None
+            run = []
+        s = "dim" if luma < DIM_LUMA else "lit"
+        if state is None:
+            state, start, run = s, t, []
+        elif s != state:
+            runs.append((state, start, last, run))
+            state, start, run = s, t, []
+        run.append(row)
+        last = t
+    if state is not None:
+        runs.append((state, start, last, run))
+    return runs
+
+
+def _last_motion_before(lit_rows):
+    last = None
+    for a, b in zip(lit_rows, lit_rows[1:]):
+        gap = b["captured_at_epoch_s"] - a["captured_at_epoch_s"]
+        if gap <= 0 or gap > MAX_GAP_S:
+            continue
+        if _grid_change(a["grid"], b["grid"]) > MOTION_CHANGE:
+            last = b["captured_at_epoch_s"]
+    return last
+
+
+def score_h4(rows):
+    """H4: lights out follows the last measurable living-room motion within 30 min.
+
+    A lights-out event is a lit run (mean_luma >= DIM_LUMA) of at least
+    LIGHTS_OUT_MIN_S followed by a dim run of at least LIGHTS_OUT_MIN_S; its
+    time is the first dim frame (the lights-out is observed between the last
+    lit and the first dim frame, ~2.7 min apart). Motion is a lit frame pair
+    whose grid change exceeds MOTION_CHANGE. A lit run with no measured motion
+    leaves the event unscored rather than inventing a gap.
+    """
+    runs = light_runs(rows)
+    events = []
+    for (state, _start, end, run), (nstate, nstart, nend, _nrun) in zip(runs, runs[1:]):
+        if state != "lit" or nstate != "dim":
+            continue
+        if end - _start < LIGHTS_OUT_MIN_S or nend - nstart < LIGHTS_OUT_MIN_S:
+            continue
+        utc = dt.datetime.fromtimestamp(nstart, dt.timezone.utc).isoformat(timespec="seconds")
+        motion = _last_motion_before(run)
+        if motion is None:
+            events.append({"utc": utc, "scored": False,
+                           "reason": "no measured motion in the lit run"})
+            continue
+        gap = nstart - motion
+        events.append({"utc": utc, "scored": True, "gap_s": round(gap, 1),
+                       "hit": gap <= WITHIN_S})
+    scored = [e for e in events if e["scored"]]
+    hits = sum(1 for e in scored if e["hit"])
+    return events, len(scored), hits
 
 
 def daily_hourly(changes):
@@ -124,6 +200,7 @@ def main():
     frames = load_living_frames(work / "signatures.jsonl")
     per_day = daily_hourly(frame_changes(frames))
     day_rows, n, hits = score_h2(per_day)
+    h4_rows, h4_n, h4_hits = score_h4(frames)
 
     for hyp in registry:
         if hyp["id"] == "H2-living-evening-peak":
@@ -135,12 +212,26 @@ def main():
             hyp["last_tested_utc"] = now
             hyp["days"] = day_rows
             hyp["retrospective"] = True
+        elif hyp["id"] == "H4-lights-out-after-motion":
+            hyp["n"] = h4_n
+            hyp["hits"] = h4_hits
+            hyp["hit_rate"] = round(h4_hits / h4_n, 3) if h4_n else None
+            hyp["interval95"] = wilson(h4_hits, h4_n)
+            hyp["status"] = "UNKNOWN" if h4_n == 0 else "NEW"
+            hyp["last_tested_utc"] = now
+            hyp["events"] = h4_rows
+            hyp["retrospective"] = True
+            hyp["test"] = ("per lights-out event (lit run >= 30 min then dim run >= 30 min, "
+                           "mean_luma 20; frame cadence ~2.7 min): hit if the first dim frame is "
+                           "within 30 min of the last lit frame pair whose grid change > 0.02; "
+                           "events with no measured motion are unscored")
 
     out = {"generated_utc": now, "frames_living_room": len(frames),
            "hypotheses": registry}
     (work / "patterns.json").write_text(json.dumps(out, indent=1) + "\n")
     with (work / "pattern_scores.jsonl").open("a") as fh:
-        fh.write(json.dumps({"utc": now, "H2": {"n": n, "hits": hits}}) + "\n")
+        fh.write(json.dumps({"utc": now, "H2": {"n": n, "hits": hits},
+                             "H4": {"n": h4_n, "hits": h4_hits}}) + "\n")
 
     for hyp in registry:
         rate = hyp.get("hit_rate")

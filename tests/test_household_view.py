@@ -1338,6 +1338,35 @@ def test_patterns_line_does_not_count_an_unknown_partial_count_as_scored(tmp_pat
                     "(H2-living-evening-peak hit 3/49); 4 UNKNOWN (no verdict yet)"), line
 
 
+def test_patterns_line_names_a_scored_hypothesis_whose_interval_spans_half(tmp_path, monkeypatch):
+    """Live 2027-01-01: H4 scored 9/24, CI [0.212, 0.573]; the line said "2 of 5 scored; 1
+    rejected ...; 4 UNKNOWN" and never named the second scored claim or its number."""
+    import json, os, time
+    from datetime import datetime, timezone
+    now = time.time()
+    pat = tmp_path / "patterns.json"
+    doc = {
+        "generated_utc": datetime.fromtimestamp(now - 60, timezone.utc).isoformat(),
+        "hypotheses": [
+            {"id": "H1-sleep-0305", "status": "UNKNOWN", "n": 0},
+            {"id": "H2-living-evening-peak", "status": "NEW", "n": 51, "hits": 3,
+             "hit_rate": 0.059, "interval95": [0.02, 0.159]},
+            {"id": "H3-bruno-bedroom-window", "status": "UNKNOWN", "n": 1,
+             "hit_rate": None, "interval95": None},
+            {"id": "H4-lights-out-after-motion", "status": "NEW", "n": 24, "hits": 9,
+             "hit_rate": 0.375, "interval95": [0.212, 0.573]},
+            {"id": "H5-redmi-means-home", "status": "UNKNOWN", "n": 0},
+        ],
+    }
+    pat.write_text(json.dumps(doc))
+    os.utime(pat, (now, now))
+    monkeypatch.setattr(hv, "PATTERNS_FILE", pat)
+    line = hv.patterns_line(now)
+    assert line == ("PATTERNS: fresh, 2 of 5 scored; 1 rejected "
+                    "(H2-living-evening-peak hit 3/51); 1 inconclusive "
+                    "(H4-lights-out-after-motion hit 9/24); 3 UNKNOWN (no verdict yet)"), line
+
+
 def test_patterns_line_is_stale_after_48_h_even_with_a_fresh_mtime(tmp_path, monkeypatch):
     import json, os, time
     from datetime import datetime, timezone
@@ -1602,6 +1631,7 @@ def test_draw_uses_the_derived_bruno_line(tmp_path, monkeypatch):
         "bruno": {"room": "bedroom",
                   "why": "ghost: label bedroom_window_watching_rozalia is 41.8d old"}}}))
     monkeypatch.setattr(hv, "SITE", tmp_path)
+    monkeypatch.setattr(hv, "PATTERNS_FILE", tmp_path / "missing-patterns.json")
     monkeypatch.setattr(hv, "MAP_STATE_FILE", state)
     monkeypatch.setattr(hv, "CAMERAS", {})
     monkeypatch.setattr(hv, "AUDIO_STATUS", tmp_path / "missing-heartbeat.json")

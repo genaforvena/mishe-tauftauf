@@ -494,24 +494,21 @@ def read_threads(base: str, key: str, published: list[dict],
 
 
 def _recover_tail(base: str, key: str, comments: list) -> list:
-    """Read the subtree of the deepest known node, to recover a withheld tail."""
-    def deepest(node, depth=0):
-        """The deepest known comment and the depth it sits at."""
-        best, best_depth = None, -1
+    """Read the subtree of every known leaf, to recover withheld replies."""
+    def flat(node):
+        out = []
         for comment in node:
-            children = comment.get("children") or []
-            if children:
-                child, child_depth = deepest(children, depth + 1)
-                if child is not None and child_depth > best_depth:
-                    best, best_depth = child, child_depth
-            if depth > best_depth:
-                best, best_depth = comment, depth
-        return best, best_depth
+            out.append(comment)
+            out.extend(flat(comment.get("children") or []))
+        return out
 
-    tail, _depth = deepest(comments)
-    if tail is None or not tail.get("id_code"):
-        return comments
-    queue, seen = [tail], set()
+    # Every leaf, not only the deepest comment: DEV withholds replies below
+    # the page depth on each branch, so a thread can be short on two branches
+    # at once (2027-01-01: article 5350099 read 117 of 119; the deepest leaf
+    # held one withheld reply and the other branch's leaf held the other).
+    queue = [c for c in flat(comments)
+             if c.get("id_code") and not c.get("children")]
+    seen = set()
     while queue:
         parent = queue.pop(0)
         code = parent.get("id_code")

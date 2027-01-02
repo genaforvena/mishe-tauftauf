@@ -2461,8 +2461,14 @@ hypothesis counts as scored only when it has a positive `n` plus numeric
 as `n=1` with no interval stays unscored); it is supported when its interval
 lies entirely at or above 0.5 and rejected when entirely at or below
 0.5, with up to two hypotheses in each verdict named together with their hit
-count (`id hit 3/49`; hits taken from `hits` or derived from `hit_rate * n`)
-and otherwise only the counts, never a guessed name. When any hypotheses are
+count (`id hit 3/49`; hits taken from `hits` or derived from `hit_rate * n`);
+a scored hypothesis whose interval spans 0.5 is named as inconclusive with its
+hit count. Hypotheses are otherwise only counted, never guessed by name, and
+`tools/household_patterns.py` scores H2 (daily living-room evening peak) and
+H4 (lights-out within 30 min of the last measurable living-room motion; a
+lights-out event is a lit run then a dim run each at least 30 min, motion is a
+lit frame pair whose grid change exceeds 0.02, and an event with no measured
+motion stays unscored). When any hypotheses are
 unscored the line says `<scored> of <total> scored` and ends with
 `<unscored> UNKNOWN (no verdict yet)`. With no scored hypothesis the line
 reads `fresh, no hypothesis scored yet`. Like `WHERE IS ILYA`, the row is

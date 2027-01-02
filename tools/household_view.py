@@ -1386,6 +1386,7 @@ def patterns_line(now=None):
     scored = supported = rejected = unscored = 0
     supported_named = []
     rejected_named = []
+    inconclusive_named = []
     for hyp in hypotheses:
         if not isinstance(hyp, dict):
             continue
@@ -1413,6 +1414,8 @@ def patterns_line(now=None):
         elif hi <= 0.5:
             rejected += 1
             rejected_named.append(name)
+        else:
+            inconclusive_named.append(name)
     if scored == 0:
         return "PATTERNS: fresh, no hypothesis scored yet"
     if unscored:
@@ -1428,6 +1431,11 @@ def patterns_line(now=None):
         txt = "%d rejected" % rejected
         if len(rejected_named) <= 2:
             txt += " (" + ", ".join(rejected_named) + ")"
+        parts.append(txt)
+    if inconclusive_named:
+        txt = "%d inconclusive" % len(inconclusive_named)
+        if len(inconclusive_named) <= 2:
+            txt += " (" + ", ".join(inconclusive_named) + ")"
         parts.append(txt)
     if unscored:
         parts.append("%d UNKNOWN (no verdict yet)" % unscored)

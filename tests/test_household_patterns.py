@@ -4,7 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from household_patterns import frame_changes, load_living_frames, daily_hourly, score_h2
+from household_patterns import (frame_changes, load_living_frames, daily_hourly,
+                                score_h2, score_h4)
 
 def _row(t, grid, luma=80.0):
     row = {"captured_at_epoch_s": t, "grid": grid, "mean_luma": luma,
@@ -61,3 +62,55 @@ def test_load_living_frames_keeps_dim_rows_for_frame_changes_to_drop(tmp_path):
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
     assert len(load_living_frames(path)) == 2
     assert frame_changes(load_living_frames(path)) == []
+
+
+def _run(start, minutes, luma, motion_at=None):
+    """One frame per minute for ``minutes``; an optional grid jump at ``motion_at``."""
+    rows = []
+    for i in range(minutes + 1):
+        grid = [0, 0, 0, 0]
+        if motion_at is not None and i >= motion_at:
+            grid = [255, 255, 255, 255]
+        elif motion_at is not None and i == motion_at - 1:
+            grid = [0, 0, 0, 0]
+        rows.append(_row(start + i * 60, grid, luma=luma))
+    return rows
+
+
+def test_h4_lights_out_within_30_min_of_last_motion_is_a_hit():
+    start = _ts("2026-12-08T20:00:00")
+    lit = _run(start, 35, 80.0, motion_at=20)
+    dim = _run(start + 36 * 60, 35, 15.0)
+    events, n, hits = score_h4(lit + dim)
+    assert n == 1 and hits == 1
+    assert events[0]["hit"] is True
+    assert events[0]["gap_s"] == 16 * 60
+
+
+def test_h4_lights_out_much_after_last_motion_is_a_miss():
+    start = _ts("2026-12-08T20:00:00")
+    lit = _run(start, 70, 80.0, motion_at=10)
+    dim = _run(start + 71 * 60, 35, 15.0)
+    events, n, hits = score_h4(lit + dim)
+    assert n == 1 and hits == 0
+    assert events[0]["gap_s"] == 61 * 60
+
+
+def test_h4_short_dim_blip_is_not_a_lights_out_event():
+    start = _ts("2026-12-08T20:00:00")
+    lit = _run(start, 35, 80.0, motion_at=25)
+    blip = _run(start + 36 * 60, 10, 15.0)
+    lit2 = _run(start + 47 * 60, 35, 80.0, motion_at=20)
+    dim = _run(start + 83 * 60, 35, 15.0)
+    events, n, hits = score_h4(lit + blip + lit2 + dim)
+    assert n == 1 and hits == 1
+    assert len(events) == 1
+
+
+def test_h4_lit_run_without_measured_motion_is_unscored():
+    start = _ts("2026-12-08T20:00:00")
+    lit = _run(start, 35, 80.0)
+    dim = _run(start + 36 * 60, 35, 15.0)
+    events, n, hits = score_h4(lit + dim)
+    assert n == 0 and hits == 0
+    assert events[0]["scored"] is False
