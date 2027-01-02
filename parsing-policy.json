@@ -94,6 +94,7 @@
     "tools/check_dangling.py",
     "tools/check_docs_command_names.py",
     "tools/check_docs_duty_names.py",
+    "tools/check_fresh_site_roles.py",
     "tools/check_leaf_invocation_coverage.py",
     "tools/check_parsing.py",
     "tools/check_session_watch_routing.py",
