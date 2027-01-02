@@ -11289,7 +11289,7 @@ Paired callgrind, same all-stale slice as 10.363
 (`argv verify --home home`, `frames.bin`, 174,513 rows bumped before each arm,
 2G/1.5G cgroup). stdout sha256 `6205ef5a…38728fe` in every run (byte-identical).
 - Run 1 (old, new): old 92,774,474,670 Ir; new 86,809,158,207 Ir = **-6.43%**.
-- Run 2 (new, old, reversed order): old 94,947,310,483 Ir; new 86,807,278,962 Ir = **-8.58%** (vs old), i.e. the same new arm within 0.002%.
+- Run 2 (new, old, reversed order): old 94,947,310,483 Ir; new 86,807,278,962 Ir = **-8.57%** (vs old), i.e. the same new arm within 0.002%.
 
 Absolute totals differ from 10.363's 96.2G baseline because the environment
 changed between runs; only the paired comparisons inside one run are used. The
