@@ -150,7 +150,12 @@ pub fn read_up_to(fd: RawFd, limit: usize) -> Result<Vec<u8>, SysErr> {
         if want == 0 {
             break;
         }
-        out.reserve(want);
+        // Grow only when no spare capacity is left: the final EOF read then
+        // reuses the existing buffer instead of forcing a second realloc.
+        if out.capacity() == out.len() {
+            out.reserve(want);
+        }
+        let want = std::cmp::min(want, out.capacity() - out.len());
         let spare = out.spare_capacity_mut();
         let n = unsafe { libc::read(fd, spare.as_mut_ptr() as *mut libc::c_void, want) };
         if n < 0 {

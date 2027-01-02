@@ -11273,3 +11273,29 @@ record's result Vec gets one extra growth/realloc that can copy the record;
 paired on the same all-stale slice before any `body` zero-fill retry. Recheck
 this negative result if a later paired run shows the realloc offset is
 run-to-run allocator variance rather than a consequence of the buffer state.
+
+### 10.364 `read_up_to` reserves only when the spare capacity is full
+
+Change: `rust/mishe-records/src/fdops.rs` `read_up_to` grows the result Vec
+only when `capacity == len`, and caps each read to the spare capacity. The
+final EOF read now reuses the buffer instead of reserving another 64 KiB, which
+had pushed each small record's result Vec from a 64 KiB allocation to 128 KiB
+(realloc/mmap) on every `verify` row.
+
+Checks: `cargo test --release` 20/20 in `rust/mishe-records`;
+`PYTHONPATH=src python3 -m pytest tests/test_mishe_records_verify.py` 20/20.
+
+Paired callgrind, same all-stale slice as 10.363
+(`argv verify --home home`, `frames.bin`, 174,513 rows bumped before each arm,
+2G/1.5G cgroup). stdout sha256 `6205ef5a…38728fe` in every run (byte-identical).
+- Run 1 (old, new): old 92,774,474,670 Ir; new 86,809,158,207 Ir = **-6.43%**.
+- Run 2 (new, old, reversed order): old 94,947,310,483 Ir; new 86,807,278,962 Ir = **-8.58%** (vs old), i.e. the same new arm within 0.002%.
+
+Absolute totals differ from 10.363's 96.2G baseline because the environment
+changed between runs; only the paired comparisons inside one run are used. The
+two orders agree on the direction and on a gain above the 2% bar.
+
+Disposition: keep. Committed to main as a scoped change; live delivery through
+the committed-snapshot release path is the next step, not yet observed. Not a
+scheduler/dispatch/locking/protocol change, so the ordinary path applies.
+Artifacts: `SITE_HOME/artifacts/rust-plan-20261107/fdops-ab-20270102/`.
