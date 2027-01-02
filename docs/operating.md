@@ -1111,9 +1111,11 @@ just as hard: `signal_store.read` raises "not registered", so `owed._budget_gate
 returns False — but a free route with a slot still admits spontaneous wakes; the
 finding names whether the role's spontaneous wakes wait or still admit (bssh,
 2026-12-20: four free-model roles named `budget-free`, which only a fleet mirror would
-register, and bssh is outside `fleet.json`). A message,
-a signal edge or a due follow-up the mind asked for is never held by it (`owed.py`, `_budget_green`). Each held
-tag in the dossier names the reading that held it beside it, such as
+register, and bssh is outside `fleet.json`). A message, or a due follow-up the mind asked
+for, is never held by it (`owed.py`, `_budget_green`). A signal edge is held while the gate
+is closed and no free route has a slot, as a spontaneous intention is; a change-signal GREEN
+edge is still owed once the gate opens (`tests/test_owed.py`). Each held tag in the dossier
+names the reading that held it beside it, such as
 `intention:idle (budget is STALE 87%)` or `intention:idle (budget is RED 100%; no
 free route has a slot)`, so a spent window and an unobserved one read
 differently instead of both appearing as a bare hold.
