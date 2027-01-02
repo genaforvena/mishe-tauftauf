@@ -34,6 +34,7 @@ stall. For system units, wake limits and launcher details, see [Operating](opera
 | **yield** | How a wake ends: its recorded hand-back and result | `mishe yield --result changed` |
 | **signal** | A named reading with a freshness state and a verdict (GREEN, RED or UNKNOWN) | `ci`, `disk-budget` |
 | **duty** | The periodic check that writes a signal | the `ci` duty |
+| **engine** | The coding agent a role runs on: Claude Code, `omp`, `codex` or Qwen Code | `omp` |
 | **delivery** | The step that makes a checked commit the code the plant runs | moving `runtime/current` (the release link) |
 
 For example, a check that reports a new problem can change a signal and wake a role that follows it.
