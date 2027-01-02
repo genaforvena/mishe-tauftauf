@@ -107,6 +107,12 @@ including a descendant still holding the output pipes; acceptance is unknown, so
 forward reservation is kept to space the next request conservatively). On a refusal and
 an unresolved start the role stays owed and the next scheduler pass retries it.
 
+**No admitted model.** Before a dispatch is opened, the router's admission check runs. If no
+routed candidate is admitted, no dispatch is created and the role keeps one durable
+`engine-wait` retry. When every candidate is cooling for a provider-stated quota reset, that
+retry is set to the reset (at most one day); otherwise it is a short recheck. The detail is in
+[engine routing](engine-routing.md).
+
 **Reconcile first.** A wake that ends without a yield (a crash, a timeout, a kill) leaves its
 dispatch record open (`started` or `unknown`) and its cursor where it was, so nothing is
 replayed. The next wake of that role is a reconcile-first wake: its dossier opens with a
