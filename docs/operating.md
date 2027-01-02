@@ -662,133 +662,42 @@ naming it separates a guard stop from a plain slow disk.
 It is annotation only — the exit stays RED either way — and a missing,
 unreadable or malformed trip record adds no clause, never a guessed cause.
 - **Root-fs band:** `checks/root-fs-band.py` is a broad-rise watch for
-  `root-fs-stall`, not a lead: a probe field that precedes a stall has not
-  been found (2026-12-13: 0-1 band probes in the 10 min before each of 4
-  stall clusters, with PSI, dirty and writeback also at background; see the
-  duty's `covers` note in `duties.json`). It reads the same root-filesystem
-  probe logs (`/dev/shm/dual-probe.jsonl` and the durable mirror) but keeps
-  only this home's own records (rows whose `source` is this site), so
-  another plant's stalls in the shared log never count here; it streams
-  the logs rather than holding the whole history in memory. It uses the
-  same rate rule: RED when probes >= 1 s in the last 30 min are at least
-  twice the 6 h median and at least 5 probe-seconds, and the newest such
-  probe is live — within 10 min. A count still inside the window whose
-  newest probe is older than that reads GREEN ("was rising but is no
-  longer live"): on 2026-12-14 a replay showed 51% of rising minutes had
-  their newest probe >10 min old, so RED had persisted up to ~28 min after
-  a burst ended and scheduled wakes for a finished event. Its fire rate was
-  re-measured on 2026-12-23 over 193 h of this site's own retained probe log
-  with its rate rule replayed minute by minute: 58 RED onsets (7.2 a day, so
-  a fire every ~3.3 h), 52% followed by a >= 5 s stall within 60 min, and 54
-  of 118 stalls preceded by a fire within 30 min. Read every fire against
-  that: a fire is the common state of a busy host, not an event. Its duty is registered
-  `wake_on: note` (2026-12-23): the GREEN/RED verdict is recorded and shown, not woken on;
-  only an unreadable or expired reading wakes `health`, and `root-fs-stall` stays the RED
-  for a cliff. A probe-second is one
-  second in which some probe was slow, not one log record: probes closer
-  than 0.5 s are one cluster, because the probe interval is 1 s (so
-  distinct probe-seconds sit about 1 s apart and must not merge) while a
-  cliff seen twice (two probe processes, a restart overlap, a legacy
-  untagged row beside a tagged one) lands within milliseconds. It is
-  stateless — each run decides from the window. Exit 0 is not rising, or was
-  rising but no live probe remains, 2 is rising and live, 3 is undecidable (no readable local root probe record, or a
-  stale one). The resolver is `health`. Besides the verdict, its detail
-  line names, in order:
-  - the worst 1 s+ fsync in the window with its age and the newest one's
-    age, and, when the 2 s episode grouping (the same one `root-fs-stall`
-    uses) differs from one episode per record, `N episode(s) (L in the
-    last 10 min), longest M probe-second(s)`: a broad rise of separate
-    bursts reads many short episodes, one sustained cliff on a dirty inode
-    reads few long ones, and L separates a rise still arriving from an old
-    count that merely still sits inside the 30 min window (2026-12-14
-    05:11Z: 24 probe-seconds, 0 of them live, 23 min since the newest, and
-    GREEN 11 min later);
-  - when both a full stall and a sub-threshold probe are in the window,
-    where the newest sub-threshold probe sits relative to the last full
-    stall: `a full stall N min after the newest sub-threshold probe`, or
-    `newest sub-threshold probe N min after the last full stall` with
-    `(within the same window)` when N is under 10 min. It states the
-    order and the gap, not a cause: a rise after an old cliff and a quiet
-    decay carry the same numbers, and the verdict is unchanged;
-  - the plant units that wrote the root device across the 1 s+ probes in
-    the window (`root writers across probes: ...`), summed over the window
-    because one probe interval is one sample of a burst, and `(from N of M
-    probes)` when only some rows carry the attribution; rows from before
-    the probe recorded it print `root writers: unmeasured`, not zero. When
-    the rows carry working directories, a `; writers' cwd PATH MB, ...` clause
-    names the working directories of the busiest unit's writers (at most two,
-    heaviest first). That is the process cwd, not the file destination: a
-    redirect to `/tmp` from the repository names the repository (2027-01-01
-    05:24Z rust-plan wrote 291.8MB to `/tmp/rp-tf.out` and deleted it, cwd
-    `/home/mesh-home/mishe-tauftauf`). Only a writer that chdir'd into `/tmp`
-    shows `/tmp` (`/tmp` is on the root drive while `$TMPDIR` is the spare one
-    here; 2026-12-15: `rust-plan`'s 3.1 GB was `/tmp/rp-h4`). A
-    named unit is a candidate writer, not proof of the delay's cause,
-    because page-cache writeback may happen after the process that dirtied
-    it has moved on. `root-fs-stall`'s writer line carries the same
-    coverage in seconds (`(slow rows N/M, Xs of 120s covered)`): the probe
-    records write deltas only on slow rows, so 295 MB over "120s" on
-    2026-12-13 came from 6 slow rows spanning ~16s with no quiet baseline
-    — every stall episode in the retained log shows a few hundred MB
-    writer while quiet probes carry no sample at all, which is sampling,
-    not by itself a cause.
-  - swap-out and swap-in across the window, bracketed by the probes' swap
-    samples, and the slice reclaim delta, whose samples may sit up to five
-    minutes outside the window edges — the output gives the span between
-    the samples, so a long span is a coarse estimate;
-  - per-unit reclaim owners: the live units that hold the slice's reclaim,
-    and a leaf at 80% of its high whose reclaim has fired, with its share,
-    remaining headroom and its anon/file split from `memory.stat`, so the
-    share and reclaim event distinguish a pressured leaf from one merely
-    large. The split shows its memory composition, but does not by itself
-    say whether the file memory is reclaimable or the working set exceeds
-    the cap (2026-12-11 02:41Z: the pub wake at 1536MiB of 1536MiB with anon
-    481MiB and file 1083MiB, reclaim climbing ~170/s);
-  - the slice's own swap cap (`slice swap cap: N of M used (P%; top
-    holders: unit XMiB, ...)`) when it is at 80% or more spent, read from
-    the slice's `memory.swap.max`/`memory.swap.current` beside the leaf
-    rows: a leaf's swap.max can read `max` while the slice above it caps
-    the subtree, so a leaf at its high can be unable to page out because
-    the slice is out of swap, not because the leaf is out of memory
-    (2026-12-13 08:15Z: 227MiB of 256MiB while every live wake leaf read
-    `max`). The slice counter is hierarchical and names no owner, so the
-    clause lists the three direct children holding the most swap
-    (2026-12-13 08:40Z: 224MiB of 256MiB held while the band was quiet,
-    `mishe-audio-listener.service` at 69MiB and tmux scopes at 3-10MiB
-    each): that separates an idle listener from a leak. A child whose
-    file is unreadable is skipped, not counted as zero, so with no
-    readable holder the clause keeps the cap reading and says nothing
-    about holders. An unreadable file is unmeasured, never zero, and
-    below the threshold the clause is omitted;
-  - the kernel reclaim counters the probe's slow-probe swap samples carry
-    (`pgscan`/`pgsteal` for direct and kswapd, `pgmajfault`,
-    `workingset_refault_anon` and `_file`) beside `pswpin`/`pswpout`, so a
-    stall can be read against reclaim thrashing and refaults, not only
-    against swap volume. They are whole-machine cumulative values:
-    difference two samples, and treat a key the kernel does not export as
-    UNKNOWN for that interval, never 0. Either bracket is read from the newest sample that
-    carries the counters: another plant's probe writes counter-less swap rows every 10 s into
-    the same log, so a counter-less row at a bracket edge is skipped for a counted one just
-    behind it (2026-12-13). When no counted row brackets a side, a sample from before a
-    counter existed is a missing baseline, printed `unmeasured (no vmstat
-    baseline in the bracketing sample)`; `counter reset` is kept for
-    samples that carry counters at both ends;
-  - the direct-reclaim rate at the 1 s+ probes (`reclaim at probes`), each
-    probe bracketed by its nearest counted swap samples within 30 s, with
-    `n of N` when some probes have no such bracket: a window total cannot
-    say whether reclaim caused the probes or ran alongside them, while the
-    median and max at the probes can be compared with burst counts. A
-    probe with no bracket is skipped, and a missing counter stays
-    unmeasured, never zero;
-  - the top three sibling slices by anon+swap (`top pressure under user
-    service by anon+swap: ...`), each with its swap, `memory.high`, current
-    use and the largest anon leaf, plus its reclaim rate: the slice line is
-    host-wide PSI, so this names which sibling subtree the pressure sits
-    under.
+  `root-fs-stall`, not a lead: no probe field found so far precedes a stall
+  (the duty's `covers` note in `duties.json` has the backtests). It reads the
+  root-filesystem probe logs (`/dev/shm/dual-probe.jsonl` and the durable
+  mirror) but keeps only this home's own rows (`source` is this site), and it
+  streams the logs rather than holding the history in memory.
 
-  Added 2026-12-11 after the 233 stalls >= 5 s in 24 h showed a median
-  3.6 pages/s of swap-in in the 30 s before each, too little for swap
-  volume alone to explain them.
+  Rate rule: a probe-second is one second in which some probe was slow
+  (probes closer than 0.5 s are one cluster). RED when probes >= 1 s in the
+  last 30 min are at least twice the 6 h median and at least 5 probe-seconds,
+  and the newest such probe is live (within 10 min). A count whose newest
+  probe is older than that reads GREEN ("was rising but is no longer live"),
+  so a finished burst does not stay RED. The check is stateless: each run
+  decides from its window.
+
+  Exit status: 0 not rising, or rising with no live probe; 2 rising and live;
+  3 undecidable (no readable local root probe record, or a stale one).
+
+  Registered in `duties.json` with `wake_on: note`: the GREEN/RED verdict is
+  recorded and shown, not woken on, because a fire is the common state of a
+  busy host. Only an unreadable or expired reading wakes the resolver,
+  `health`. `root-fs-stall` stays the RED for a cliff (a probe >= 5 s).
+
+  Its detail line names, in order: the worst 1 s+ fsync in the window and the
+  newest one's age; the episode count and longest run, which separate a rise
+  still arriving from an old count inside the window; where the newest
+  sub-threshold probe sits relative to the last full stall (an order and a
+  gap, not a cause); the plant units that wrote the root device across the
+  1 s+ probes (a candidate writer, not proof, since writeback can outlive the
+  writer); swap-out and swap-in across the window and the slice reclaim delta;
+  the per-unit reclaim owners, leaves near their `memory.high`, and the slice's
+  own swap cap when it is 80% spent; the kernel reclaim counters from the
+  probe's swap samples (whole-machine cumulative values, so difference two
+  samples; a key the kernel does not export is UNKNOWN, never 0); the
+  direct-reclaim rate at the 1 s+ probes; and the top sibling slices by
+  anon+swap under the user service slice. Dated measurements behind each
+  clause are in the git history of this section.
 - **A trigger by hand:** `mishe inbox touch ROLE` wakes a role if it is owed;
   `mishe signal observe NAME VALUE [--reason TEXT]` records a reading, storing
   the optional reason on the reading itself;
