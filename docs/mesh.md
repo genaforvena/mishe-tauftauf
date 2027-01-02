@@ -290,8 +290,7 @@ model that can run it is available, and a role never runs two wakes at once. The
 reference page defines how a turn is started, bounded and closed.
 
 Each role has its own job: Genome publishes `main`, Docs keeps this book. Each mind's shared status
-page is its *wall*.
-A wake's *dispatch* is its recorded start, and its *settlement* is its recorded close: the yield, or
+page is its *wall*. A wake's *dispatch* is its recorded start, and its *settlement* is its recorded close: the yield, or
 the failure that stands in for a yield when none was written.
 Before a wake starts, the engine router (the step that picks which model runner may take a wake)
 must have at least one *admitted* candidate: a runner that is in the route table, not retired,
