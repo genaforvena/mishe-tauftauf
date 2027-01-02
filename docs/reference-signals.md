@@ -347,10 +347,16 @@ does not hide a long absence still inside the 24-hour window; when several
 qualify it names the most recent. The gap is the previous boot's last journal
 entry to the next boot's first entry; the previous boot's tail says whether it
 ended in a clean poweroff, reboot or shutdown or has no clean shutdown record
-(crash or power loss). UNKNOWN when the boot list is unreadable or holds no
-earlier boot. Added 2027-01-01 after a 171-minute clean power-key poweroff
-(00:38:16–03:29:37Z) stalled delivery for 3.6 hours with no signal; only a
-retrospective delivery-time split found it. Health resolves it.
+(crash or power loss). A suspension keeps the same boot id and leaves no boot
+transition, so the check also differences `CLOCK_BOOTTIME` (includes suspend)
+against `CLOCK_MONOTONIC` (excludes it); the increase since the previous check
+is written to `SITE_HOME/recovery/host-absence-suspend.json` with the last long
+gap and when its resume was observed, and an increase over 10 minutes is RED
+for 24 hours like a boot gap. UNKNOWN when the boot list is unreadable, holds
+no earlier boot, or suspend time is not measurable. Added 2027-01-01 after a
+171-minute clean power-key poweroff (00:38:16–03:29:37Z) stalled delivery for
+3.6 hours with no signal; only a retrospective delivery-time split found it.
+Health resolves it.
 
 `host-psi-interval` (`checks/host-psi-interval.py`, every five minutes, health
 resolver) reads the last 4096 rows of `recovery/host-samples.jsonl` and computes

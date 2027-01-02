@@ -111,7 +111,100 @@ def test_cli_reads_fixture_files_and_exits_red(tmp_path):
     tf.write_text("Finished systemd-poweroff.service - System Power Off.\n")
     import subprocess, sys
     proc = subprocess.run([sys.executable, str(REPO / "checks" / "host-absence.py"),
-                           "--boots-file", str(bf), "--previous-tail-file", str(tf)],
+                           "--boots-file", str(bf), "--previous-tail-file", str(tf),
+                           "--suspend-state", str(tmp_path / "suspend.json")],
                           capture_output=True, text=True)
     assert proc.returncode == 2
     assert "clean poweroff" in proc.stdout
+
+
+def test_suspend_increase_over_bound_is_red_and_stays_until_window_ends():
+    now = NOW
+    event, state = mod.advance_suspend(None, 0.0, "boot-b", now - 120)
+    assert event is None
+    event, state = mod.advance_suspend(state, 171 * 60.0, "boot-b", now)
+    assert event is not None
+    assert event["gap"] == 171 * 60.0
+    assert "suspended 171.0 min" in mod.suspend_line(event)
+    # The same total on the next check is the same suspension, still RED.
+    again, state = mod.advance_suspend(state, 171 * 60.0, "boot-b", now + 300)
+    assert again is not None and again["gap"] == 171 * 60.0
+    # After the 24 h window it ages out with no new increase.
+    old, state = mod.advance_suspend(state, 171 * 60.0, "boot-b", now + mod.WINDOW_S + 1)
+    assert old is None
+    assert "last_gap" not in state
+
+
+def test_suspend_short_increase_is_not_red():
+    event, state = mod.advance_suspend(None, 0.0, "boot-b", NOW - 120)
+    event, state = mod.advance_suspend(state, 300.0, "boot-b", NOW)
+    assert event is None
+    assert state["suspend_total"] == 300.0
+
+
+def test_suspend_first_check_of_a_boot_uses_the_whole_cumulative_total():
+    event, state = mod.advance_suspend(None, 900.0, "boot-b", NOW)
+    assert event is not None
+    assert event["gap"] == 900.0
+    assert state["last_gap"] == 900.0
+
+
+def test_suspend_gap_survives_a_later_reboot_inside_the_window():
+    _, state = mod.advance_suspend(None, 900.0, "boot-a", NOW - 3600)
+    event, state = mod.advance_suspend(state, 0.0, "boot-b", NOW)
+    assert event is not None
+    assert event["gap"] == 900.0
+    assert state["boot_id"] == "boot-b"
+    assert state["suspend_total"] == 0.0
+
+
+def test_suspend_seconds_clamps_sampling_noise_and_rejects_real_negative(monkeypatch):
+    class FakeTime:
+        CLOCK_BOOTTIME = 1
+
+        @staticmethod
+        def clock_gettime(_clock):
+            return 100.0
+
+        @staticmethod
+        def monotonic():
+            return 100.0000003
+
+    monkeypatch.setattr(mod, "time", FakeTime)
+    assert mod.suspend_seconds() == 0.0
+
+    class BadTime(FakeTime):
+        @staticmethod
+        def monotonic():
+            return 105.0
+
+    monkeypatch.setattr(mod, "time", BadTime)
+    assert mod.suspend_seconds() is None
+
+
+def test_cli_reports_suspend_and_unknown_clock(tmp_path):
+    import subprocess, sys
+    bf = tmp_path / "boots.json"
+    bf.write_text(json.dumps([
+        {"index": -1, "boot_id": "a", "first_entry": (NOW - 3600) * 1_000_000,
+         "last_entry": (NOW - 3060) * 1_000_000},
+        {"index": 0, "boot_id": "b", "first_entry": (NOW - 3000) * 1_000_000,
+         "last_entry": int(NOW * 1_000_000)},
+    ]))
+    tf = tmp_path / "tail.txt"
+    tf.write_text("Finished systemd-poweroff.service - System Power Off.\n")
+    state = tmp_path / "suspend.json"
+    cmd = [sys.executable, str(REPO / "checks" / "host-absence.py"),
+           "--boots-file", str(bf), "--previous-tail-file", str(tf),
+           "--suspend-state", str(state)]
+    first = subprocess.run(cmd + ["--suspend-seconds", "0"], capture_output=True, text=True)
+    assert first.returncode == 0
+    assert "GREEN" in first.stdout
+    second = subprocess.run(cmd + ["--suspend-seconds", "10260"], capture_output=True, text=True)
+    assert second.returncode == 2
+    assert "suspended 171.0 min" in second.stdout
+    # First check of a new boot with no counter baseline and negative total is
+    # not measurable: UNKNOWN, never GREEN.
+    unknown = subprocess.run(cmd + ["--suspend-seconds", "-1"], capture_output=True, text=True)
+    assert unknown.returncode == 3
+    assert "UNKNOWN" in unknown.stdout
