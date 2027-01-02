@@ -322,7 +322,7 @@ def test_dim_cause_says_how_usual_dimness_is_for_this_hour(tmp_path):
     site, _ = _dim_site(tmp_path, _frame_rows(hour, 20, 4, dates=10))  # 40 of 200 frames dim, 20%
     state, svg = _render(site)
     living = state["room_activity"]["living_room"]
-    short = "dim on 10/10 dates at %02dZ (20%% of 200 frames)" % hour
+    short = "dim on 10/10 dates at %02dZ; 20%% of 200 frames" % hour
     assert "newest bucket dim" in living["cause"]
     assert ("dim on 10 of 10 dates at %02dZ: 20%% of 200 retained frames" % hour) in living["cause"]
     assert living["dim_history"] == {"frames": 200, "dim": 40, "dim_dates": 10, "dates": 10,
@@ -336,7 +336,7 @@ def test_dim_cause_says_how_usual_dimness_is_for_this_hour(tmp_path):
     _, svg2 = _render(site2)
     # The footer wraps across SVG text lines, so the clause is matched without the break.
     flat = " ".join(re.sub(r"<[^>]*>", " ", svg2).split())
-    assert ("dim: motion unmeasurable at this luma; dim on 10/10 dates at %02dZ (20%% of 200 frames)"
+    assert ("dim: motion unmeasurable at this luma; dim on 10/10 dates at %02dZ; 20%% of 200 frames"
             % now_.hour) in flat
 
 

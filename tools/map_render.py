@@ -250,7 +250,7 @@ def dim_history_text(room, hour):
         return ("dim usualness UNKNOWN (no frame history for this hour)",
                 "no frame history for this hour, so how usual that is stays UNKNOWN", None)
     pct = 100.0 * h["dim"] / h["frames"]
-    short = "dim on %d/%d dates at %02dZ (%.0f%% of %d frames)" % (
+    short = "dim on %d/%d dates at %02dZ; %.0f%% of %d frames" % (
         h["dim_dates"], h["dates"], hour, pct, h["frames"])
     full = "dim on %d of %d dates at %02dZ: %.0f%% of %d retained frames" % (
         h["dim_dates"], h["dates"], hour, pct, h["frames"])
