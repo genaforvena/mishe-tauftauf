@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from mishe_tauftauf import repo_change_signal as rcs
+from mishe_tauftauf import signal_store as store
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -151,6 +152,8 @@ def test_ack_registration_preserves_the_duty_policy(repo):
     from mishe_tauftauf import arm, duties, owed, producers, signal_store
 
     home = repo / ".site"
+    store.register(home, "budget", max_age=10 ** 9, subscribers=[])
+    store.observe(home, "budget", "GREEN", now=1_000_000.0, source="t")
     source = Path(__file__).resolve().parents[1]
     duty = next(item for item in duties.declared(repo, home, source=source)
                 if item["name"] == rcs.SIGNAL)

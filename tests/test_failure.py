@@ -3,7 +3,14 @@ from mishe_tauftauf import failure, owed, signal_store as store
 NOW = 5000.0
 
 
+def open_budget(home):
+    """Signal wakes pass the budget gate (owed.py); these tests are about routing, not budget."""
+    store.register(home, "budget", max_age=10 ** 9, subscribers=[])
+    store.observe(home, "budget", "GREEN", now=NOW, source="t")
+
+
 def test_failed_wake_goes_red_and_owes_the_resolver(tmp_path):
+    open_budget(tmp_path)
     sent = []
     failure.report(tmp_path, "mishe-wake@docs.service", now=NOW, notify=lambda *a: sent.append(a))
     sig = store.read(tmp_path, "failed-mishe-wake-docs-service", now=NOW)
@@ -155,6 +162,7 @@ def test_a_resolver_change_repoints_the_existing_failed_signal(tmp_path):
     # resolvers.json changed the path unit and the notice, but the already-registered
     # failed-… signals kept health as subscriber, so owed.check(operator) never named
     # them. The next failure under the new resolver must re-register the signal.
+    open_budget(tmp_path)
     unit = "mishe-producer-devto.service"
     name = "failed-mishe-producer-devto-service"
     (tmp_path / "resolvers.json").write_text('{"mishe-producer-devto.service": "pub"}')

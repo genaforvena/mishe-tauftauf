@@ -239,6 +239,9 @@ esac
 
     name = "unit-restart-churn"
     now = 10_000.0
+    from mishe_tauftauf import signal_store as store
+    store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=[])
+    store.observe(tmp_path, "budget", "GREEN", now=now, source="t")
     duty = next(item for item in duties.declared(REPO, tmp_path) if item["name"] == name)
     proc = tmp_path / "proc"
     process = proc / "123"

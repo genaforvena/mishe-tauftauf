@@ -78,7 +78,7 @@ def test_explicit_tmpdir_is_not_overridden(tmp_path, monkeypatch):
     # to /var/tmp where its writes stalled the guard's fsync probe.
     from types import SimpleNamespace
     monkeypatch.setenv("TMPDIR", str(tmp_path))
-    config = SimpleNamespace(option=SimpleNamespace(basetemp=None))
+    config = SimpleNamespace(option=SimpleNamespace(basetemp=None), addinivalue_line=lambda *_: None)
     conftest.pytest_configure(config)
     assert config.option.basetemp is None
 
@@ -87,6 +87,6 @@ def test_unset_tmpdir_still_uses_spare_root(tmp_path, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.delenv("TMPDIR", raising=False)
     monkeypatch.setattr(conftest, "SPARE_TEMP_ROOT", tmp_path)
-    config = SimpleNamespace(option=SimpleNamespace(basetemp=None))
+    config = SimpleNamespace(option=SimpleNamespace(basetemp=None), addinivalue_line=lambda *_: None)
     conftest.pytest_configure(config)
     assert config.option.basetemp == str(tmp_path / f"mishe-pytest-{UID}-{os.getpid()}")

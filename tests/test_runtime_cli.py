@@ -57,6 +57,8 @@ def cli(*argv):
 
 
 def test_signal_register_observe_and_inbox(site, tmp_path, capsys):
+    store.register(site, "budget", max_age=10 ** 9, subscribers=[])
+    store.observe(site, "budget", "GREEN", now=time.time(), source="t")
     assert cli("signal", "register", "ci", "--max-age", "60", "--subscribers", "genome",
                "--unit-dir", str(tmp_path / "units"), "--no-systemctl") == 0
     assert cli("signal", "observe", "ci", "RED", "--source", "t", "--reason", "3 checks failed") == 0
