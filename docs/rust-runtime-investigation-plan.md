@@ -11228,3 +11228,48 @@ a 1500M/100% cgroup returned `phase: promoted`, verify GREEN, install sha256
 `$SITE/bin/mishe-records` equals `components/mishe-records/current/bin/mishe-records`.
 `rust-measurement` on the live pin refreshes with the next producer run
 (UNKNOWN until then).
+
+### 10.363 Per-entry `body.resize` zero-fill removal: measured, not delivered (negative result) (2027-01-02)
+
+Candidate: in `main.rs::read_entry`, keep the reusable `body` at its largest
+length (`if body.len() < length { body.resize(length, 0); }`), `read_exact`
+the `length` prefix, and validate/return `&body[..length]`. This removes the
+per-entry `Vec::resize` call and its zero-fill of the whole body;
+`Vec::resize` calls drop from 317,957 to 15. Release tests 20/20 in the crate
+and 20/20 `tests/test_mishe_records_verify.py` pass with the rebuilt binary
+(sha `3f053bed…`).
+
+Measured (2027-01-02 09:30Z, paired callgrind on `/var/tmp/rp-ab-records-20270101`):
+all 174,513 rows of `records.verified.sqlite3` have `ctime_ns +1` before each
+arm, argv `mishe-records verify --home home` over `frames.bin` (317,957
+entries; 174,513 N, 24,338 V, 119,106 S), 2G/1.5G 100% cgroup. Note this
+all-stale slice verifies every record, unlike 10.361/10.362's 8,000-row stale
+slice, so its 96.2G Ir baseline is not comparable to their 6.3-6.8G.
+- old live `f73f2722…` (commit `910921699`): **96,202,067,104 Ir**.
+- candidate `3f053bed…`: **96,301,006,746 Ir = +98,939,642 (+0.103%)**.
+- stdout byte-identical: sha256 `6205ef5a95dac1ec8bc2e02fa1679281a2bb3219676d51cc10c52e1b038728fe`, same line counts.
+
+Call-edge diff: the intended saving is real — `main -> Vec<u8>::resize`
+219,422,668 → 245,784 Ir and `resize -> __memset_avx2_unaligned_erms`
+206,658,205 → 199,015 Ir, matching 10.362's 206.7M estimate. It is offset by
+a larger cost in `envelope::verify -> fdops::read_up_to` (+316.3M:
+`__rust_realloc` 9,523,864,074 → 9,840,209,163 Ir; `read_up_to -> reserve`
++313.8M Ir; `read_up_to` call count and reserve count unchanged at 174,513 /
+349,038; `malloc`/`free`/`realloc` call counts unchanged). The extra
+`__memcpy_avx_unaligned_erms` cost is +313.4M Ir from an unresolved caller
+address (`0x49956b0`), with calls 401,854 → 413,267. The cause is not
+root-caused: identical inputs and allocator call counts, so this is either
+an allocator in-place-vs-move (`realloc`/mmap threshold) layout effect from
+the changed `Vec` state or a build-layout effect; a single pairing cannot
+separate those. It does mean the candidate fails the ≥2% cut requirement
+with the measured numbers.
+
+Disposition: revert `rust/mishe-records/src/main.rs`; no commit, no
+component promotion; installed pin stays `f73f2722…` / `910921699`. Keep
+10.362's `read_up_to` spare-capacity path. Bounded next seam: `read_up_to`
+reserves another 64 KiB *before* the final `read` that returns EOF (every
+record's result Vec gets one extra growth/realloc that can copy the record;
+`read_record` already has `stat.size`), and that allocation path should be
+paired on the same all-stale slice before any `body` zero-fill retry. Recheck
+this negative result if a later paired run shows the realloc offset is
+run-to-run allocator variance rather than a consequence of the buffer state.
