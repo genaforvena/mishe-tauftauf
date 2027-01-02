@@ -76,6 +76,8 @@ def test_producer_routes_a_missing_expiry_edge_and_ages_when_silent(tmp_path, mo
     assert run() == 0
     signal = store.read(tmp_path, NAME, now=now)
     assert signal.value == "RED" and "probe" in signal.reason
+    store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=[])
+    store.observe(tmp_path, "budget", "GREEN", now=now, source="fixture")
     assert owed.check(tmp_path, "rust-plan", now=now).reasons == [f"signal:{NAME}"]
     assert owed.check(tmp_path, "genome", now=now).reasons == []
     assert store.expire(tmp_path, now=now) == ["probe"]

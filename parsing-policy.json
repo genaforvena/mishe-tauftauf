@@ -69,6 +69,7 @@
     "src/mishe_tauftauf/router_text.py",
     "src/mishe_tauftauf/routerai_chat_text.py",
     "src/mishe_tauftauf/runtime_cli.py",
+    "src/mishe_tauftauf/signal_name_text.py",
     "src/mishe_tauftauf/signal_samples.py",
     "src/mishe_tauftauf/site_binaries_text.py",
     "src/mishe_tauftauf/slice_memory_reclaim.py",

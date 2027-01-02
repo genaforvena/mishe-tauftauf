@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import dispositions, intentions, signal_store, verdict_text
+from . import dispositions, intentions, signal_name_text, signal_store, verdict_text
 from .state_files import read_json, write_json
 
 BUDGET_SIGNAL = "budget"
@@ -35,13 +35,14 @@ class Snapshot:
     owed_at: dict = field(default_factory=dict)      # name -> when a non-OK edge last owed a wake
     guard_expiry: dict = field(default_factory=dict)  # name -> value a guard-caused expiry interrupted
     damped: list = field(default_factory=list)
+    held_signals: dict = field(default_factory=dict)  # held signal name -> cursor rev it must stay behind
 
     def to_json(self) -> dict:
         return {"reasons": self.reasons, "held": self.held, "inbox_ns": self.inbox_ns,
                 "signal_revs": self.signal_revs, "consumed": self.consumed,
                 "tape_seq": self.tape_seq, "spontaneous_only": self.spontaneous_only,
                 "owed_at": self.owed_at, "held_by": self.held_by,
-                "guard_expiry": self.guard_expiry}
+                "guard_expiry": self.guard_expiry, "held_signals": self.held_signals}
 
     @classmethod
     def from_json(cls, data: dict) -> "Snapshot":
@@ -51,7 +52,8 @@ class Snapshot:
                    consumed=list(data.get("consumed", [])),
                    tape_seq=int(data.get("tape_seq", 0)), spontaneous_only=data.get("spontaneous_only") is True,
                    owed_at=dict(data.get("owed_at", {})), guard_expiry=dict(data.get("guard_expiry", {})),
-                   damped=list(data.get("damped", [])))
+                   damped=list(data.get("damped", [])),
+                   held_signals=dict(data.get("held_signals", {})))
 
 
 def inbox_path(home, role: str) -> Path:
@@ -443,6 +445,12 @@ def check(home, role: str, *, now: float, guard_state=None, prune: bool = True) 
         snap.signal_revs[name] = signal_store.rev(home, name)
         if snap.signal_revs[name] > cursor_signals.get(name, 0):
             changed.append(name)
+    # A signal-driven wake spends inference like a spontaneous one, so it passes the same budget
+    # gate (gbt 2026-01-02: breaker/builder/docs/novice woke on signal:acceptance while budget-opencode-go
+    # was UNKNOWN and the monthly cap took 429s). Budget signals themselves are exempt: a budget
+    # resolver must be able to wake to act on the budget. The gate is computed once per pass, lazily.
+    signal_allowed = None
+    signal_why = ""
     for name, entry in subscribed:
         since = cursor_signals.get(name, 0)
         if snap.signal_revs[name] <= since:
@@ -518,6 +526,22 @@ def check(home, role: str, *, now: float, guard_state=None, prune: bool = True) 
                 if last is not None:
                     snap.owed_at[name] = last
                 continue
+            if actionable and not signal_name_text.is_budget_signal(name):
+                if signal_allowed is None:
+                    green, signal_why = _budget_gate(home, now, role)
+                    signal_allowed = green or engine_router.has_free_route(
+                        home, role, now=now, require_slot=True)
+                    if not green and signal_allowed:
+                        signal_why = ""
+                    elif not green:
+                        signal_why += "; no free route has a slot"
+                if not signal_allowed:
+                    # Held, not owed. The cursor stays behind this edge so the signal is offered
+                    # again once the budget clears; advancing past it would drop the wake for good.
+                    snap.held.append(f"signal:{name}")
+                    snap.held_by[f"signal:{name}"] = signal_why
+                    snap.held_signals[name] = since
+                    continue
             snap.reasons.append(f"signal:{name}")
             if actionable:
                 # A state signal's UNKNOWN expiry stores value=None. Keep the last conclusive
@@ -585,6 +609,9 @@ def _settled_signal_revs(home, snap: Snapshot, *, now: float) -> dict:
     is fresh, since the store publishes each revision before it appends its edge.
     """
     revs = dict(snap.signal_revs)
+    for name, since in (getattr(snap, "held_signals", None) or {}).items():
+        if name in revs:
+            revs[name] = min(revs[name], since)
     recovered = {}
     for name, snap_rev in revs.items():
         live_rev = signal_store.rev(home, name)

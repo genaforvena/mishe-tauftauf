@@ -2159,6 +2159,8 @@ def test_wake_exit_arms_one_followup_for_inbox_touched_during_the_wake(home, mon
 
 
 def test_wake_exit_arms_followup_for_a_signal_edge_during_the_wake(home, monkeypatch):
+    store.register(home, "budget", max_age=10**9, subscribers=[])
+    store.observe(home, "budget", "GREEN", now=NOW, source="test")
     store.observe(home, "ci", "RED", now=NOW, source="test")
     armed = []
     monkeypatch.setattr(wake, "_arm_followup",

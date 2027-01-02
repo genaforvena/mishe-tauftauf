@@ -22,6 +22,12 @@ def declared(home):
     return items
 
 
+def open_budget(home):
+    """Signal wakes pass the budget gate; these tests are about signal routing, not budget."""
+    store.register(home, "budget", max_age=10 ** 9, subscribers=[])
+    store.observe(home, "budget", "GREEN", now=NOW, source="t")
+
+
 def test_every_duty_has_a_resolver_signal_and_sane_timing():
     assert ALL and len({d["name"] for d in ALL}) == len(ALL)
     for d in ALL:
@@ -48,6 +54,8 @@ def test_no_unit_is_both_replaced_and_retired_or_kept():
 def test_red_reaches_the_resolver(tmp_path, name, monkeypatch):
     item = next(i for i in declared(tmp_path) if i["name"] == name)
     resolver = item["signal"]["subscribers"][0]
+    if name != "budget":
+        open_budget(tmp_path)
     if item["signal"].get("wake_on") == "note":
         # A note-only watch records its RED/GREEN verdict without waking its resolver; a
         # not-OK reading still wakes (covered by the silence test below).
@@ -90,6 +98,8 @@ def test_a_crashing_check_never_reads_green(tmp_path, name):
 def test_silence_ages_to_unknown_and_wakes_the_resolver(tmp_path, name):
     item = next(i for i in declared(tmp_path) if i["name"] == name)
     resolver = item["signal"]["subscribers"][0]
+    if name != "budget":
+        open_budget(tmp_path)
     store.observe(tmp_path, name, "GREEN", now=NOW, source="t")
     owed.advance(tmp_path, resolver, owed.check(tmp_path, resolver, now=NOW))
     late = NOW + item["signal"]["max_age"] + 1
@@ -109,6 +119,7 @@ def test_budget_consistency_missing_input_does_not_leave_green(tmp_path):
 
 def test_wake_memory_floor_failed_observation_reaches_health_immediately(tmp_path):
     item = next(i for i in declared(tmp_path) if i["name"] == "wake-memory-floor")
+    open_budget(tmp_path)
     store.observe(tmp_path, item["name"], "GREEN", now=NOW, source="previous")
     owed.advance(tmp_path, "health", owed.check(tmp_path, "health", now=NOW))
     assert producers.run(tmp_path, item["name"], [PY, "-c", "raise SystemExit(3)"],

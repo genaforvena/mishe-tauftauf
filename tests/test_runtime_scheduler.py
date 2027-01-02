@@ -8,6 +8,8 @@ def test_heartbeat_publishes_expiry_and_routes_owed_role_despite_legacy_overdue_
     (tmp_path/"units-installed").write_text("installed")
     signal_store.register(tmp_path,"reading",max_age=1,subscribers=["docs"])
     signal_store.observe(tmp_path,"reading","GREEN",now=10,source="test")
+    signal_store.register(tmp_path,"budget",max_age=10**9,subscribers=[])
+    signal_store.observe(tmp_path,"budget","GREEN",now=10,source="test")
     owed.advance(tmp_path,"docs",owed.check(tmp_path,"docs",now=10))
     intentions.add(tmp_path,"retired","legacy",note="unmapped history",due=1)
     started=[];scheduled=[]

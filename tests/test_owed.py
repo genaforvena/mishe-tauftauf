@@ -4,11 +4,41 @@ from mishe_tauftauf import intentions, owed, signal_store as store, yielding
 from mishe_tauftauf.state_files import write_json
 
 
+@pytest.fixture(autouse=True)
+def open_budget(request, tmp_path):
+    """Signal wakes pass the budget gate, so most tests start with the budget GREEN.
+
+    A test that needs the gate closed (UNKNOWN at start) is marked ``closed_budget``.
+    """
+    store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=[])
+    if request.node.get_closest_marker("closed_budget") is None:
+        store.observe(tmp_path, "budget", "GREEN", now=0.0, source="t")
+
+
 @pytest.fixture
 def home(tmp_path):
     store.register(tmp_path, "ci", max_age=60, subscribers=["genome"])
-    store.register(tmp_path, "budget", max_age=600, subscribers=[])
+    store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=[])
     return tmp_path
+
+
+@pytest.mark.closed_budget
+def test_signal_wake_held_unless_budget_green_or_free_route(home):
+    """gbt 2026-01-02: signal:acceptance woke four paid roles while budget-opencode-go was UNKNOWN."""
+    store.observe(home, "ci", "RED", now=100.0, source="t")
+    held = owed.check(home, "genome", now=100.0)
+    assert held.reasons == [] and held.held == ["signal:ci"]
+    assert held.held_by["signal:ci"] == "budget is UNKNOWN; no free route has a slot"
+    owed.advance(home, "genome", held, now=100.0)
+    store.observe(home, "budget", "GREEN", now=101.0, source="t")
+    assert owed.check(home, "genome", now=101.0).reasons == ["signal:ci"]
+
+
+def test_budget_signal_itself_wakes_without_the_gate(tmp_path):
+    """A budget resolver must be able to wake on the budget it owns, even while the budget is closed."""
+    store.register(tmp_path, "budget", max_age=10 ** 9, subscribers=["steward"])
+    store.observe(tmp_path, "budget", "RED", now=100.0, source="t")
+    assert owed.check(tmp_path, "steward", now=100.0).reasons == ["signal:budget"]
 
 
 def test_nothing_owed_when_nothing_happened(home):
@@ -168,6 +198,7 @@ def test_when_condition_on_signal_value(home):
     assert "intention:red" in owed.check(home, "genome", now=101.0).reasons
 
 
+@pytest.mark.closed_budget
 def test_spontaneous_intention_held_unless_budget_green(home):
     intentions.add(home, "genome", "idle", note="n", due=10.0, spontaneous=True)
     held = owed.check(home, "genome", now=100.0)           # budget signal absent = UNKNOWN
@@ -429,7 +460,8 @@ def test_mid_wake_recovery_with_incomplete_history_stays_owed(tmp_path, damage):
     store.observe(tmp_path, "doctor", "GREEN", now=102.0, source="t")
 
     log = tmp_path / "signals" / "edges.jsonl"
-    baseline, red, green = log.read_bytes().splitlines(keepends=True)
+    lines = log.read_bytes().splitlines(keepends=True)  # the budget's own GREEN edge leads the log
+    baseline, red, green = b"".join(lines[:-2]), lines[-2], lines[-1]
     damaged = {
         "missing": b"",
         "torn": red[:20] + b"\n",
